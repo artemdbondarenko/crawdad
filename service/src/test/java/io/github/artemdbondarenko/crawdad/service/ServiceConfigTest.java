@@ -59,6 +59,20 @@ class ServiceConfigTest {
     }
 
     @Test
+    @Tag("ADAPTER-12")
+    @Tag("START-3")
+    void readsTheWorkingFolderAndRefusesItWithoutAValueOrTwice() {
+        assertThat(ServiceConfig.fromArgs("--agent", "fake").workdir()).isEmpty();
+        assertThat(ServiceConfig.fromArgs("--agent", "fake", "--workdir", "~/src/project").workdir())
+                .contains("~/src/project");
+        assertThatThrownBy(() -> ServiceConfig.fromArgs("--agent", "fake", "--workdir"))
+                .isInstanceOf(ServiceConfig.WrongOptionException.class).hasMessage("--workdir needs a value");
+        assertThatThrownBy(() -> ServiceConfig.fromArgs("--agent", "fake", "--workdir", "a", "--workdir", "b"))
+                .isInstanceOf(ServiceConfig.WrongOptionException.class)
+                .hasMessage("--workdir is given more than once; give it once");
+    }
+
+    @Test
     @Tag("ADAPTER-1")
     @Tag("START-3")
     void readsTheAgentAndRefusesItWithoutAValueOrTwice() {

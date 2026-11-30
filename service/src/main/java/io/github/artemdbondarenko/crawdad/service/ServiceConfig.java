@@ -18,14 +18,17 @@ import java.util.Optional;
  * {@code 127.0.0.1}; {@code --host} names one private network address, never loopback, all interfaces or a
  * public address. {@code tls} holds the owner's certificate files for that address; empty means the service
  * issues its own certificate. {@code agent} is the name given to {@code --agent} ({@code ADAPTER-1}).
+ * {@code workdir} is the value of {@code --workdir}, as given; empty means the current folder of the service
+ * ({@code ADAPTER-12}).
  */
-public record ServiceConfig(String host, int port, Optional<TlsFiles> tls, String agent) {
+public record ServiceConfig(String host, int port, Optional<TlsFiles> tls, String agent, Optional<String> workdir) {
 
     public static final String DEFAULT_HOST = "127.0.0.1";
     public static final int DEFAULT_PORT = 8460;
 
     /** The options of the service, in the order its help names them. */
-    static final List<String> OPTIONS = List.of("--agent", "--host", "--port", "--tls-cert", "--tls-key");
+    static final List<String> OPTIONS = List.of("--agent", "--host", "--port", "--tls-cert", "--tls-key",
+            "--workdir");
 
     /**
      * Options the service refuses to start with, told in one line ({@code START-1}): a host it does not serve
@@ -87,6 +90,12 @@ public record ServiceConfig(String host, int port, Optional<TlsFiles> tls, Strin
         }
         Objects.requireNonNull(tls, "tls");
         Objects.requireNonNull(agent, "agent");
+        Objects.requireNonNull(workdir, "workdir");
+    }
+
+    /** Where to listen and which adapter to talk to, working in the current folder of the service. */
+    public ServiceConfig(String host, int port, Optional<TlsFiles> tls, String agent) {
+        this(host, port, tls, agent, Optional.empty());
     }
 
     /**
@@ -104,8 +113,8 @@ public record ServiceConfig(String host, int port, Optional<TlsFiles> tls, Strin
 
     /**
      * Reads {@code --agent <name>}, which must be given ({@code ADAPTER-1}), {@code --host <address>},
-     * {@code --port <number>} (0 picks any free port) and {@code --tls-cert <file> --tls-key <file>}, which go
-     * together and need {@code --host}.
+     * {@code --port <number>} (0 picks any free port), {@code --tls-cert <file> --tls-key <file>}, which go
+     * together and need {@code --host}, and {@code --workdir <folder>}, the folder the agent works in.
      */
     public static ServiceConfig fromArgs(String... args) {
         return fromArgs(InetAddress::getAllByName, args);
@@ -118,6 +127,7 @@ public record ServiceConfig(String host, int port, Optional<TlsFiles> tls, Strin
             throw new WrongOptionException("--agent is missing: name the agent adapter to talk to, such as --agent "
                     + String.join(" or --agent ", AgentAdapters.builtInNames()));
         }
+        Optional<String> workdir = Optional.ofNullable(given.get("--workdir"));
         String host = given.get("--host");
         int port = given.containsKey("--port") ? parsePort(given.get("--port")) : DEFAULT_PORT;
         Path certificate = given.containsKey("--tls-cert") ? Path.of(given.get("--tls-cert")) : null;
@@ -133,9 +143,9 @@ public record ServiceConfig(String host, int port, Optional<TlsFiles> tls, Strin
                 throw new RefusedOptionException("--tls-cert and --tls-key are for the network address; "
                         + "set it with --host. 127.0.0.1 is always served over plain HTTP");
             }
-            return new ServiceConfig(DEFAULT_HOST, port, Optional.empty(), agent);
+            return new ServiceConfig(DEFAULT_HOST, port, Optional.empty(), agent, workdir);
         }
-        ServiceConfig config = new ServiceConfig(host, port, tls, agent);
+        ServiceConfig config = new ServiceConfig(host, port, tls, agent, workdir);
         requirePrivateNetworkAddress(host, resolver);
         return config;
     }

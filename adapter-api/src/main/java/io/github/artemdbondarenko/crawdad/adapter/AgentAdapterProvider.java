@@ -9,6 +9,12 @@ package io.github.artemdbondarenko.crawdad.adapter;
  */
 public interface AgentAdapterProvider {
 
-    /** Creates the adapter. The service calls it once, at start, and only for the adapter the owner chose. */
-    AgentAdapter create();
+    /**
+     * Creates the adapter. The service calls it once, at start, and only for the adapter the owner chose.
+     *
+     * @param context what the service gives the adapter, such as the folder the agent works in
+     * @throws AdapterStartException when the adapter cannot start for a reason the owner fixes; its message is the
+     *                               line the service prints ({@code ADAPTER-13})
+     */
+    AgentAdapter create(AdapterContext context) throws AdapterStartException;
 }

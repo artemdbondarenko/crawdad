@@ -2,8 +2,8 @@
 
 **A client that runs Claude Code and keeps you close to your code.**
 
-> **Status:** early development. The service and the client talk to a fake agent; Claude Code is
-> not connected yet.
+> **Status:** early development. The service and the client talk to a fake agent, or to Codex CLI
+> through the adapter this repository builds; Claude Code is not connected yet.
 >
 > Pairing, device keys and TLS required by [ADR-0002](docs/adr/0002-service-and-thin-clients.md)
 > are implemented as the [specification](specs/) describes them. See
@@ -64,6 +64,19 @@ Crawdad runs the Claude Code installed on your machine. It does not include Clau
   your credentials.
 
 The minimum supported version of Claude Code will be stated here once there is something to run.
+
+### Codex CLI
+
+The agent adapter this repository builds, `codex`, runs Codex CLI by OpenAI. Crawdad does not
+include Codex CLI and is not made or endorsed by OpenAI.
+
+- Install Codex CLI by following OpenAI's instructions, for example with
+  `npm install -g @openai/codex`.
+- Sign in to Codex CLI with your own OpenAI API key:
+  `printenv OPENAI_API_KEY | codex login --with-api-key`. Crawdad never sees, stores or passes on
+  the key; OpenAI bills its use to you.
+
+How to build the adapter and start the service with it: [development](docs/development.md#the-codex-adapter).
 
 ## How the project is built
 

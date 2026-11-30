@@ -158,4 +158,3 @@ adapter.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `START-3` | `--workdir` is not an option of the service. | #65 |

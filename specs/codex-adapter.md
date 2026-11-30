@@ -21,6 +21,9 @@ the adapter turns them into the protocol of `codex app-server`.
 - **A service that starts but cannot answer.** A missing Codex CLI or a Codex CLI that is not signed
   in is found at start, and the service refuses to start with a line that says what to do
   (`CODEX-3`), instead of failing at the first text.
+- **An answer that never ends.** A Codex CLI that keeps running but stops talking fails the text
+  after a bounded wait, and the turn is stopped (`CODEX-11`), so the client gets an error instead of
+  an answer that waits forever.
 - **Reaching into Codex's own data.** The adapter uses only the documented protocol and never reads
   or writes Codex's files, sessions or credentials (`CODEX-9`).
 
@@ -100,6 +103,15 @@ Covers: `CODEX-7`, `MSG-9`.
 2. An answer that was arriving stops, and the client gets `error`. Every later text, from any
    client, gets `error` too, until the owner restarts the service.
 
+### S-CODEX-5. Codex goes silent
+
+Covers: `CODEX-11`, `MSG-9`.
+
+1. A client connected as in `S-CODEX-1` sends a text. Codex accepts the turn and then stops sending
+   anything about it.
+2. The client gets `error`, and the adapter asks Codex to stop the turn. The connection stays open;
+   the next text starts a new turn.
+
 ## Requirements
 
 ### The jar
@@ -118,10 +130,11 @@ Covers: `CODEX-7`, `MSG-9`.
   then `account/read`. It MUST start one such process for the whole life of the service, and MUST
   stop it when the service stops.
 - **CODEX-3.** The adapter MUST refuse to start ([`ADAPTER-13`](agent-adapters.md)) when no `codex`
-  is on `PATH`; when the process ends, or does not answer `initialize` or `account/read` within 30
-  seconds, or answers either with an error; or when `account/read` reports no account. The line MUST
-  say which of these it is and what fixes it: installing Codex CLI, or signing in with
-  `codex login --with-api-key`. Before it refuses, the adapter MUST stop the process it started.
+  is on `PATH`; when the process ends, or does not answer `initialize` or `account/read` in time
+  (`CODEX-11`), or answers either with an error; or when `account/read` reports no account. The
+  line MUST say which of these it is and what fixes it: installing Codex CLI, signing in with
+  `codex login --with-api-key`, or, when Codex CLI fails, checking that `codex app-server` runs.
+  Before it refuses, the adapter MUST stop the process it started.
 
 ### Sessions and texts
 
@@ -138,6 +151,14 @@ Covers: `CODEX-7`, `MSG-9`.
   with an error, when the turn completes with another status than `completed`, or when the process
   ends. Once the process has ended, the adapter MUST fail every later text and every new session
   without starting Codex again.
+
+- **CODEX-11.** The adapter MUST NOT wait for Codex without a time limit. The answer to a text MUST
+  also fail ([`MSG-9`](conversation.md)) when Codex does not answer `turn/start` in time, or sends
+  no notification about the turn for too long. When a turn Codex has accepted goes silent, the
+  adapter MUST ask Codex to stop it with `turn/interrupt`. Whatever Codex sends later about a turn
+  whose text has failed MUST NOT become part of another answer. When Codex does not answer
+  `thread/start` in time, the session has no thread, and its texts fail. The limits are not part of
+  the contract.
 
 ### What Codex asks
 
@@ -167,8 +188,9 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | not signed in | `account/read` → `account: null` |
 | a session starts | `thread/start` `{cwd, sandbox: "read-only", approvalPolicy: "on-request", ephemeral: true}` → `thread.id` |
 | a text | `turn/start` `{threadId, input: [{type: "text", text}]}` |
-| a part of the answer | `item/agentMessage/delta` `{delta}` |
-| the answer ends | `turn/completed` with `turn.status` `completed` |
+| a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
+| the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |
+| a turn that has gone silent | `turn/interrupt` `{threadId, turnId}` |
 | a request for approval of a command or a change of files | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` → `{decision: "decline"}` |
 | a request for more permissions | `item/permissions/requestApproval` → `{permissions: {}}` |
 | an older request for approval | `execCommandApproval`, `applyPatchApproval` → `{decision: "denied"}` |
@@ -178,4 +200,3 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-1`–`CODEX-10` | There is no adapter `codex`. | #65 |

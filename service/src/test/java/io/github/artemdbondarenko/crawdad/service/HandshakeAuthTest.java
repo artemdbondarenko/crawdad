@@ -35,6 +35,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -275,6 +276,11 @@ class HandshakeAuthTest {
                 CrawdadServer.Heartbeat.DEFAULT);
         List<String> closes = new ArrayList<>();
         endpoint.onWebSocketOpen(session(closes));
+        // The session starts on the thread of the conversation, not on Jetty's.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (adapter.calls.get() == 0 && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
         assertThat(adapter.calls.get()).isEqualTo(1);
 
         endpoint.close(4001, "unpaired");

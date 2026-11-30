@@ -38,7 +38,7 @@ import java.util.function.Supplier;
 
 /**
  * Entry point of the service:
- * {@code java -jar crawdad-service.jar --agent <name> [--host <address>] [--port <number>]
+ * {@code java -jar crawdad-service.jar --agent <name> [--workdir <folder>] [--host <address>] [--port <number>]
  * [--tls-cert <file> --tls-key <file>]},
  * and of the owner's commands {@code pair}, {@code devices}, {@code revoke} and {@code tls export-ca}
  * when the first argument names one ({@link Cli}).
@@ -121,15 +121,18 @@ public final class CrawdadService {
 
     /**
      * Finds and creates the adapter named by {@code --agent}, from the built-in ones or the folder of adapters, and
-     * writes which one it is to the log ({@code ADAPTER-10}). The folder and the chosen jar must belong to the OS
-     * user who runs the service ({@code ADAPTER-4}).
+     * writes which one it is and where it works to the log ({@code ADAPTER-10}). The working folder is
+     * {@code --workdir} or the current folder ({@code ADAPTER-12}). The folder of adapters and the chosen jar must
+     * belong to the OS user who runs the service ({@code ADAPTER-4}).
      */
-    private static AgentAdapters.Chosen chooseAgent(String name, DataDirectory data) throws IOException {
+    private static AgentAdapters.Chosen chooseAgent(ServiceConfig config, DataDirectory data) throws IOException {
+        Path workingDirectory = AgentAdapters.workingDirectory(config.workdir(), Path.of("").toAbsolutePath());
         UserPrincipal owner = FileSystems.getDefault().getUserPrincipalLookupService()
                 .lookupPrincipalByName(System.getProperty("user.name"));
-        AgentAdapters.Chosen agent = AgentAdapters.choose(name, data.data(), owner,
+        AgentAdapters.Chosen agent = AgentAdapters.choose(config.agent(), workingDirectory, data.data(), owner,
                 warning -> LOG.log(Level.WARNING, warning));
-        LOG.log(Level.INFO, "Agent adapter: " + agent.name() + ", " + LogText.safe(agent.source()) + ", "
+        LOG.log(Level.INFO, "Agent adapter: " + agent.name() + ", " + LogText.safe(agent.source()) + ", works in "
+                + LogText.safe(agent.workingDirectory().toString()) + ", "
                 + (agent.adapter().executesRepositoryConfiguration()
                         ? "executes configuration found in the repository"
                         : "does not execute configuration found in the repository"));
@@ -211,7 +214,7 @@ public final class CrawdadService {
         try {
             certificate = certificateSource.get();
             DeviceRegistry devices = DeviceRegistry.open(data, Clock.systemUTC());
-            AgentAdapters.Chosen agent = chooseAgent(config.agent(), data);
+            AgentAdapters.Chosen agent = chooseAgent(config, data);
             ConnectionRegistry connections = new ConnectionRegistry();
             PairingCodes codes = new PairingCodes();
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);

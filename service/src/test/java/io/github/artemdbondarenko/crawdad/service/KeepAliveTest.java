@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
@@ -29,6 +33,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
@@ -118,6 +123,48 @@ class KeepAliveTest {
     }
 
     @Test
+    @Tag("MSG-12")
+    void anAnswerThatTakesLongerThanTheIdleTimeoutKeepsItsConnection() throws Exception {
+        // An agent at work: the answer starts, then nothing comes for three idle timeouts, as Codex reading files.
+        long pause = SHORT.idleTimeout().multipliedBy(3).toMillis();
+        AgentAdapter slow = new AgentAdapter() {
+            @Override
+            public String startSession() {
+                return "slow";
+            }
+
+            @Override
+            public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+                listener.accept(new AgentEvent.Start("m"));
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                listener.accept(new AgentEvent.Delta("m", "done"));
+                listener.accept(new AgentEvent.End("m"));
+            }
+
+            @Override
+            public boolean executesRepositoryConfiguration() {
+                return false;
+            }
+        };
+        server = start(Optional.of(SHORT), slow);
+        Client client = connect(new Client(true));
+        String sessionId = client.next().sessionId();
+
+        client.send(new UserMessage(sessionId, "read everything"));
+
+        assertThat(client.next()).isInstanceOf(AgentMessageStart.class);
+        assertThat(client.frames.poll(pause + 5000, TimeUnit.MILLISECONDS)).isNotNull()
+                .satisfies(frame -> assertThat(ProtocolCodec.read(frame)).isInstanceOf(AgentMessageDelta.class));
+        assertThat(client.next()).isInstanceOf(AgentMessageEnd.class);
+        assertThat(client.closed).isNotDone();
+        assertThat(client.pings.get()).isGreaterThanOrEqualTo(10);
+    }
+
+    @Test
     @Tag("MSG-13")
     void messagesAloneKeepAConnectionOpen() throws Exception {
         server = start(Optional.of(SHORT));
@@ -146,14 +193,17 @@ class KeepAliveTest {
     }
 
     private CrawdadServer start(Optional<Heartbeat> heartbeat) throws Exception {
+        return start(heartbeat, new FakeAgentAdapter());
+    }
+
+    private CrawdadServer start(Optional<Heartbeat> heartbeat, AgentAdapter adapter) throws Exception {
         devices = DeviceRegistry.open(new DataDirectory(temp.resolve("data"), temp.resolve("run")),
                 Clock.systemUTC());
         ServiceConfig config = new ServiceConfig("127.0.0.1", 0);
         CrawdadServer started = heartbeat.isPresent()
-                ? CrawdadServer.start(config, "static/", new FakeAgentAdapter(), Optional.empty(), devices,
-                        connections, codes, heartbeat.get())
-                : CrawdadServer.start(config, "static/", new FakeAgentAdapter(), Optional.empty(), devices,
-                        connections, codes);
+                ? CrawdadServer.start(config, "static/", adapter, Optional.empty(), devices, connections, codes,
+                        heartbeat.get())
+                : CrawdadServer.start(config, "static/", adapter, Optional.empty(), devices, connections, codes);
         webSocketClient.start();
         return started;
     }

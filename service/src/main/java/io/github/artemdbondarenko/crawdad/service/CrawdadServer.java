@@ -45,6 +45,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -618,6 +621,8 @@ public final class CrawdadServer {
     /**
      * Jetty's listener for one accepted WebSocket; hands frames to a {@link ClientConnection}, pings the
      * client and closes the connection once the client has been silent too long, as {@link Heartbeat} says.
+     * The session and the texts go to the adapter on a thread of the connection, one after another, never on
+     * Jetty's thread: an agent may take minutes to answer, and meanwhile the pongs of the client must still be read.
      * Public because Jetty calls the listener methods only on a public class.
      */
     public static final class Endpoint implements Session.Listener.AutoDemanding, ConnectionRegistry.Connection {
@@ -639,6 +644,9 @@ public final class CrawdadServer {
         /** {@link System#nanoTime()} when the last frame came from the client. */
         private volatile long lastHeard;
         private ClientConnection connection;
+        /** Runs the session and the texts of this connection in the order they came. */
+        private final ExecutorService conversation =
+                Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-conversation").factory());
 
         Endpoint(AgentAdapter adapter, ConnectionRegistry connections, String deviceId, Scheduler scheduler,
                 Heartbeat heartbeat) {
@@ -666,7 +674,7 @@ public final class CrawdadServer {
             }
             connection = new ClientConnection(adapter, text -> session.sendText(text,
                     org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)));
-            connection.open();
+            converse(connection::open);
         }
 
         @Override
@@ -685,7 +693,30 @@ public final class CrawdadServer {
         @Override
         public void onWebSocketText(String text) {
             heard();
-            connection.receive(text);
+            converse(() -> connection.receive(text));
+        }
+
+        private synchronized boolean hasEnded() {
+            return ended;
+        }
+
+        /** Hands {@code step} to the thread of the conversation; after the connection has ended there is none. */
+        private void converse(Runnable step) {
+            try {
+                conversation.execute(() -> {
+                    if (hasEnded()) {
+                        // Texts still queued when the connection ended are not sent to the agent.
+                        return;
+                    }
+                    try {
+                        step.run();
+                    } catch (RuntimeException e) {
+                        LOG.log(Level.WARNING, "The conversation failed", e);
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                LOG.log(Level.DEBUG, "A frame came after the connection ended");
+            }
         }
 
         /** Not a message of the protocol, but traffic all the same. */
@@ -746,6 +777,7 @@ public final class CrawdadServer {
                     return;
                 }
                 ended = true;
+                conversation.shutdown();
                 nextPing.cancel();
                 open = session;
             }
@@ -758,6 +790,8 @@ public final class CrawdadServer {
         /** Stops the pings and the idle check once the connection has ended. */
         private synchronized void end() {
             ended = true;
+            // An answer that is under way runs to its end; what is still queued is dropped (converse).
+            conversation.shutdown();
             if (nextPing != null) {
                 nextPing.cancel();
             }

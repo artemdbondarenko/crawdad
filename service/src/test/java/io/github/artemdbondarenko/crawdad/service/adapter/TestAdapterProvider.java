@@ -1,5 +1,6 @@
 package io.github.artemdbondarenko.crawdad.service.adapter;
 
+import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
@@ -12,7 +13,7 @@ import java.util.function.Consumer;
 public final class TestAdapterProvider implements AgentAdapterProvider, AgentAdapter {
 
     @Override
-    public AgentAdapter create() {
+    public AgentAdapter create(AdapterContext context) {
         return new TestAdapterProvider();
     }
 

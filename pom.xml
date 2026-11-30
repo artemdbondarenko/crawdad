@@ -22,6 +22,7 @@
 
   <modules>
     <module>adapter-api</module>
+    <module>codex-adapter</module>
     <module>service</module>
     <module>protocol</module>
     <module>clients</module>
@@ -34,6 +35,9 @@
 
     <!-- Minimum line coverage per module; the build fails below it (ADR-0004). -->
     <coverage.line.minimum>0.80</coverage.line.minimum>
+
+    <!-- AdapterApi.VERSION, for the manifests of the adapter jars; a test of each adapter compares the two. -->
+    <crawdad.adapter.api.version>1</crawdad.adapter.api.version>
 
     <junit.version>6.1.3</junit.version>
     <assertj.version>3.27.7</assertj.version>
@@ -140,6 +144,11 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-jar-plugin</artifactId>
           <version>3.5.1</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-shade-plugin</artifactId>
+          <version>3.6.1</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
