@@ -93,17 +93,17 @@ The facts, the prices and the quotes from the vendors' terms behind this decisio
 
 ## Sources
 
-Checked on 2026-11-28:
+Checked on 2026-11-28; each link is followed by a copy in the Internet Archive's Wayback Machine:
 
-- [Codex App Server](https://learn.chatgpt.com/docs/app-server.md): the interface behind rich
+- [Codex App Server](https://learn.chatgpt.com/docs/app-server.md) ([archived](https://web.archive.org/web/20261128152504/https://learn.chatgpt.com/docs/app-server.md)): the interface behind rich
   clients, JSON-RPC over stdio, threads, turns, approvals, stable and experimental surface.
-- [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode.md).
-- [Codex authentication](https://learn.chatgpt.com/docs/auth.md): *"Use API key authentication for
+- [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode.md) ([archived](https://web.archive.org/web/20261128152614/https://learn.chatgpt.com/docs/non-interactive-mode.md)).
+- [Codex authentication](https://learn.chatgpt.com/docs/auth.md) ([archived](https://web.archive.org/web/20261128152704/https://learn.chatgpt.com/docs/auth.md)): *"Use API key authentication for
   programmatic Codex CLI workflows"*.
-- [OpenAI Services Agreement](https://openai.com/policies/services-agreement/), sections 2.2, 3.1,
+- [OpenAI Services Agreement](https://openai.com/policies/services-agreement/) ([archived](https://web.archive.org/web/20261128120122/https://openai.com/policies/services-agreement/)), sections 2.2, 3.1,
   3.3 and 4.2.
-- [Codex license](https://github.com/openai/codex/blob/main/LICENSE): Apache-2.0.
-- [OpenAI brand guidelines](https://openai.com/brand/).
-- [Transitioning Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
-- [Antigravity FAQ](https://antigravity.google/docs/faq/) and
-  [Antigravity terms](https://antigravity.google/terms), section 6.
+- [Codex license](https://github.com/openai/codex/blob/main/LICENSE) ([archived](https://web.archive.org/web/20261128084636/https://github.com/openai/codex/blob/main/LICENSE)): Apache-2.0.
+- [OpenAI brand guidelines](https://openai.com/brand/) ([archived](https://web.archive.org/web/20261128154751/https://openai.com/brand/)).
+- [Transitioning Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) ([archived](https://web.archive.org/web/20261128154905/https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)).
+- [Antigravity FAQ](https://antigravity.google/docs/faq/) ([archived](https://web.archive.org/web/20261128155017/https://antigravity.google/docs/faq/)) and
+  [Antigravity terms](https://antigravity.google/terms) ([archived](https://web.archive.org/web/20261130074056/https://antigravity.google/terms)), section 6.

@@ -310,46 +310,48 @@ The decision itself is [ADR-0008](../adr/0008-codex-cli-adapter.md).
 ## 6. Sources
 
 Every page was read and saved on 2026-11-28. The vendors' texts are quoted here rather than reproduced in
-full; the author keeps local copies made on that day.
+full; the author keeps local copies made on that day. Each link is followed by a copy in the Internet
+Archive's Wayback Machine, made on 2026-11-28 or, for most of Google's pages, on 2026-11-30; the
+date is in its address. The Help Center article of OpenAI could not be archived.
 
 OpenAI:
-[App Server](https://learn.chatgpt.com/docs/app-server.md) ·
-[Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode.md) ·
-[Authentication](https://learn.chatgpt.com/docs/auth.md) ·
-[Agent approvals & security](https://learn.chatgpt.com/docs/agent-approvals-security.md) ·
-[Hooks](https://learn.chatgpt.com/docs/hooks.md) ·
-[Skills](https://learn.chatgpt.com/docs/build-skills.md) ·
-[Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables.md) ·
-[Codex CLI](https://learn.chatgpt.com/docs/codex/cli.md) ·
-[Codex pricing](https://learn.chatgpt.com/docs/pricing.md) ·
-[API pricing](https://developers.openai.com/api/docs/pricing.md) ·
-[Sign in with ChatGPT](https://learn.chatgpt.com/docs/sign-in-with-chatgpt) ·
+[App Server](https://learn.chatgpt.com/docs/app-server.md) ([archived](https://web.archive.org/web/20261128152504/https://learn.chatgpt.com/docs/app-server.md)) ·
+[Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode.md) ([archived](https://web.archive.org/web/20261128152614/https://learn.chatgpt.com/docs/non-interactive-mode.md)) ·
+[Authentication](https://learn.chatgpt.com/docs/auth.md) ([archived](https://web.archive.org/web/20261128152704/https://learn.chatgpt.com/docs/auth.md)) ·
+[Agent approvals & security](https://learn.chatgpt.com/docs/agent-approvals-security.md) ([archived](https://web.archive.org/web/20261128153213/https://learn.chatgpt.com/docs/agent-approvals-security.md)) ·
+[Hooks](https://learn.chatgpt.com/docs/hooks.md) ([archived](https://web.archive.org/web/20261128153013/https://learn.chatgpt.com/docs/hooks.md)) ·
+[Skills](https://learn.chatgpt.com/docs/build-skills.md) ([archived](https://web.archive.org/web/20261128152902/https://learn.chatgpt.com/docs/build-skills.md)) ·
+[Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables.md) ([archived](https://web.archive.org/web/20261128153702/https://learn.chatgpt.com/docs/config-file/environment-variables.md)) ·
+[Codex CLI](https://learn.chatgpt.com/docs/codex/cli.md) ([archived](https://web.archive.org/web/20261128153335/https://learn.chatgpt.com/docs/codex/cli.md)) ·
+[Codex pricing](https://learn.chatgpt.com/docs/pricing.md) ([archived](https://web.archive.org/web/20261128152754/https://learn.chatgpt.com/docs/pricing.md)) ·
+[API pricing](https://developers.openai.com/api/docs/pricing.md) ([archived](https://web.archive.org/web/20261128153931/https://developers.openai.com/api/docs/pricing.md)) ·
+[Sign in with ChatGPT](https://learn.chatgpt.com/docs/sign-in-with-chatgpt) ([archived](https://web.archive.org/web/20261128154044/https://learn.chatgpt.com/docs/sign-in-with-chatgpt)) ·
 [Using your ChatGPT plan in other apps](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites) ·
-[Services Agreement](https://openai.com/policies/services-agreement/) ·
-[Terms of Use](https://openai.com/policies/row-terms-of-use/) ·
-[Terms of Use (Europe)](https://openai.com/policies/terms-of-use/) ·
-[Usage Policies](https://openai.com/policies/usage-policies/) ·
-[Brand](https://openai.com/brand/) ·
-[Codex LICENSE](https://github.com/openai/codex/blob/main/LICENSE)
+[Services Agreement](https://openai.com/policies/services-agreement/) ([archived](https://web.archive.org/web/20261128120122/https://openai.com/policies/services-agreement/)) ·
+[Terms of Use](https://openai.com/policies/row-terms-of-use/) ([archived](https://web.archive.org/web/20261128154507/https://openai.com/policies/row-terms-of-use/)) ·
+[Terms of Use (Europe)](https://openai.com/policies/terms-of-use/) ([archived](https://web.archive.org/web/20261128035524/https://openai.com/policies/terms-of-use/)) ·
+[Usage Policies](https://openai.com/policies/usage-policies/) ([archived](https://web.archive.org/web/20261128154611/https://openai.com/policies/usage-policies/)) ·
+[Brand](https://openai.com/brand/) ([archived](https://web.archive.org/web/20261128154751/https://openai.com/brand/)) ·
+[Codex LICENSE](https://github.com/openai/codex/blob/main/LICENSE) ([archived](https://web.archive.org/web/20261128084636/https://github.com/openai/codex/blob/main/LICENSE))
 
 Google:
-[Transitioning Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) ·
-[Antigravity Terms](https://antigravity.google/terms) ·
-[Antigravity FAQ](https://antigravity.google/docs/faq/) ·
-[Antigravity Plans](https://antigravity.google/docs/plans/) ·
-[Antigravity Install](https://antigravity.google/docs/install/) ·
-[Antigravity CLI headless](https://antigravity.google/docs/cli/headless/) ·
-[Antigravity CLI ACP](https://antigravity.google/docs/cli/acp/) ·
-[Gemini API Additional Terms](https://aistudio.google.com/docs/terms) ·
-[Gemini API pricing](https://aistudio.google.com/docs/pricing) ·
-[Gemini API rate limits](https://aistudio.google.com/docs/rate-limits) ·
-[Gemini API available regions](https://aistudio.google.com/docs/available-regions) ·
-[Gemini CLI Terms](https://geminicli.com/docs/resources/tos-privacy/) ·
-[Gemini CLI authentication](https://geminicli.com/docs/get-started/authentication/) ·
-[Gemini CLI headless](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md) ·
-[Gemini CLI ACP](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md) ·
-[Gemini CLI sandbox](https://geminicli.com/docs/cli/sandbox/) ·
-[Gemini CLI trusted folders](https://geminicli.com/docs/cli/trusted-folders/) ·
-[Gemini CLI LICENSE](https://github.com/google-gemini/gemini-cli/blob/main/LICENSE) ·
-[Google Terms of Service](https://policies.google.com/terms) ·
-[Generative AI Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy)
+[Transitioning Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) ([archived](https://web.archive.org/web/20261128154905/https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)) ·
+[Antigravity Terms](https://antigravity.google/terms) ([archived](https://web.archive.org/web/20261130074056/https://antigravity.google/terms)) ·
+[Antigravity FAQ](https://antigravity.google/docs/faq/) ([archived](https://web.archive.org/web/20261128155017/https://antigravity.google/docs/faq/)) ·
+[Antigravity Plans](https://antigravity.google/docs/plans/) ([archived](https://web.archive.org/web/20261130151429/https://antigravity.google/docs/plans/)) ·
+[Antigravity Install](https://antigravity.google/docs/install/) ([archived](https://web.archive.org/web/20261130151508/https://antigravity.google/docs/install/)) ·
+[Antigravity CLI headless](https://antigravity.google/docs/cli/headless/) ([archived](https://web.archive.org/web/20261130151548/https://antigravity.google/docs/cli/headless/)) ·
+[Antigravity CLI ACP](https://antigravity.google/docs/cli/acp/) ([archived](https://web.archive.org/web/20261130151626/https://antigravity.google/docs/cli/acp/)) ·
+[Gemini API Additional Terms](https://aistudio.google.com/docs/terms) ([archived](https://web.archive.org/web/20261130151917/https://aistudio.google.com/docs/terms)) ·
+[Gemini API pricing](https://aistudio.google.com/docs/pricing) ([archived](https://web.archive.org/web/20261130112717/https://aistudio.google.com/docs/pricing)) ·
+[Gemini API rate limits](https://aistudio.google.com/docs/rate-limits) ([archived](https://web.archive.org/web/20261130152011/https://aistudio.google.com/docs/rate-limits)) ·
+[Gemini API available regions](https://aistudio.google.com/docs/available-regions) ([archived](https://web.archive.org/web/20261130152038/https://aistudio.google.com/docs/available-regions)) ·
+[Gemini CLI Terms](https://geminicli.com/docs/resources/tos-privacy/) ([archived](https://web.archive.org/web/20261130152319/https://geminicli.com/docs/resources/tos-privacy/)) ·
+[Gemini CLI authentication](https://geminicli.com/docs/get-started/authentication/) ([archived](https://web.archive.org/web/20261130152534/https://geminicli.com/docs/get-started/authentication/)) ·
+[Gemini CLI headless](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md) ([archived](https://web.archive.org/web/20261130152416/https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md)) ·
+[Gemini CLI ACP](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md) ([archived](https://web.archive.org/web/20261130152455/https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md)) ·
+[Gemini CLI sandbox](https://geminicli.com/docs/cli/sandbox/) ([archived](https://web.archive.org/web/20261130152626/https://geminicli.com/docs/cli/sandbox/)) ·
+[Gemini CLI trusted folders](https://geminicli.com/docs/cli/trusted-folders/) ([archived](https://web.archive.org/web/20261130152750/https://geminicli.com/docs/cli/trusted-folders/)) ·
+[Gemini CLI LICENSE](https://github.com/google-gemini/gemini-cli/blob/main/LICENSE) ([archived](https://web.archive.org/web/20261130152827/https://github.com/google-gemini/gemini-cli/blob/main/LICENSE)) ·
+[Google Terms of Service](https://policies.google.com/terms) ([archived](https://web.archive.org/web/20261130132636/https://policies.google.com/terms)) ·
+[Generative AI Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy) ([archived](https://web.archive.org/web/20261130152905/https://policies.google.com/terms/generative-ai/use-policy))
