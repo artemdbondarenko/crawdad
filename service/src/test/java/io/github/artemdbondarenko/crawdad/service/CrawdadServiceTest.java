@@ -496,6 +496,42 @@ class CrawdadServiceTest {
     }
 
     @Test
+    @Tag("ADAPTER-12")
+    @Tag("START-1")
+    @Tag("START-2")
+    void aWorkingFolderThatIsNotThereIsSaidInOneLineAndLeavesNothingBehind() {
+        Path missing = temp.resolve("projcet");
+
+        Refusal refusal = refusalOf(this::data, "--agent", "fake", "--workdir", missing.toString(), "--port", "0");
+
+        assertThat(refusal.exitCode()).isEqualTo(1);
+        assertThat(refusal.error()).isEqualTo("The working folder " + missing
+                + " does not exist; give --workdir a folder that exists" + System.lineSeparator());
+        assertThat(refusal.output()).isEmpty();
+        assertThat(temp).isEmptyDirectory();
+    }
+
+    @Test
+    @Tag("ADAPTER-10")
+    @Tag("ADAPTER-12")
+    void theWorkingFolderOfWorkdirIsWrittenToTheLog() throws Exception {
+        Path work = Files.createDirectories(temp.resolve("work"));
+        List<LogRecord> logged = new CopyOnWriteArrayList<>();
+        Handler collect = collectInto(logged);
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger(CrawdadService.class.getName());
+        log.addHandler(collect);
+        try {
+            server = run("--port", "0", "--workdir", work.toString());
+        } finally {
+            log.removeHandler(collect);
+        }
+
+        assertThat(logged).anySatisfy(record -> assertThat(record.getMessage())
+                .isEqualTo("Agent adapter: fake, built in, works in " + work.toRealPath()
+                        + ", does not execute configuration found in the repository"));
+    }
+
+    @Test
     @Tag("ADAPTER-10")
     @Tag("LOG-2")
     void theChosenAdapterIsWrittenToTheLog() throws Exception {
@@ -512,7 +548,8 @@ class CrawdadServiceTest {
         assertThat(logged).anySatisfy(record -> {
             assertThat(record.getLevel()).isEqualTo(java.util.logging.Level.INFO);
             assertThat(record.getMessage()).isEqualTo(
-                    "Agent adapter: fake, built in, does not execute configuration found in the repository");
+                    "Agent adapter: fake, built in, works in " + Path.of("").toAbsolutePath().toRealPath()
+                            + ", does not execute configuration found in the repository");
         });
     }
 

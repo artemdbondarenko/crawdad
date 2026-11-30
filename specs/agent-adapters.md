@@ -68,7 +68,7 @@ Covers: `ADAPTER-1`, `START-3`.
 Covers: `ADAPTER-3`, `ADAPTER-4`, `ADAPTER-8`, `ADAPTER-10`, `ADAPTER-11`.
 
 1. The owner copies `echo-adapter-1.2.jar`, which names its adapter `echo` and is built for version
-   `2` of the adapter interface, into `~/.local/share/crawdad/adapters/`. The folder is `0700` and the
+   `1` of the adapter interface, into `~/.local/share/crawdad/adapters/`. The folder is `0700` and the
    jar `0644`, both owned by the owner.
 2. The owner starts the service with `--agent echo`.
 3. The service starts and writes an INFO entry that the adapter is `echo`, from
@@ -104,11 +104,11 @@ Covers: `ADAPTER-6`.
 
 Covers: `ADAPTER-7`.
 
-1. The folder holds `echo-adapter-1.1.jar`, built for version `1` of the adapter interface. The
-   service implements version `2`. The owner starts the service with `--agent echo`.
-2. The service prints one line that the adapter `echo` in that file is built for version `1` of the
-   adapter interface, that the service needs version `2`, and that a build of the adapter for
-   version `2` fixes it; it exits with code `1`. No code of the jar has run.
+1. The folder holds `echo-adapter-0.9.jar`, built for version `0` of the adapter interface. The
+   service implements version `1`. The owner starts the service with `--agent echo`.
+2. The service prints one line that the adapter `echo` in that file is built for version `0` of the
+   adapter interface, that the service needs version `1`, and that a build of the adapter for
+   version `1` fixes it; it exits with code `1`. No code of the jar has run.
 
 ### S-ADAPTER-7. A jar someone else can change
 
@@ -241,7 +241,7 @@ The adapter interface is the Maven module `adapter-api` (artifact
 
 | Type | What it is |
 |---|---|
-| `AdapterApi.VERSION` | the version of the interface this module describes, an `int`; this file describes version `2` |
+| `AdapterApi.VERSION` | the version of the interface this module describes, an `int`; this file describes version `1` |
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
@@ -249,14 +249,12 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentEvent` | the parts of an answer: `Start`, `Delta`, `End` ([`MSG-4`](conversation.md)) |
 
 Any change of these types that an adapter built for the previous version cannot run with raises
-`AdapterApi.VERSION` by one. How the module reaches a build outside this repository is not part of
+`AdapterApi.VERSION` by one. Until the first release of Crawdad this does not hold: the interface may
+change while the version stays `1`, and an adapter is rebuilt against the `adapter-api` of the
+service it runs with. How the module reaches a build outside this repository is not part of
 the contract; `./mvnw install` puts it into the local Maven repository.
 
 ## Implementation status
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `ADAPTER-7` | The service implements version `1` of the adapter interface. | #65 |
-| `ADAPTER-10` | The INFO entry does not name the working folder. | #65 |
-| `ADAPTER-12` | There is no `--workdir` and no working folder; the provider gets nothing. | #65 |
-| `ADAPTER-13` | There is no `AdapterContext` and no `AdapterStartException`; every failure of the provider is a failure of `START-8`. | #65 |

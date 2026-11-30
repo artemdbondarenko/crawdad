@@ -112,7 +112,7 @@ Covers: `LOG-3`.
 
 | Event | Level | What the entry holds | Aggregated (`LOG-5`) | Rule |
 |---|---|---|---|---|
-| The agent adapter is chosen at start | INFO | adapter name, built in or its jar, whether it executes repository configuration | — | `ADAPTER-10` |
+| The agent adapter is chosen at start | INFO | adapter name, built in or its jar, the working folder, whether it executes repository configuration | — | `ADAPTER-10` |
 | A device is paired | INFO | device name, address | — | `PAIR-6` |
 | A WebSocket handshake is accepted | INFO | device name, address | — | `WS-5` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
@@ -137,4 +137,3 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-2` | The events of `ADAPTER-8` and `ADAPTER-10` are not written: there is no choice of adapter yet. | the pull request that follows this one |

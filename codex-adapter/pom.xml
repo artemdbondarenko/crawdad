@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.github.artemdbondarenko.crawdad</groupId>
+    <artifactId>crawdad-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>crawdad-codex-adapter</artifactId>
+  <name>Crawdad codex adapter</name>
+  <description>The agent adapter codex: runs the owner's Codex CLI as codex app-server (ADR-0008).</description>
+
+  <properties>
+    <!-- The value of Crawdad-Adapter-Name: the name the owner chooses the adapter by. -->
+    <crawdad.adapter.name>codex</crawdad.adapter.name>
+  </properties>
+
+  <dependencies>
+    <!-- The service gives the adapter interface to every adapter (ADAPTER-11): built against it, not packed. -->
+    <dependency>
+      <groupId>io.github.artemdbondarenko.crawdad</groupId>
+      <artifactId>crawdad-adapter-api</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <!-- Packed into the jar: an adapter sees none of the service's libraries (ADAPTER-11). -->
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <!-- The jar the owner copies into the folder of adapters (CODEX-1). -->
+    <finalName>codex-adapter-${project.version}</finalName>
+    <testResources>
+      <!-- The manifest attributes, for the test that compares them with the adapter interface. -->
+      <testResource>
+        <directory>src/test/resources</directory>
+        <filtering>true</filtering>
+      </testResource>
+    </testResources>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive>
+            <manifest>
+              <!-- Implementation-Version: the version the adapter names itself with to Codex. -->
+              <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+            </manifest>
+            <manifestEntries>
+              <Crawdad-Adapter-Name>${crawdad.adapter.name}</Crawdad-Adapter-Name>
+              <Crawdad-Adapter-API-Version>${crawdad.adapter.api.version}</Crawdad-Adapter-API-Version>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <filters>
+                <filter>
+                  <!-- The libraries' own signatures and module descriptors do not fit the one jar. -->
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+              </transformers>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

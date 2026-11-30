@@ -1,6 +1,8 @@
 package io.github.artemdbondarenko.crawdad.service.adapter;
 
 import io.github.artemdbondarenko.crawdad.adapter.AdapterApi;
+import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
+import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
@@ -10,6 +12,8 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -51,7 +55,10 @@ public final class AgentAdapters {
 
     private AgentAdapters() {}
 
-    /** A reason of {@code ADAPTER-4}–{@code ADAPTER-8} to refuse the start, told in one line; exit code {@code 1}. */
+    /**
+     * A reason of {@code ADAPTER-4}–{@code ADAPTER-8}, {@code ADAPTER-12} or {@code ADAPTER-13} to refuse the start,
+     * told in one line; exit code {@code 1}.
+     */
     public static final class RefusedAdapterException extends IllegalStateException {
 
         private static final long serialVersionUID = 1L;
@@ -61,8 +68,8 @@ public final class AgentAdapters {
         }
     }
 
-    /** The adapter the service talks to, its name, and its jar, empty for a built-in one. */
-    public record Chosen(String name, AgentAdapter adapter, Optional<Path> jar) {
+    /** The adapter the service talks to, its name, its jar, empty for a built-in one, and its working folder. */
+    public record Chosen(String name, AgentAdapter adapter, Optional<Path> jar, Path workingDirectory) {
 
         /** "built in" or the path of the jar ({@code ADAPTER-10}). */
         public String source() {
@@ -78,22 +85,58 @@ public final class AgentAdapters {
         }
     }
 
+    /** What the service gives an adapter when it creates it. */
+    private record Context(Path workingDirectory) implements AdapterContext {}
+
+    /**
+     * The working folder ({@code ADAPTER-12}): {@code workdir}, or without it {@code current}, made absolute with
+     * symbolic links resolved. It must be an existing directory; the service never creates it.
+     *
+     * @throws RefusedAdapterException when it does not exist or is not a directory
+     */
+    public static Path workingDirectory(Optional<String> workdir, Path current) {
+        Path given;
+        try {
+            given = current.resolve(workdir.orElse("")).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            throw new RefusedAdapterException("The working folder " + LogText.safe(workdir.orElse(""))
+                    + " is not a path; give --workdir a folder that exists");
+        }
+        Path folder;
+        try {
+            folder = given.toRealPath();
+        } catch (NoSuchFileException e) {
+            throw new RefusedAdapterException("The working folder " + LogText.safe(given.toString())
+                    + " does not exist; give --workdir a folder that exists");
+        } catch (IOException e) {
+            throw new RefusedAdapterException("The working folder " + LogText.safe(given.toString())
+                    + " cannot be read: " + LogText.safe(String.valueOf(e.getMessage())));
+        }
+        if (!Files.isDirectory(folder)) {
+            throw new RefusedAdapterException("The working folder " + LogText.safe(folder.toString())
+                    + " is not a folder; give --workdir a folder");
+        }
+        return folder;
+    }
+
     /** The names of the built-in adapters, in order, for the line of a start without {@code --agent}. */
     public static List<String> builtInNames() {
         return BUILT_IN_ADAPTERS.keySet().stream().sorted().toList();
     }
 
     /**
-     * Finds the adapter named {@code name} and creates it. {@code owner} is the OS user who runs the service: the
+     * Finds the adapter named {@code name} and creates it to work in {@code workingDirectory}, the result of
+     * {@link #workingDirectory(Optional, Path)}. {@code owner} is the OS user who runs the service: the
      * folder and the chosen jar must be theirs ({@code ADAPTER-4}). A jar that is not an adapter goes to
      * {@code warn} with the reason, and the search goes on ({@code ADAPTER-8}).
      *
-     * @throws RefusedAdapterException for a reason the owner fixes ({@code ADAPTER-4}–{@code ADAPTER-8})
+     * @throws RefusedAdapterException for a reason the owner fixes ({@code ADAPTER-4}–{@code ADAPTER-8}), or the
+     *                                 line of an adapter that cannot start ({@code ADAPTER-13})
      * @throws IOException             when the folder cannot be read
      * @throws IllegalStateException   when the provider of the chosen jar fails ({@code START-8}), with the cause
      */
-    public static Chosen choose(String name, Path dataDirectory, UserPrincipal owner, Consumer<String> warn)
-            throws IOException {
+    public static Chosen choose(String name, Path workingDirectory, Path dataDirectory, UserPrincipal owner,
+            Consumer<String> warn) throws IOException {
         Path folder = dataDirectory.resolve(FOLDER);
         List<Found> found = new ArrayList<>();
         BUILT_IN_ADAPTERS.keySet().forEach(builtIn -> found.add(new Found(builtIn, Optional.empty(),
@@ -122,7 +165,8 @@ public final class AgentAdapters {
         }
         Found chosen = named.getFirst();
         if (chosen.jar().isEmpty()) {
-            return new Chosen(name, BUILT_IN_ADAPTERS.get(name).get(), Optional.empty());
+            // A built-in adapter has no use for the folder: the fake agent runs nothing.
+            return new Chosen(name, BUILT_IN_ADAPTERS.get(name).get(), Optional.empty(), workingDirectory);
         }
         Path jar = chosen.jar().get();
         requireOwnersOnly(jar, "agent adapter", owner);
@@ -135,7 +179,7 @@ public final class AgentAdapters {
                             : "the service is older: use a newer Crawdad or a build of the adapter for version "
                                     + AdapterApi.VERSION));
         }
-        return new Chosen(name, load(jar), Optional.of(jar));
+        return new Chosen(name, load(jar, new Context(workingDirectory)), Optional.of(jar), workingDirectory);
     }
 
     /** The adapters in the jars of {@code folder}, read from their manifests without loading a class. */
@@ -194,9 +238,9 @@ public final class AgentAdapters {
 
     /**
      * Loads the one provider of {@code jar} in a class loader of its own that sees only the platform, the adapter
-     * interface and the jar ({@code ADAPTER-11}), and creates the adapter.
+     * interface and the jar ({@code ADAPTER-11}), and creates the adapter with {@code context}.
      */
-    private static AgentAdapter load(Path jar) {
+    private static AgentAdapter load(Path jar, AdapterContext context) {
         URLClassLoader loader;
         try {
             loader = new URLClassLoader("adapter " + jar.getFileName(), new URL[] {jar.toUri().toURL()},
@@ -220,7 +264,13 @@ public final class AgentAdapters {
             }
             AgentAdapter adapter;
             try {
-                adapter = providers.getFirst().get().create();
+                adapter = providers.getFirst().get().create(context);
+            } catch (AdapterStartException e) {
+                // The adapter's own line for the owner (ADAPTER-13): escaped, so it stays one line, and whole,
+                // so that what fixes it is not cut off.
+                throw new RefusedAdapterException(e.getMessage() != null && !e.getMessage().isBlank()
+                        ? LogText.escape(e.getMessage())
+                        : "The agent adapter " + LogText.safe(jar.toString()) + " cannot start");
             } catch (ServiceConfigurationError | RuntimeException | LinkageError e) {
                 throw new IllegalStateException("The agent adapter " + jar + " failed to start: " + e, e);
             }

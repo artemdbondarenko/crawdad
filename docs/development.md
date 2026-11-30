@@ -46,7 +46,9 @@ Options:
 
 - `--agent <name>`: the agent adapter to talk to; there is no default. `fake` is built in: it answers
   `You said: <text>` and runs nothing. Other adapters are jars in `adapters/` of the data directory
-  (see [Agent adapters](#agent-adapters)).
+  (see [Agent adapters](#agent-adapters)), such as `codex` ([The codex adapter](#the-codex-adapter)).
+- `--workdir <folder>`: the folder the agent works in, the current folder by default. It must exist;
+  the service does not create it.
 - `--port <number>`: the port, `8460` by default; `0` picks a free port.
 - `--host <private address>`: also listen on this network address, over TLS only. It takes an IPv4
   address or a host name that resolves to a private address; loopback, `0.0.0.0` and public addresses are refused.
@@ -71,15 +73,45 @@ The service does not create this folder.
   `./mvnw install`, which puts `io.github.artemdbondarenko.crawdad:crawdad-adapter-api` into the
   local Maven repository.
 - Its manifest names the adapter and the version of the interface it is built for:
-  `Crawdad-Adapter-Name: <name>` and `Crawdad-Adapter-API-Version: 1`.
+  `Crawdad-Adapter-Name: <name>` and `Crawdad-Adapter-API-Version: 1`. Until the first release the
+  interface may change without a new version: rebuild the adapter against the `adapter-api` of the
+  service.
+- `AgentAdapterProvider.create(AdapterContext)` gets the working folder. When the agent cannot run, it
+  throws `AdapterStartException` with one line for the owner, and the service refuses to start with
+  that line.
 - It names one implementation of `AgentAdapterProvider` in
   `META-INF/services/io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider`.
 - It brings its own libraries inside it: it sees only the Java platform, `adapter-api` and itself.
 - The folder and the jar must be the owner's and not writable by group or others, or the service
   refuses to start.
 
-At start the service writes the chosen adapter to its log, with whether it executes configuration
-found in the repository.
+At start the service writes the chosen adapter to its log, with its working folder and whether it
+executes configuration found in the repository.
+
+### The codex adapter
+
+The module `codex-adapter` builds the adapter `codex`, which runs Codex CLI
+([specs/codex-adapter.md](../specs/codex-adapter.md), [ADR-0008](adr/0008-codex-cli-adapter.md)).
+It needs Codex CLI on `PATH`, signed in with an OpenAI API key:
+
+```sh
+npm install -g @openai/codex
+printenv OPENAI_API_KEY | codex login --with-api-key
+```
+
+Build the jar, put it into the folder of adapters and start the service in the folder of a
+repository:
+
+```sh
+./mvnw package -DskipTests
+install -d -m 700 ~/.local/share/crawdad/adapters
+install -m 644 codex-adapter/target/codex-adapter-0.1.0-SNAPSHOT.jar ~/.local/share/crawdad/adapters/
+"$JAVA_HOME/bin/java" -jar service/target/crawdad-service-0.1.0-SNAPSHOT.jar --agent codex --workdir ~/src/project
+```
+
+Codex works read-only: it answers and reads the working folder, and every request it makes to run a
+command or change a file is declined. Without Codex CLI on `PATH`, or when it is not signed in, the
+service refuses to start and says what to do. Tokens are billed to the owner's API key.
 
 ### Pair a device
 
@@ -134,6 +166,7 @@ is long, the service fails at start with `Unix domain path too long`. Use a shor
 | Path | What it is |
 |---|---|
 | `adapter-api/` | what an agent adapter is built against ([ADR-0007](adr/0007-agent-adapter-plugins.md)) |
+| `codex-adapter/` | the adapter `codex`, a jar for the folder of adapters ([ADR-0008](adr/0008-codex-cli-adapter.md)) |
 | `service/` | Java service |
 | `protocol/` | JSON Schema of the messages between the service and its clients |
 | `clients/` | pnpm workspace: `shared/`, `desktop/`, and `tools/` for build tooling |
@@ -164,6 +197,10 @@ followed to its tests and back:
 - **Java** (service, protocol): a JUnit tag per requirement, `@Tag("PAIR-8")`.
 - **TypeScript** (clients): the identifiers in front of the test name,
   `it("SCREEN-2, SCREEN-3: fills the code from a pairing link", …)`.
+
+The tests of the adapter `codex` run against a stand-in that speaks the protocol of Codex CLI. One
+test asks the real Codex CLI on `PATH` a question; it runs only with `CRAWDAD_REAL_CODEX=1`, needs
+Codex CLI signed in, and costs a few cents of tokens.
 
 To find the tests of a requirement, search for its identifier:
 

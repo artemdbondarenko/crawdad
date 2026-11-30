@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -35,10 +36,14 @@ class AgentAdaptersTest {
 
     private static final String SERVICES = "META-INF/services/" + AgentAdapterProvider.class.getName();
 
+    /** The version of the adapter interface the service implements, as a manifest gives it. */
+    private static final String API = String.valueOf(AdapterApi.VERSION);
+
     @TempDir
     Path temp;
 
     private Path data;
+    private Path workingDirectory;
     private Path folder;
     private UserPrincipal owner;
     private final List<String> warnings = new ArrayList<>();
@@ -48,7 +53,66 @@ class AgentAdaptersTest {
         data = temp.resolve("data");
         folder = data.resolve(AgentAdapters.FOLDER);
         Files.createDirectories(data);
+        workingDirectory = Files.createDirectories(temp.resolve("work")).toRealPath();
         owner = Files.getOwner(temp);
+    }
+
+    @Test
+    @Tag("ADAPTER-12")
+    void anAdapterGetsTheWorkingFolder() throws Exception {
+        Path jar = adapterJar("folder.jar", "folder", API, FolderAdapterProvider.class);
+
+        AgentAdapters.Chosen chosen = choose("folder");
+
+        assertThat(chosen.adapter().startSession()).isEqualTo(workingDirectory.toString());
+        assertThat(chosen.workingDirectory()).isEqualTo(workingDirectory);
+        assertThat(chosen.jar()).contains(jar);
+    }
+
+    @Test
+    @Tag("ADAPTER-12")
+    void withoutWorkdirTheWorkingFolderIsTheCurrentOne() {
+        assertThat(AgentAdapters.workingDirectory(Optional.empty(), workingDirectory)).isEqualTo(workingDirectory);
+    }
+
+    @Test
+    @Tag("ADAPTER-12")
+    void theWorkingFolderIsAbsoluteWithItsLinksResolved() throws Exception {
+        Path link = Files.createSymbolicLink(temp.resolve("link"), workingDirectory);
+
+        assertThat(AgentAdapters.workingDirectory(Optional.of("link"), temp)).isEqualTo(workingDirectory);
+        assertThat(AgentAdapters.workingDirectory(Optional.of(link.toString()), data)).isEqualTo(workingDirectory);
+        assertThat(AgentAdapters.workingDirectory(Optional.of("../work/."), data)).isEqualTo(workingDirectory);
+    }
+
+    @Test
+    @Tag("ADAPTER-12")
+    void aWorkingFolderThatIsNotThereIsRefusedAndNotCreated() {
+        Path missing = temp.resolve("projcet");
+
+        assertThatThrownBy(() -> AgentAdapters.workingDirectory(Optional.of("projcet"), temp))
+                .isInstanceOf(RefusedAdapterException.class)
+                .hasMessage("The working folder " + missing + " does not exist; give --workdir a folder that exists");
+        assertThat(missing).doesNotExist();
+    }
+
+    @Test
+    @Tag("ADAPTER-12")
+    void aWorkingFolderThatIsAFileIsRefused() throws Exception {
+        Path file = Files.writeString(temp.resolve("notes.txt"), "");
+
+        assertThatThrownBy(() -> AgentAdapters.workingDirectory(Optional.of(file.toString()), temp))
+                .isInstanceOf(RefusedAdapterException.class)
+                .hasMessage("The working folder " + file.toRealPath() + " is not a folder; give --workdir a folder");
+    }
+
+    @Test
+    @Tag("ADAPTER-13")
+    void anAdapterThatCannotStartRefusesWithItsOwnLine() throws Exception {
+        adapterJar("echo.jar", "echo", API, RefusingAdapterProvider.class);
+
+        assertThatThrownBy(() -> choose("echo")).isInstanceOf(RefusedAdapterException.class)
+                .hasMessage("The echo agent " + "is not installed, ".repeat(15) + "so;\\x0Ainstall it first");
     }
 
     @Test
@@ -71,7 +135,7 @@ class AgentAdaptersTest {
     @Tag("ADAPTER-8")
     @Tag("ADAPTER-9")
     void anAdapterFromTheFolderIsLoadedFromItsJar() throws Exception {
-        Path jar = adapterJar("echo-adapter-1.2.jar", "echo", "1", TestAdapterProvider.class);
+        Path jar = adapterJar("echo-adapter-1.2.jar", "echo", API, TestAdapterProvider.class);
 
         AgentAdapters.Chosen chosen = choose("echo");
 
@@ -89,7 +153,7 @@ class AgentAdaptersTest {
     @Tag("ADAPTER-3")
     @Tag("ADAPTER-4")
     void theFolderAndTheJarAreLeftAsTheyAre() throws Exception {
-        Path jar = adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
+        Path jar = adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
         Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwxr-xr-x"));
         Files.setPosixFilePermissions(jar, PosixFilePermissions.fromString("r--r--r--"));
 
@@ -102,7 +166,7 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-11")
     void anAdapterSeesOnlyThePlatformTheInterfaceAndItsOwnJar() throws Exception {
-        adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
+        adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
 
         AgentAdapter adapter = choose("echo").adapter();
         ClassLoader loader = adapter.getClass().getClassLoader();
@@ -121,8 +185,8 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-11")
     void eachJarHasAClassLoaderOfItsOwn() throws Exception {
-        adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
-        adapterJar("other.jar", "other", "1", TestAdapterProvider.class);
+        adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
+        adapterJar("other.jar", "other", API, TestAdapterProvider.class);
 
         ClassLoader echo = choose("echo").adapter().getClass().getClassLoader();
         ClassLoader other = choose("other").adapter().getClass().getClassLoader();
@@ -133,7 +197,7 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-5")
     void aNameThatIsNotThereListsEveryAdapterFound() throws Exception {
-        Path jar = adapterJar("echo-adapter-1.2.jar", "echo", "1");
+        Path jar = adapterJar("echo-adapter-1.2.jar", "echo", API);
 
         assertThatThrownBy(() -> choose("ecko")).isInstanceOf(RefusedAdapterException.class)
                 .hasMessage("No agent adapter is named ecko; the adapters are: echo (" + jar + "), fake (built in)");
@@ -156,8 +220,8 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-6")
     void twoJarsWithTheChosenNameAreRefusedWithBothFiles() throws Exception {
-        Path older = adapterJar("echo-adapter-1.2.jar", "echo", "1", TestAdapterProvider.class);
-        Path newer = adapterJar("echo-adapter-1.3.jar", "echo", "1", TestAdapterProvider.class);
+        Path older = adapterJar("echo-adapter-1.2.jar", "echo", API, TestAdapterProvider.class);
+        Path newer = adapterJar("echo-adapter-1.3.jar", "echo", API, TestAdapterProvider.class);
 
         assertThatThrownBy(() -> choose("echo")).isInstanceOf(RefusedAdapterException.class)
                 .hasMessage("2 agent adapters are named echo: " + older + ", " + newer + "; keep one of them");
@@ -166,7 +230,7 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-6")
     void aJarWithTheNameOfABuiltInAdapterIsRefused() throws Exception {
-        Path jar = adapterJar("fake.jar", "fake", "1", TestAdapterProvider.class);
+        Path jar = adapterJar("fake.jar", "fake", API, TestAdapterProvider.class);
 
         assertThatThrownBy(() -> choose("fake")).isInstanceOf(RefusedAdapterException.class)
                 .hasMessage("2 agent adapters are named fake: built in, " + jar + "; keep one of them");
@@ -175,8 +239,8 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-6")
     void adaptersThatShareAnotherNameAreNoRefusal() throws Exception {
-        adapterJar("a.jar", "echo", "1", TestAdapterProvider.class);
-        adapterJar("b.jar", "echo", "1", TestAdapterProvider.class);
+        adapterJar("a.jar", "echo", API, TestAdapterProvider.class);
+        adapterJar("b.jar", "echo", API, TestAdapterProvider.class);
 
         assertThat(choose("fake").adapter()).isInstanceOf(FakeAgentAdapter.class);
     }
@@ -209,9 +273,9 @@ class AgentAdaptersTest {
         Files.createDirectories(folder);
         Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
         Path noManifest = jar("plain.jar", null, List.of(), null);
-        Path noName = jar("no-name.jar", Map.of(AdapterApi.VERSION_ATTRIBUTE, "1"), List.of(), null);
+        Path noName = jar("no-name.jar", Map.of(AdapterApi.VERSION_ATTRIBUTE, API), List.of(), null);
         Path badName = jar("bad-name.jar", Map.of(AdapterApi.NAME_ATTRIBUTE, "Echo",
-                AdapterApi.VERSION_ATTRIBUTE, "1"), List.of(), null);
+                AdapterApi.VERSION_ATTRIBUTE, API), List.of(), null);
         Path noVersion = jar("no-version.jar", Map.of(AdapterApi.NAME_ATTRIBUTE, "echo"), List.of(), null);
         Path badVersion = jar("bad-version.jar", Map.of(AdapterApi.NAME_ATTRIBUTE, "echo",
                 AdapterApi.VERSION_ATTRIBUTE, "1.0"), List.of(), null);
@@ -236,11 +300,11 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-8")
     void theChosenJarMustNameExactlyOneProvider() throws Exception {
-        Path none = jar("none.jar", attributes("none", "1"), List.of(TestAdapterProvider.class), null);
-        Path two = jar("two.jar", attributes("two", "1"), List.of(TestAdapterProvider.class,
+        Path none = jar("none.jar", attributes("none", API), List.of(TestAdapterProvider.class), null);
+        Path two = jar("two.jar", attributes("two", API), List.of(TestAdapterProvider.class,
                 FailingAdapterProvider.class), TestAdapterProvider.class.getName() + "\n"
                         + FailingAdapterProvider.class.getName() + "\n");
-        Path missing = jar("missing.jar", attributes("missing", "1"), List.of(), "com.example.Missing\n");
+        Path missing = jar("missing.jar", attributes("missing", API), List.of(), "com.example.Missing\n");
 
         assertThatThrownBy(() -> choose("none")).isInstanceOf(RefusedAdapterException.class)
                 .hasMessage("The agent adapter " + none + " names 0 providers of " + AgentAdapterProvider.class.getName()
@@ -255,7 +319,7 @@ class AgentAdaptersTest {
     @Tag("ADAPTER-8")
     @Tag("START-8")
     void aProviderThatFailsIsAFailureWithItsCause() throws Exception {
-        Path jar = adapterJar("failing.jar", "failing", "1", FailingAdapterProvider.class);
+        Path jar = adapterJar("failing.jar", "failing", API, FailingAdapterProvider.class);
 
         assertThatThrownBy(() -> choose("failing")).isInstanceOf(IllegalStateException.class)
                 .isNotInstanceOf(RefusedAdapterException.class)
@@ -266,7 +330,7 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-4")
     void aJarOthersCanWriteToIsRefusedAndLeftAsItIs() throws Exception {
-        Path jar = adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
+        Path jar = adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
         Files.setPosixFilePermissions(jar, PosixFilePermissions.fromString("rw-rw-rw-"));
 
         assertThatThrownBy(() -> choose("echo")).isInstanceOf(RefusedAdapterException.class)
@@ -277,7 +341,7 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-4")
     void aFolderItsGroupCanWriteToIsRefusedEvenForABuiltInAdapter() throws Exception {
-        adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
+        adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
         Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwxrwx---"));
 
         assertThatThrownBy(() -> choose("fake")).isInstanceOf(RefusedAdapterException.class)
@@ -287,8 +351,8 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-4")
     void onlyTheChosenJarIsChecked() throws Exception {
-        adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
-        Path other = adapterJar("other.jar", "other", "1", TestAdapterProvider.class);
+        adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
+        Path other = adapterJar("other.jar", "other", API, TestAdapterProvider.class);
         Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("rw-rw-rw-"));
 
         assertThat(choose("echo").name()).isEqualTo("echo");
@@ -297,11 +361,11 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-4")
     void aFolderOfAnotherOsUserIsRefused() throws Exception {
-        adapterJar("echo.jar", "echo", "1", TestAdapterProvider.class);
+        adapterJar("echo.jar", "echo", API, TestAdapterProvider.class);
         UserPrincipal root = folder.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("root");
         assumeFalse(root.equals(owner), "the tests run as root");
 
-        assertThatThrownBy(() -> AgentAdapters.choose("echo", data, root, warnings::add))
+        assertThatThrownBy(() -> AgentAdapters.choose("echo", workingDirectory, data, root, warnings::add))
                 .isInstanceOf(RefusedAdapterException.class)
                 .hasMessageStartingWith("The folder of agent adapters " + folder + " belongs to " + owner.getName()
                         + ", not to root");
@@ -315,7 +379,7 @@ class AgentAdaptersTest {
     }
 
     private AgentAdapters.Chosen choose(String name) throws IOException {
-        return AgentAdapters.choose(name, data, owner, warnings::add);
+        return AgentAdapters.choose(name, workingDirectory, data, owner, warnings::add);
     }
 
     private static Map<String, String> attributes(String name, String version) {
