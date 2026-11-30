@@ -1,6 +1,6 @@
 # ADR-0008: The repository ships an adapter for Codex CLI
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Refines:** decision 7 of [ADR-0007](0007-agent-adapter-plugins.md)
 
@@ -68,9 +68,12 @@ The facts, the prices and the quotes from the vendors' terms behind this decisio
 - Crawdad can run a real agent out of this repository. The owner needs Codex CLI and an OpenAI API
   key, and pays OpenAI per token; Crawdad takes on no obligations to OpenAI beyond those each owner
   already has.
-- The adapter interface stays at version `1` for the first version of the adapter: a session, a text,
-  a streamed answer. Requests for approval, tool events and interruption are added to the interface
-  later, for every adapter at once, and shaped so that agents with different mechanisms fit them.
+- The first version of the adapter needs two things every adapter gets with version `2` of the
+  adapter interface: the folder the agent works in, and a way to refuse to start with a line of its
+  own ([Agent adapters](../specs/agent-adapters.md), `ADAPTER-12`, `ADAPTER-13`). Beyond that it
+  has a session, a text and a streamed answer. Requests for approval, tool events and interruption
+  are added to the interface later, for every adapter at once, and shaped so that agents with
+  different mechanisms fit them.
 - Until then, Codex can answer and read, but anything that needs an approval is declined.
 - The README describes the agent the adapter of this repository runs, how to install it and how to
   sign in.
