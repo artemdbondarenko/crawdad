@@ -77,6 +77,9 @@ the same pull request.
   why, the exit code, no stack trace, no address listened on, nothing left behind on disk.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars
   in a folder of the data directory; what an adapter tells the service about itself; when the
-  service refuses to start with one.
+  service refuses to start with one; the folder the agent works in.
+- [The codex adapter](codex-adapter.md) — the adapter `codex` this repository builds: running the
+  owner's Codex CLI as `codex app-server`, a session as a thread, a text as a turn; every request for
+  approval declined.
 - [The service log](service-log.md) — which events the service writes, at which level and with what
   in them; escaping values from outside; no secrets; aggregating repeated warnings.

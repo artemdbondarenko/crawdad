@@ -103,9 +103,9 @@ Covers: `START-1`, `START-6`.
 ### Reasons no other file covers
 
 - **START-3.** The service MUST refuse to start with exit code `2` when an argument is not one of its
-  options (`--agent`, `--host`, `--port`, `--tls-cert`, `--tls-key`), an option has no value, an
-  option is given more than once, `--agent` is missing ([`ADAPTER-1`](agent-adapters.md)), or the
-  value of `--port` is not a whole number from `0` to `65535`. The line MUST name the option.
+  options (`--agent`, `--host`, `--port`, `--tls-cert`, `--tls-key`, `--workdir`), an option has no
+  value, an option is given more than once, `--agent` is missing ([`ADAPTER-1`](agent-adapters.md)),
+  or the value of `--port` is not a whole number from `0` to `65535`. The line MUST name the option.
 - **START-4.** When no interface of this machine has an address of `--host`, the service MUST refuse
   to start and say that the address is not an address of this machine.
 - **START-5.** When a port it must listen on is in use, the service MUST refuse to start and say which
@@ -146,6 +146,8 @@ adapter.
 | No adapter has the name of `--agent` | `1` | `ADAPTER-5` |
 | More than one adapter has the name of `--agent` | `1` | `ADAPTER-6` |
 | The chosen adapter is built for another version of the adapter interface | `1` | `ADAPTER-7` |
+| The working folder does not exist or is not a directory | `1` | `ADAPTER-12` |
+| The adapter reports that it cannot start, with a line of its own | `1` | `ADAPTER-13` |
 | The chosen jar does not hold exactly one provider, or the provider fails | `1` | `ADAPTER-8`, `START-8` |
 | The control socket cannot be opened, its path too long among the reasons | `1` | `CMD-6`, `START-6` |
 | No interface of this machine has the address of `--host` | `1` | `START-4` |
@@ -156,4 +158,4 @@ adapter.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `START-3` | `--agent` is not an option of the service, and a start without it is not refused. | the pull request that follows this one |
+| `START-3` | `--workdir` is not an option of the service. | #65 |

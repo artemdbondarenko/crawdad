@@ -1,15 +1,18 @@
 # Agent adapters
 
 The service talks to a coding agent through an adapter. This file says how the owner chooses the
-adapter when the service starts, where the service finds adapters that do not come with it, what an
-adapter has to tell the service about itself, and when the service refuses to start with it. Why
-adapters are plugins is in [ADR-0007](../docs/adr/0007-agent-adapter-plugins.md).
+adapter and the folder the agent works in when the service starts, where the service finds adapters
+that do not come with it, what an adapter has to tell the service about itself, and when the service
+refuses to start with it. Why adapters are plugins is in
+[ADR-0007](../docs/adr/0007-agent-adapter-plugins.md).
 
 Area of this file: `ADAPTER`.
 
 What an adapter does once it runs — sessions, messages, the answer — is in
 [Conversation with the service](conversation.md); the adapter that comes with the service is the
-fake agent there (`FAKE-*`). How a refused start looks is in [Starting the service](service-start.md).
+fake agent there (`FAKE-*`). The adapter this repository builds as a jar is in
+[The codex adapter](codex-adapter.md). How a refused start looks is in
+[Starting the service](service-start.md).
 
 ## What this protects against
 
@@ -26,6 +29,9 @@ fake agent there (`FAKE-*`). How a refused start looks is in [Starting the servi
   adapter interface before it loads any code of the jar (`ADAPTER-7`), so an adapter built for an
   older or a newer service is refused with a line that says which one to update, instead of failing
   later in the middle of a conversation.
+- **An agent working in a folder the owner did not mean.** The working folder is the one the owner
+  started the service in or named with `--workdir`, it must exist, and the log says which it is
+  (`ADAPTER-10`, `ADAPTER-12`).
 - **Repository configuration running unnoticed.** Every adapter says whether it executes
   configuration found in the repository it works in (`ADAPTER-9`), which the service needs to ask
   the owner to trust a repository ([ADR-0002](../docs/adr/0002-service-and-thin-clients.md),
@@ -41,11 +47,12 @@ Not protected against:
 
 ### S-ADAPTER-1. Starting with the fake agent
 
-Covers: `ADAPTER-1`, `ADAPTER-2`, `ADAPTER-10`.
+Covers: `ADAPTER-1`, `ADAPTER-2`, `ADAPTER-10`, `ADAPTER-12`.
 
-1. The owner starts the service with `--agent fake`. There is no folder of adapters.
+1. The owner starts the service with `--agent fake` in `/home/owner`. There is no folder of adapters.
 2. The service starts as usual ([`NET-4`](network.md)) and writes an INFO entry to its log that the
-   adapter is `fake`, built in, and that it does not execute repository configuration.
+   adapter is `fake`, built in, works in `/home/owner`, and does not execute repository
+   configuration.
 3. A text sent from a client is answered by the fake agent ([`S-MSG-1`](conversation.md)).
 
 ### S-ADAPTER-2. Forgetting `--agent`
@@ -61,7 +68,7 @@ Covers: `ADAPTER-1`, `START-3`.
 Covers: `ADAPTER-3`, `ADAPTER-4`, `ADAPTER-8`, `ADAPTER-10`, `ADAPTER-11`.
 
 1. The owner copies `echo-adapter-1.2.jar`, which names its adapter `echo` and is built for version
-   `1` of the adapter interface, into `~/.local/share/crawdad/adapters/`. The folder is `0700` and the
+   `2` of the adapter interface, into `~/.local/share/crawdad/adapters/`. The folder is `0700` and the
    jar `0644`, both owned by the owner.
 2. The owner starts the service with `--agent echo`.
 3. The service starts and writes an INFO entry that the adapter is `echo`, from
@@ -97,11 +104,11 @@ Covers: `ADAPTER-6`.
 
 Covers: `ADAPTER-7`.
 
-1. The folder holds `echo-adapter-0.9.jar`, built for version `0` of the adapter interface. The
-   service implements version `1`. The owner starts the service with `--agent echo`.
-2. The service prints one line that the adapter `echo` in that file is built for version `0` of the
-   adapter interface, that the service needs version `1`, and that a build of the adapter for
-   version `1` fixes it; it exits with code `1`. No code of the jar has run.
+1. The folder holds `echo-adapter-1.1.jar`, built for version `1` of the adapter interface. The
+   service implements version `2`. The owner starts the service with `--agent echo`.
+2. The service prints one line that the adapter `echo` in that file is built for version `1` of the
+   adapter interface, that the service needs version `2`, and that a build of the adapter for
+   version `2` fixes it; it exits with code `1`. No code of the jar has run.
 
 ### S-ADAPTER-7. A jar someone else can change
 
@@ -110,6 +117,23 @@ Covers: `ADAPTER-4`.
 1. The jar of `echo` is `0666`. The owner starts the service with `--agent echo`.
 2. The service prints one line that other OS users can write to that file, so it does not run it,
    and exits with code `1`. It does not change the permissions of the file.
+
+### S-ADAPTER-8. A working folder that is not there
+
+Covers: `ADAPTER-12`, `START-1`.
+
+1. The owner starts the service with `--agent fake --workdir ~/src/projcet`, a folder that does not
+   exist.
+2. The service prints one line that the working folder `/home/owner/src/projcet` does not exist, and
+   exits with code `1`. It creates no folder.
+
+### S-ADAPTER-9. An adapter that cannot reach its agent
+
+Covers: `ADAPTER-13`, `START-1`.
+
+1. The owner starts the service with `--agent codex`, and the agent of the adapter is not installed.
+2. The service prints the one line the adapter gave, which says what to install, and exits with
+   code `1`. It prints no stack trace and writes no ERROR entry.
 
 ## Requirements
 
@@ -150,9 +174,9 @@ Covers: `ADAPTER-4`.
   passed. A jar whose manifest cannot be read or lacks the name or the version, or gives a name that
   is not valid, is not an adapter: the service MUST write a warning that names the file and says
   why, and go on. When the chosen jar does not hold exactly one provider of the adapter interface,
-  or the provider fails to create the adapter, the service MUST refuse to start, name the file and
-  say what is wrong; when the provider fails, this is a failure of `START-8`, written to the log with
-  its causes.
+  or the provider fails to create the adapter other than as `ADAPTER-13` describes, the service MUST
+  refuse to start, name the file and say what is wrong; when the provider fails, this is a failure
+  of `START-8`, written to the log with its causes.
 
 ### What an adapter tells the service
 
@@ -161,11 +185,29 @@ Covers: `ADAPTER-4`.
   ([ADR-0002](../docs/adr/0002-service-and-thin-clients.md), decision 5). The service MUST ask this
   once, when it creates the adapter at start.
 - **ADAPTER-10.** At start the service MUST write an INFO entry with the name of the adapter, where
-  it comes from — "built in" or the path of its jar — and what it reported for `ADAPTER-9`.
+  it comes from — "built in" or the path of its jar — the working folder (`ADAPTER-12`), and what it
+  reported for `ADAPTER-9`.
 - **ADAPTER-11.** The code of an adapter in the folder MUST see only the Java platform, the adapter
   interface ([Adapter interface](#adapter-interface)) and the classes of its own jar. Each jar MUST
   get a class loader of its own. Libraries the adapter needs MUST be inside its jar; the libraries of
   the service are not visible to it.
+
+### The working folder
+
+- **ADAPTER-12.** The working folder is the folder the agent works in: the value of the option
+  `--workdir <path>`, or, without it, the current folder of the service. The service MUST make it an
+  absolute path with symbolic links resolved, and MUST refuse to start, with the path, when it does
+  not exist or is not a directory. It MUST give the folder to the adapter when it creates it
+  ([Adapter interface](#adapter-interface)), and MUST NOT create or change it. An adapter that has no
+  use for a folder, such as the fake agent, ignores it.
+
+### When an adapter refuses
+
+- **ADAPTER-13.** When the provider, while creating the adapter, reports that the adapter cannot
+  start (`AdapterStartException`), the service MUST refuse to start with exit code `1` and print the
+  message of that report as its line ([`START-1`](service-start.md)). This is a refusal the adapter
+  explains, not a failure of `START-8`: the service writes no ERROR entry for it. The message MUST be
+  one line that says what fixes it.
 
 ## Messages
 
@@ -199,8 +241,10 @@ The adapter interface is the Maven module `adapter-api` (artifact
 
 | Type | What it is |
 |---|---|
-| `AdapterApi.VERSION` | the version of the interface this module describes, an `int`; this file describes version `1` |
-| `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create()` creates the adapter |
+| `AdapterApi.VERSION` | the version of the interface this module describes, an `int`; this file describes version `2` |
+| `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
+| `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
+| `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
 | `AgentAdapter` | starts a session and sends a text to it; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
 | `AgentEvent` | the parts of an answer: `Start`, `Delta`, `End` ([`MSG-4`](conversation.md)) |
 
@@ -212,3 +256,7 @@ the contract; `./mvnw install` puts it into the local Maven repository.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `ADAPTER-7` | The service implements version `1` of the adapter interface. | #65 |
+| `ADAPTER-10` | The INFO entry does not name the working folder. | #65 |
+| `ADAPTER-12` | There is no `--workdir` and no working folder; the provider gets nothing. | #65 |
+| `ADAPTER-13` | There is no `AdapterContext` and no `AdapterStartException`; every failure of the provider is a failure of `START-8`. | #65 |
