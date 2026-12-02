@@ -8,11 +8,11 @@ refuses to start with it. Why adapters are plugins is in
 
 Area of this file: `ADAPTER`.
 
-What an adapter does once it runs — sessions, messages, the answer — is in
-[Conversation with the service](conversation.md); the adapter that comes with the service is the
-fake agent there (`FAKE-*`). The adapter this repository builds as a jar is in
-[The codex adapter](codex-adapter.md). How a refused start looks is in
-[Starting the service](service-start.md).
+What an adapter does once it runs — sessions, messages, the answer, tool calls and requests for
+approval — is in [Conversation with the service](conversation.md); the adapter that comes with the
+service is the fake agent there (`FAKE-*`). The adapter this repository builds as a jar is in [The
+codex adapter](codex-adapter.md). How a refused start looks is in [Starting the
+service](service-start.md).
 
 ## What this protects against
 
@@ -36,6 +36,13 @@ fake agent there (`FAKE-*`). The adapter this repository builds as a jar is in
   configuration found in the repository it works in (`ADAPTER-9`), which the service needs to ask
   the owner to trust a repository ([ADR-0002](../docs/adr/0002-service-and-thin-clients.md),
   decision 5).
+
+- **An adapter that allows what the owner did not.** An adapter passes every request for approval of
+  its agent to the owner, with the agent's own options, and never allows a call by itself
+  (`ADAPTER-15`); the service passes every option on and remembers none
+  ([`MSG-16`](conversation.md)). Why is in [ADR-0009](../docs/adr/0009-approvals-and-tool-events.md).
+- **Work that goes on after the owner has left.** When a connection closes, its session ends in the
+  adapter: an open request is declined and the answer stopped (`ADAPTER-14`).
 
 Not protected against:
 
@@ -201,6 +208,28 @@ Covers: `ADAPTER-13`, `START-1`.
   ([Adapter interface](#adapter-interface)), and MUST NOT create or change it. An adapter that has no
   use for a folder, such as the fake agent, ignores it.
 
+### Sessions, requests and stopping
+
+- **ADAPTER-14.** When the connection of a session closes, the service MUST end the session in the
+  adapter, also while an answer of it is under way, and MUST NOT wait for that answer to end. The
+  adapter MUST decline every open request of the session, stop its answer if it can, and free what
+  the session holds. Nothing the adapter reports about an ended session reaches a client.
+- **ADAPTER-15.** An adapter MUST NOT allow a tool call of its agent by itself. What the agent does
+  without asking is up to the agent; whatever the agent asks the adapter MUST pass to the owner as a
+  request for approval ([`MSG-16`](conversation.md)) and answer only with the option the owner chose,
+  or decline it when the session ends (`ADAPTER-14`) or a limit of its own runs out
+  ([`MSG-19`](conversation.md)). A call the agent declines by itself MUST be reported as declined
+  ([`MSG-21`](conversation.md)).
+- **ADAPTER-16.** The options of a request are the adapter's: an id, a label and a kind for each,
+  the kinds of [`MSG-16`](conversation.md). The adapter turns the id the owner chose into the
+  agent's own answer. What an option of the kind `allow_always` covers, and for how long, is the
+  agent's to keep; it MUST NOT outlive the session.
+- **ADAPTER-17.** The service MUST pass the owner's answer and a stop to the adapter while the
+  answer is under way ([`MSG-17`, `MSG-18`](conversation.md)). The adapter MUST NOT need the answer
+  to end before it takes them.
+- **ADAPTER-18.** An adapter MUST report whether it can stop an answer. When it cannot, the service
+  MUST NOT ask it to. An answer the adapter stopped MUST end as stopped, not as a failure.
+
 ### When an adapter refuses
 
 - **ADAPTER-13.** When the provider, while creating the adapter, reports that the adapter cannot
@@ -245,8 +274,8 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | starts a session and sends a text to it; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
-| `AgentEvent` | the parts of an answer: `Start`, `Delta`, `End` ([`MSG-4`](conversation.md)) |
+| `AgentAdapter` | starts a session, sends a text to it, takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
+| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)) |
 
 Any change of these types that an adapter built for the previous version cannot run with raises
 `AdapterApi.VERSION` by one. Until the first release of Crawdad this does not hold: the interface may
@@ -258,3 +287,4 @@ the contract; `./mvnw install` puts it into the local Maven repository.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `ADAPTER-14`–`ADAPTER-18`, Adapter interface | the interface has no tool calls, requests, stopping or end of a session; a session stays in the adapter after its connection closes, and the service handles the messages of a connection only after the answer under way | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
