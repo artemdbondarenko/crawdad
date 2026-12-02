@@ -7,23 +7,29 @@ chooses with `--agent codex`. Why this agent and on what terms is in
 
 Area of this file: `CODEX`.
 
-This is the first version of the adapter: Codex answers texts and may read the working folder, and
-everything Codex asks the owner to approve is declined. How a text and its answer travel between a
-client and the service is in [Conversation with the service](conversation.md); this file says how
-the adapter turns them into the protocol of `codex app-server`.
+Codex answers texts and may read the working folder; everything else it asks the owner to approve
+from the client ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). How a text, its answer,
+tool calls and requests for approval travel between a client and the service is in
+[Conversation with the service](conversation.md); this file says how the adapter turns them into the
+protocol of `codex app-server`.
 
 ## What this protects against
 
-- **Changes the owner did not approve.** The adapter cannot yet carry a request for approval to a
-  client. So Codex works in a sandbox that only reads, with a policy that asks before anything else,
-  and the adapter declines every request (`CODEX-5`, `CODEX-8`). Codex cannot write a file or run a
-  command that needs approval.
+- **Changes the owner did not approve.** Codex works in a sandbox that only reads, with a policy
+  that asks before anything else (`CODEX-4`, `CODEX-5`). Every request of Codex for a command, a
+  change of files or more permissions goes to the owner, and the adapter answers it only with the
+  owner's choice (`CODEX-8`). A request to change files shows the change (`CODEX-13`).
+- **A rule that outlives the session.** The adapter offers no answer that leaves a rule behind for
+  later commands or network hosts, even when Codex proposes one (`CODEX-12`); such rules are made in
+  Codex CLI itself.
+- **Work that goes on after the owner has left.** When the connection closes, the adapter declines
+  an open request, stops the turn and lets go of the thread (`CODEX-15`).
 - **A service that starts but cannot answer.** A missing Codex CLI or a Codex CLI that is not signed
   in is found at start, and the service refuses to start with a line that says what to do
   (`CODEX-3`), instead of failing at the first text.
 - **An answer that never ends.** A Codex CLI that keeps running but stops talking fails the text
   after a bounded wait, and the turn is stopped (`CODEX-11`), so the client gets an error instead of
-  an answer that waits forever.
+  an answer that waits forever. Waiting for the owner is not silence of Codex.
 - **Reaching into Codex's own data.** The adapter uses only the documented protocol and never reads
   or writes Codex's files, sessions or credentials (`CODEX-9`).
 
@@ -75,15 +81,36 @@ sequenceDiagram
     S-->>C: agent.message.end
 ```
 
-### S-CODEX-2. Codex wants to change a file
+### S-CODEX-2. The owner allows Codex to change a file
 
-Covers: `CODEX-5`, `CODEX-6`, `CODEX-8`.
+Covers: `CODEX-5`, `CODEX-6`, `CODEX-8`, `CODEX-12`–`CODEX-14`, `MSG-16`, `MSG-17`.
 
 1. A client connected as in `S-CODEX-1` sends *Create hello.txt with the word hello*.
-2. Codex answers that it will create the file, and asks for approval to run a command. The adapter
-   declines.
-3. Codex answers that it could not create the file. The client gets both messages of Codex in one
-   answer, separated by an empty line, and then `agent.message.end`. No file has been created.
+2. Codex answers that it will create the file. Inside the answer the client shows the tool call
+   Codex starts, and a request for approval with what Codex wants to do — a command, or the change
+   of `hello.txt` with its diff — and the options **Allow**, **Allow for this session**,
+   **Decline** and **Decline and stop**.
+3. The owner presses **Allow**. The tool call is shown as done, `hello.txt` holds `hello`, and
+   Codex ends its answer.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Service and adapter
+    participant X as codex app-server
+    C->>S: user.message
+    S->>X: turn/start
+    X-->>S: item/started (fileChange, changes)
+    S-->>C: agent.tool (edit, running)
+    X->>S: item/fileChange/requestApproval (itemId)
+    S-->>C: agent.approval.request (diff, 4 options)
+    C->>S: approval.answer (accept)
+    S->>X: {decision: "accept"}
+    X-->>S: item/completed (completed)
+    S-->>C: agent.tool (edit, done)
+    X-->>S: turn/completed
+    S-->>C: agent.message.end
+```
 
 ### S-CODEX-3. Codex CLI is not signed in
 
@@ -111,6 +138,30 @@ Covers: `CODEX-11`, `MSG-9`.
    anything about it.
 2. The client gets `error`, and the adapter asks Codex to stop the turn. The connection stays open;
    the next text starts a new turn.
+
+### S-CODEX-6. The owner declines
+
+Covers: `CODEX-8`, `CODEX-14`.
+
+1. As in `S-CODEX-2`, Codex asks for approval to create `hello.txt`.
+2. The owner presses **Decline**. The tool call is shown as declined. Codex goes on with the turn
+   and says that it could not create the file; no file has been created.
+
+### S-CODEX-7. The owner stops Codex
+
+Covers: `CODEX-7`, `CODEX-15`, `MSG-18`.
+
+1. As in `S-CODEX-2`, Codex asks for approval. The owner presses **Stop**.
+2. The request closes and the answer ends as stopped, not as an error. No file has been created.
+   The next text starts a new turn in the same thread.
+
+### S-CODEX-8. The owner closes the tab
+
+Covers: `CODEX-15`, `ADAPTER-14`.
+
+1. As in `S-CODEX-2`, Codex asks for approval. The owner closes the tab.
+2. The adapter declines the request, stops the turn and lets go of the thread. No file has been
+   created, and Codex does nothing more for that session.
 
 ## Requirements
 
@@ -148,13 +199,15 @@ Covers: `CODEX-11`, `MSG-9`.
   that starts the next message MUST be preceded by a part `"\n\n"`. `turn/completed` with the status
   `completed` ends the answer.
 - **CODEX-7.** The answer to a text fails ([`MSG-9`](conversation.md)) when `turn/start` is answered
-  with an error, when the turn completes with another status than `completed`, or when the process
-  ends. Once the process has ended, the adapter MUST fail every later text and every new session
-  without starting Codex again.
+  with an error, when the turn completes with another status than `completed` — except a turn the
+  owner stopped (`CODEX-15`) — or when the process ends. Once the process has ended, the adapter
+  MUST fail every later text and every new session without starting Codex again.
 
 - **CODEX-11.** The adapter MUST NOT wait for Codex without a time limit. The answer to a text MUST
   also fail ([`MSG-9`](conversation.md)) when Codex does not answer `turn/start` in time, or sends
-  no notification about the turn for too long. When a turn Codex has accepted goes silent, the
+  no notification about the turn for too long. While a request of the turn waits for the owner,
+  Codex is not silent: the adapter MUST NOT fail the text or stop the turn for that wait
+  ([`MSG-19`](conversation.md)). When a turn Codex has accepted goes silent, the
   adapter MUST ask Codex to stop it with `turn/interrupt`. Whatever Codex sends later about a turn
   whose text has failed MUST NOT become part of another answer. When Codex does not answer
   `thread/start` in time, the session has no thread, and its texts fail. The limits are not part of
@@ -162,10 +215,44 @@ Covers: `CODEX-11`, `MSG-9`.
 
 ### What Codex asks
 
-- **CODEX-8.** The adapter MUST refuse every request of Codex for approval: a command or a change of
-  files with `decline`, more permissions by granting none (`permissions: {}`), the older
-  `execCommandApproval` and `applyPatchApproval` with `denied`. Every other request of Codex MUST get
-  a JSON-RPC error. The adapter MUST NOT approve anything.
+- **CODEX-8.** The adapter MUST pass every request of Codex for approval of a command
+  (`item/commandExecution/requestApproval`), a change of files (`item/fileChange/requestApproval`)
+  or more permissions (`item/permissions/requestApproval`) to the owner as a request for approval
+  ([`MSG-16`](conversation.md)), and answer Codex with the choice of the owner (`CODEX-12`). It MUST
+  answer the older `execCommandApproval` and `applyPatchApproval` with `denied`, and every other
+  request of Codex with a JSON-RPC error. It MUST NOT approve anything by itself
+  ([`ADAPTER-15`](agent-adapters.md)).
+- **CODEX-12.** The options MUST be these, and no others, whatever Codex proposes:
+
+  | Request | Option (id, label, kind) | Answer to Codex |
+  |---|---|---|
+  | a command or a change of files | `accept`, *Allow*, `allow_once` | `{decision: "accept"}` |
+  | | `acceptForSession`, *Allow for this session*, `allow_always` | `{decision: "acceptForSession"}` |
+  | | `decline`, *Decline*, `reject_once` | `{decision: "decline"}` |
+  | | `cancel`, *Decline and stop*, `reject_once` | `{decision: "cancel"}` |
+  | more permissions | `turn`, *Allow for this turn*, `allow_once` | the permissions asked for, `scope: "turn"` |
+  | | `session`, *Allow for this session*, `allow_always` | the permissions asked for, `scope: "session"` |
+  | | `decline`, *Decline*, `reject_once` | `{permissions: {}}` |
+
+  The adapter MUST NOT offer `acceptWithExecpolicyAmendment` or `applyNetworkPolicyAmendment`.
+- **CODEX-13.** The request MUST show what Codex asks for: for a command, the command and the folder
+  it runs in, with the reason Codex gives; for a change of files, the path and the diff of every
+  change of the `fileChange` item of the same `itemId`, taken from `item/started`; for more
+  permissions, the folders and the network access asked for. The `kind` of the request is `execute`
+  for a command, `edit` for a change of files and `other` for permissions; its `tool_id` is the
+  `itemId`.
+- **CODEX-14.** The adapter MUST report a tool call for every `commandExecution` and `fileChange`
+  item of the turn: at `item/started` as `running`, and at `item/completed` with the status
+  `completed` as `done`, `failed` as `failed` and `declined` as `declined`. The `kind` is `execute`
+  for a command and `edit` for a change of files; the title is the command, or the paths of the
+  change. An item declined that no request of the adapter was open for is a call Codex declined
+  by itself ([`MSG-21`](conversation.md)). Other items MUST NOT become tool
+  calls.
+- **CODEX-15.** The adapter MUST report that it can stop an answer. To stop one it MUST answer an
+  open request with `cancel` (for permissions: `{permissions: {}}`) and send `turn/interrupt`; a turn
+  that then completes with the status `interrupted` ends the answer as stopped. When a session ends
+  ([`ADAPTER-14`](agent-adapters.md)), the adapter MUST do the same, and then send
+  `thread/unsubscribe` for its thread.
 - **CODEX-9.** The adapter MUST NOT ask for the experimental API in `initialize`, MUST NOT call a
   method or send a field that needs it, and MUST NOT read or write the files of Codex CLI (its home
   folder, sessions, configuration or credentials). Notifications it does not use MUST be ignored.
@@ -191,8 +278,12 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
 | the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |
 | a turn that has gone silent | `turn/interrupt` `{threadId, turnId}` |
-| a request for approval of a command or a change of files | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` → `{decision: "decline"}` |
-| a request for more permissions | `item/permissions/requestApproval` → `{permissions: {}}` |
+| a tool call starts | `item/started` `{item: {type: "commandExecution" \| "fileChange", id, …}}` |
+| a tool call changes its status | `item/completed` `{item: {type, id, status}}` |
+| a request for approval of a command or a change of files | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` `{threadId, turnId, itemId, …}` → `{decision}` (`CODEX-12`) |
+| a request for more permissions | `item/permissions/requestApproval` `{threadId, turnId, itemId, cwd, permissions}` → `{permissions, scope}` |
+| the owner stops the answer | `cancel` to an open request, `turn/interrupt` `{threadId, turnId}`; `turn/completed` with the status `interrupted` |
+| the session ends | as a stop, then `thread/unsubscribe` `{threadId}` |
 | an older request for approval | `execCommandApproval`, `applyPatchApproval` → `{decision: "denied"}` |
 | any other request of Codex | a JSON-RPC error |
 
@@ -200,3 +291,7 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `CODEX-8`, `CODEX-12`, `CODEX-13` | every request of Codex for approval is declined by the adapter | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
+| `CODEX-14` | no tool calls are reported | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
+| `CODEX-7`, `CODEX-15` | the adapter cannot stop a turn for the owner, and a thread stays when its connection closes | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
+| `CODEX-11` | the wait for a request counts as silence (none is ever open) | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |

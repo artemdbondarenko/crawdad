@@ -64,6 +64,7 @@ the same pull request.
 ## Specifications
 
 - [Conversation with the service](conversation.md) — sending a text and receiving the streamed
+  answer; the agent's tool calls; the owner's answers to its requests for approval; stopping an
   answer; the messages between the service and its clients; the WebSocket handshake.
 - [Addresses and TLS](network.md) — where the service listens; the network address, served only
   over TLS; certificates from files and the service's own root certificate.
@@ -77,9 +78,10 @@ the same pull request.
   why, the exit code, no stack trace, no address listened on, nothing left behind on disk.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars
   in a folder of the data directory; what an adapter tells the service about itself; when the
-  service refuses to start with one; the folder the agent works in.
+  service refuses to start with one; the folder the agent works in; ending a session, passing
+  requests for approval on and stopping an answer.
 - [The codex adapter](codex-adapter.md) — the adapter `codex` this repository builds: running the
-  owner's Codex CLI as `codex app-server`, a session as a thread, a text as a turn; every request for
-  approval declined.
+  owner's Codex CLI as `codex app-server`, a session as a thread, a text as a turn; Codex's requests
+  for approval passed to the owner, its commands and changes of files shown as tool calls.
 - [The service log](service-log.md) — which events the service writes, at which level and with what
   in them; escaping values from outside; no secrets; aggregating repeated warnings.

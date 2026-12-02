@@ -25,6 +25,8 @@ not part of the contract.
   the log is read in a terminal (`LOG-3`).
 - **Secrets in the log.** Codes, keys and private keys are never written (`LOG-4`), so whoever can
   read the log cannot pair or connect.
+- **The content of the repository in the log.** The owner's answers to the agent's requests are
+  written without the command, the paths or anything else the request shows (`LOG-8`).
 - **A stranger who fills the log.** Repeated warnings from one source are written as one entry per
   minute with their number (`LOG-5`); a device that reconnects writes no warnings at all (`LOG-6`).
 
@@ -105,6 +107,10 @@ Covers: `LOG-3`.
   ([`DEV-2`](owner-commands.md)), it MUST still accept the connection and write a warning with the
   device name, the address and the cause: the key has passed, and a failing disk must not cut off
   every device.
+- **LOG-8.** An entry about a request for approval or a tool call MUST hold only the session, the
+  `kind` of the call or the request and, for an answer, the `id` and the `kind` of the option. It
+  MUST NOT hold a title, details, a label, a command or a path: they are content of the repository,
+  and a command line may hold a secret.
 
 ## Messages
 
@@ -115,6 +121,8 @@ Covers: `LOG-3`.
 | The agent adapter is chosen at start | INFO | adapter name, built in or its jar, the working folder, whether it executes repository configuration | — | `ADAPTER-10` |
 | A device is paired | INFO | device name, address | — | `PAIR-6` |
 | A WebSocket handshake is accepted | INFO | device name, address | — | `WS-5` |
+| The owner answers a request of the agent | INFO | session, kind of the request, id and kind of the option | — | `MSG-17`, `LOG-8` |
+| The agent declines a tool call without asking | INFO | session, kind of the call | — | `MSG-21`, `LOG-8` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | `POST /pair` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `PAIR-7` |
@@ -137,3 +145,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `LOG-8`, Events | the owner's answers and tool calls declined without asking are not written: neither exists yet | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |

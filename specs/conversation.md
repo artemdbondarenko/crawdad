@@ -1,8 +1,10 @@
 # Conversation with the service
 
 The owner opens the client in a browser, sends a text and sees the agent's answer arrive part by
-part. The agent is the one the owner chose with `--agent` ([Agent adapters](agent-adapters.md)); the
-scenarios here use the **fake agent** built into the service (see [Fake agent](#fake-agent)).
+part, with the tools the agent calls on the way. When the agent asks to run a command or change
+files, the owner allows or declines it from the client, and can stop an answer under way. The agent
+is the one the owner chose with `--agent` ([Agent adapters](agent-adapters.md)); the scenarios here
+use the **fake agent** built into the service (see [Fake agent](#fake-agent)).
 
 Areas of this file: `HTTP` (what a port serves), `WS` (the WebSocket handshake), `MSG` (the
 messages of the conversation and the life of a connection), `UI` (what the client shows), `FAKE`
@@ -18,7 +20,20 @@ who has not paired — another user of the same computer, another device in the 
 revoking a device (`MSG-14`) cuts it off at once. The page itself is protected too: a strict
 content security policy and other headers (`HTTP-3`) keep foreign scripts, frames and leaks of the
 address out, and the agent's output is only ever shown as text (`UI-11`), so an answer that contains
-markup cannot run in the page that holds the owner's connection. How a device is paired is in
+markup cannot run in the page that holds the owner's connection.
+
+A request for approval is how a client lets the agent run code or change files on the owner's
+machine ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). Only the connection of the
+session that asked can answer it (`MSG-17`), and it is never answered by the service on its own: the
+agent waits for the owner as long as the connection is open (`MSG-19`). A request shows what it is
+about as text (`UI-11`), and says when what it shows was cut (`MSG-16`), so the owner does not allow
+more than they see. When the connection closes, nothing stays allowed: an open request is declined
+and the answer stopped ([`ADAPTER-14`](agent-adapters.md)).
+
+Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
+agent asks.
+
+How a device is paired is in
 [Pairing and the device key](pairing.md); where the service listens, and how the network address is
 protected, is in [Addresses and TLS](network.md).
 
@@ -124,6 +139,79 @@ Covers: `MSG-11`, `MSG-14`, `UI-8`.
 4. The phone keeps working.
 5. When the laptop's page is reloaded, `GET /device` answers `401`, and the pairing screen is shown.
 
+### S-MSG-5. The owner allows a tool call
+
+Covers: `MSG-15`–`MSG-17`, `UI-2`, `UI-12`–`UI-14`, `FAKE-5`, `FAKE-6`.
+
+1. A client is connected as in `S-MSG-1`. The owner sends `approve: hello`.
+2. An answer starts. Inside it the client shows a tool call `echo hello`, running, and under it the
+   request: its title, its details and two buttons, **Allow** and **Decline**. Input stays disabled;
+   the buttons work.
+3. The owner presses **Allow**. The buttons of the request are disabled, and **Allow** is shown as
+   chosen.
+4. The tool call is shown as done, and the answer `You said: hello` arrives as in `S-MSG-1`.
+
+```
+client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello"}
+service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m2"}
+service → {"type":"agent.tool","session_id":"3f2b9c1e","message_id":"m2","tool_id":"t1","kind":"execute","title":"echo hello","status":"running"}
+service → {"type":"agent.approval.request","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1","tool_id":"t1","kind":"execute","title":"Run echo hello","details":"The fake agent asks to run: echo hello","options":[{"id":"allow","label":"Allow","kind":"allow_once"},{"id":"decline","label":"Decline","kind":"reject_once"}]}
+client  → {"type":"approval.answer","session_id":"3f2b9c1e","request_id":"r1","option_id":"allow"}
+service → {"type":"agent.tool","session_id":"3f2b9c1e","message_id":"m2","tool_id":"t1","kind":"execute","title":"echo hello","status":"done"}
+service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m2","text":"You"}
+service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m2","text":" said:"}
+service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m2","text":" hello"}
+service → {"type":"agent.message.end","session_id":"3f2b9c1e","message_id":"m2"}
+```
+
+### S-MSG-6. The owner declines
+
+Covers: `MSG-15`, `MSG-17`, `UI-13`, `FAKE-5`, `FAKE-6`.
+
+1. A client is connected as in `S-MSG-1`. The owner sends `approve: rm -rf build`.
+2. The request is shown as in `S-MSG-5`. The owner presses **Decline**.
+3. The tool call is shown as declined, and the answer is `Declined: rm -rf build`.
+
+### S-MSG-7. The owner stops the answer
+
+Covers: `MSG-18`, `MSG-20`, `UI-13`, `UI-15`, `FAKE-7`.
+
+1. A client is connected as in `S-MSG-1`. Its `session.started` said that the agent can stop an
+   answer, so while an answer is under way the client shows **Stop**.
+2. The owner sends `approve: hello`, and the request is shown as in `S-MSG-5`.
+3. The owner presses **Stop** instead of an option. The request closes, its buttons are disabled,
+   and the answer ends, marked **Stopped**. Input is accepted again.
+4. The next text gets an answer in the same session.
+
+```
+service → {"type":"session.started","session_id":"3f2b9c1e","can_stop":true}
+…
+client  → {"type":"turn.stop","session_id":"3f2b9c1e"}
+service → {"type":"agent.approval.closed","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1"}
+service → {"type":"agent.tool","session_id":"3f2b9c1e","message_id":"m2","tool_id":"t1","kind":"execute","title":"echo hello","status":"declined"}
+service → {"type":"agent.message.stopped","session_id":"3f2b9c1e","message_id":"m2"}
+```
+
+### S-MSG-8. A tool call declined without asking
+
+Covers: `MSG-15`, `MSG-21`, `UI-14`, `FAKE-8`, `LOG-8`.
+
+1. A client is connected as in `S-MSG-1`. The owner sends `refuse: curl example.com`.
+2. Inside the answer the client shows a tool call `curl example.com`, declined; no request is shown.
+   The answer is `Declined: curl example.com`.
+3. The service log gets an INFO entry that the agent declined a tool call of the kind `execute`
+   without asking, with the session. It holds neither the command nor its title.
+
+### S-MSG-9. An answer to a request that is gone
+
+Covers: `MSG-8`, `MSG-17`.
+
+1. A client is connected as in `S-MSG-1`. A request `r1` was shown and answered.
+2. The client sends `approval.answer` for `r1` again. The service ignores it: nothing reaches the
+   agent, and no `error` is sent.
+3. The client sends `approval.answer` for `r9`, a request this session never had. The service
+   answers with `error`, and the connection stays open.
+
 ### S-UI-1. The service stops and comes back
 
 Covers: `UI-5`, `UI-9`, `UI-10`, `MSG-11`.
@@ -151,12 +239,14 @@ Covers: `UI-6`.
 
 ### S-UI-3. Markup in an answer
 
-Covers: `UI-11`.
+Covers: `UI-11`, `FAKE-5`.
 
 1. A client is connected as in `S-MSG-1`.
 2. The owner sends `<img src=x onerror=alert(1)>`.
 3. The answer is shown literally as `You said: <img src=x onerror=alert(1)>`: no image is loaded
    and no script runs. The same holds for the `message` of an `error`.
+4. The owner sends `approve: <b>x</b>`. The title of the tool call, the title and the details of the
+   request and the labels of its buttons are shown literally too.
 
 ### S-HTTP-1. The page in a foreign frame
 
@@ -223,9 +313,12 @@ Covers: `HTTP-3`.
   **64 KiB** (65,536 bytes).
 - **MSG-2.** The `type` field names the message; `session_id` names the session it belongs to.
 - **MSG-3.** One WebSocket connection MUST be one session. The service MUST send `session.started`
-  first; the client MUST use its `session_id` in every message.
+  first; the client MUST use its `session_id` in every message. `session.started` MUST say in
+  `can_stop` whether the agent can stop an answer (`MSG-18`).
 - **MSG-4.** An answer MUST be `agent.message.start`, one or more `agent.message.delta` and
   `agent.message.end`, all with the same `message_id`. Each answer MUST have its own `message_id`.
+  An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
+  (`MSG-18`), and MAY have no `agent.message.delta`.
 - **MSG-5.** The client MUST join the `text` of the deltas in the order they arrive; the result is
   the whole answer.
 - **MSG-6.** Every event of an answer MUST carry the `session_id` of the connection.
@@ -236,10 +329,13 @@ Covers: `HTTP-3`.
   - a text that is not JSON, or not a message of the schema (unknown `type`, a missing, extra or
     repeated field, a field of the wrong type, an empty `text`);
   - a message only the service sends, such as `agent.message.end`;
-  - a `session_id` other than the one of this connection.
+  - a `session_id` other than the one of this connection;
+  - an `approval.answer` for a `request_id` this session never had, or with an `option_id` that is
+    not one of the options of that request (`MSG-17`).
 - **MSG-9.** When the agent fails to answer a `user.message`, the service MUST answer with `error`
   and keep the connection open. The cause MUST stay in the service log; the client MUST NOT be told
-  the details. An answer that had already started MAY stop without its `agent.message.end`.
+  the details. An answer that had already started MAY stop without its `agent.message.end`. An
+  answer the owner stopped (`MSG-18`) has not failed.
 - **MSG-10.** The `message` of an `error` is for people to read; its wording is not part of the
   contract.
 - **MSG-11.** The connection can end in these ways:
@@ -260,6 +356,39 @@ Covers: `HTTP-3`.
   of other devices. A handshake that had passed the key check just before the revocation MUST be
   closed the same way; a handshake whose key is checked after the revocation MUST be refused as in
   `WS-5`. Once the revocation is done, the device MUST have no open connections.
+
+#### Tool calls and requests for approval
+
+- **MSG-15.** Between `agent.message.start` and the end of an answer, the service MAY send
+  `agent.tool`, `agent.approval.request` and `agent.approval.closed` with the `message_id` of that
+  answer. Each `agent.tool` reports one tool call of the agent, named by its `tool_id`: when it
+  starts and every time its status changes. Its `kind` is one of `read`, `edit`, `delete`, `move`,
+  `search`, `execute`, `think`, `fetch` and `other`; its `status` is `running`, `done`, `failed` or
+  `declined`.
+- **MSG-16.** `agent.approval.request` asks the owner to allow something the agent wants to do. It
+  carries a `title`, `details` and the `options` the agent gives, each with an `id`, a `label` and a
+  `kind`: `allow_once`, `allow_always`, `reject_once` or `reject_always`. The service MUST pass on
+  every option the agent gives, unchanged and in its order, and MUST NOT remember a choice. When
+  `details` would not let the message fit `MSG-1`, the service MUST cut them and end them with a
+  line saying that the rest was cut.
+- **MSG-17.** A request is open from its `agent.approval.request` until the owner answers it, an
+  `agent.approval.closed` closes it, or its answer ends. The service MUST pass the first
+  `approval.answer` for an open request to the agent at once, also while the answer is under way,
+  and the request is then closed. An `approval.answer` for a request of this session that is closed
+  MUST be ignored. Only the connection of the session can answer its requests (`MSG-3`, `MSG-8`).
+- **MSG-18.** When `can_stop` is `true`, `turn.stop` MUST stop the answer under way: the service
+  passes it to the agent at once, open requests of the answer are closed, and the answer ends with
+  `agent.message.stopped`. When no answer is under way, `turn.stop` MUST be ignored. When `can_stop`
+  is `false`, `turn.stop` MUST be answered with `error`.
+- **MSG-19.** The service MUST NOT put a time limit on the owner's answer to a request while the
+  connection is open. An agent MAY close a request after a limit of its own, with
+  `agent.approval.closed`.
+- **MSG-20.** While an answer is under way, the client MAY send `approval.answer` and `turn.stop`,
+  and the service MUST handle them then (`MSG-17`, `MSG-18`). A `user.message` sent then MUST wait
+  until the answer has ended.
+- **MSG-21.** When the agent declines a tool call by itself, without asking, the service MUST send
+  `agent.tool` with the status `declined` and no request for it, and MUST write it to its log
+  ([`LOG-8`](service-log.md)).
 
 ### Client
 
@@ -289,7 +418,21 @@ Covers: `HTTP-3`.
   messages, **Reconnected — new session. The agent does not remember the messages above.** It MUST
   accept input only after `session.started` of the new session.
 - **UI-11.** The client MUST show the text of answers and the `message` of errors only as text,
-  never as markup.
+  never as markup. The same holds for the title of a tool call, the title and the details of a
+  request and the labels of its options.
+- **UI-12.** The client MUST show a request inside its answer: its title, its details and one button
+  per option, with the option's label, in the order given. Buttons of the kinds `allow_once` and
+  `allow_always` MUST look different from those of `reject_once` and `reject_always`. While the
+  answer is under way, input stays disabled (`UI-2`), but the buttons of an open request MUST work.
+- **UI-13.** When the owner presses a button, the client MUST send `approval.answer` with its option
+  and disable the buttons of that request, showing which one was chosen. When the request is closed
+  otherwise (`MSG-17`), its buttons MUST be disabled.
+- **UI-14.** The client MUST show each tool call inside its answer as one line with its title and
+  status, updated in place by later `agent.tool` with the same `tool_id`. A `kind` the client does
+  not know MUST be shown as `other`.
+- **UI-15.** When `can_stop` is `true`, the client MUST show **Stop** while an answer is under way;
+  pressing it sends `turn.stop`. An answer that ends with `agent.message.stopped` MUST be marked
+  **Stopped**, and input is accepted again.
 
 ### Fake agent
 
@@ -297,13 +440,28 @@ The fake agent is built into the service under the name `fake`
 ([Agent adapters](agent-adapters.md), `ADAPTER-2`). It stands in for a real agent in tests and while
 the service is being built.
 
-- **FAKE-1.** The fake agent MUST answer every text with exactly `You said: <text>`.
+- **FAKE-1.** The fake agent MUST answer every text with exactly `You said: <text>`, except a text
+  that starts with `approve: ` or `refuse: ` (`FAKE-5`, `FAKE-8`).
 - **FAKE-2.** The answer MUST be split into parts before each whitespace character (space, tab, line
   feed, carriage return, vertical tab, form feed), so there are always at least two parts and the
   parts joined give the answer back unchanged.
 - **FAKE-3.** The fake agent MUST NOT start a process, use a key or make network calls.
 - **FAKE-4.** The fake agent MUST be chosen with `--agent fake`, and MUST report that it does not
   execute configuration found in the repository ([`ADAPTER-9`](agent-adapters.md)).
+- **FAKE-5.** For a text `approve: <rest>`, the fake agent MUST start an answer, report a tool call
+  of the kind `execute` titled `echo <rest>` as `running`, and ask for approval with the title
+  `Run echo <rest>`, the details `The fake agent asks to run: echo <rest>` and two options: `allow`
+  (**Allow**, `allow_once`) and `decline` (**Decline**, `reject_once`). It MUST wait for the answer
+  without a time limit.
+- **FAKE-6.** When the owner allows, the fake agent MUST report the tool call as `done` and answer
+  `You said: <rest>`; when the owner declines, it MUST report it as `declined` and answer
+  `Declined: <rest>`. The answer is split as in `FAKE-2`.
+- **FAKE-7.** The fake agent MUST report that it can stop an answer. Stopped while it waits for the
+  owner, it MUST close the request, report the tool call as `declined` and end the answer as
+  stopped.
+- **FAKE-8.** For a text `refuse: <rest>`, the fake agent MUST report a tool call of the kind
+  `execute` titled `<rest>` as `declined` without asking, and answer `Declined: <rest>`, split as in
+  `FAKE-2`.
 
 ## Messages
 
@@ -312,14 +470,24 @@ The exact format of each message is the JSON Schema
 
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
-| `"session.started"` | service → client | `session_id` | sent right after the connection opens |
+| `"session.started"` | service → client | `session_id`, `can_stop` (boolean) | sent right after the connection opens; whether `turn.stop` works |
 | `"user.message"` | client → service | `session_id`, `text` (not empty) | a text for the agent |
+| `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
+| `"turn.stop"` | client → service | `session_id` | stop the answer under way |
 | `"agent.message.start"` | service → client | `session_id`, `message_id` | the agent starts an answer |
 | `"agent.message.delta"` | service → client | `session_id`, `message_id`, `text` (may be empty) | the next part of the answer |
 | `"agent.message.end"` | service → client | `session_id`, `message_id` | the answer is complete |
+| `"agent.message.stopped"` | service → client | `session_id`, `message_id` | the answer was stopped by the owner |
+| `"agent.tool"` | service → client | `session_id`, `message_id`, `tool_id`, `kind`, `title`, `status` | a tool call of the agent starts or changes its status |
+| `"agent.approval.request"` | service → client | `session_id`, `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details` (may be empty), `options` (at least one `{id, label, kind}`) | the agent asks the owner |
+| `"agent.approval.closed"` | service → client | `session_id`, `message_id`, `request_id` | a request was closed without the owner's answer |
 | `"error"` | service → client | `session_id`, `message` | the last message from the client was rejected |
 
 ## Implementation status
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `MSG-3` | `session.started` has no `can_stop` | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
+| `MSG-4`, `MSG-9`, `MSG-15`–`MSG-21` | no tool calls, requests for approval or stopping; the schema has none of their messages, and the client may send only `user.message` | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
+| `UI-11`–`UI-15` | the client shows no tool calls, requests or **Stop** | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
+| `FAKE-1`, `FAKE-5`–`FAKE-8` | the fake agent answers every text with `You said: <text>` and cannot stop | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
