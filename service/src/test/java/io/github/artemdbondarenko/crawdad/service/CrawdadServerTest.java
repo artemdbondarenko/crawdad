@@ -124,6 +124,30 @@ class CrawdadServerTest {
     }
 
     @Test
+    @Tag("HTTP-1")
+    void answersNotFoundToEveryRequestTheTableDoesNotList() throws Exception {
+        server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/");
+
+        // A file followed by a slash is not a directory: not found, not a redirect to the file.
+        assertThat(status("GET /index.html/")).startsWith("HTTP/1.1 404");
+        assertThat(status("GET /assets/app.js/")).startsWith("HTTP/1.1 404");
+        // An empty segment is a path like any other the table does not list.
+        assertThat(status("GET //")).startsWith("HTTP/1.1 404");
+        assertThat(status("GET //index.html")).startsWith("HTTP/1.1 404");
+        // Only GET serves the page and its files.
+        assertThat(status("OPTIONS /")).startsWith("HTTP/1.1 404");
+        assertThat(status("OPTIONS /assets/app.js")).startsWith("HTTP/1.1 404");
+        assertThat(status("POST /")).startsWith("HTTP/1.1 404");
+        assertThat(status("PUT /index.html")).startsWith("HTTP/1.1 404");
+        assertThat(status("DELETE /assets/app.js")).startsWith("HTTP/1.1 404");
+        assertThat(status("HEAD /")).startsWith("HTTP/1.1 404");
+        // What the table lists is still served.
+        assertThat(status("GET /")).startsWith("HTTP/1.1 200");
+        assertThat(status("GET /index.html")).startsWith("HTTP/1.1 200");
+        assertThat(status("GET /assets/app.js")).startsWith("HTTP/1.1 200");
+    }
+
+    @Test
     @Tag("HTTP-2")
     void aDirectoryIsForbiddenWithoutAListingAndRedirectedToItsSlash() throws Exception {
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/");
@@ -523,6 +547,29 @@ class CrawdadServerTest {
         try (SSLSocket socket = tls(port, NETWORK_NAME)) {
             assertThat(send(socket, webSocket(loopback, "http://" + loopback))).startsWith("HTTP/1.1 400");
         }
+    }
+
+    @Test
+    @Tag("NET-10")
+    @Tag("HTTP-3")
+    void refusesAForeignHostWithTheSecurityHeaders() throws Exception {
+        startWithHost(dns(NETWORK_NAME), ip(NETWORK_HOST));
+        int port = server.networkAddress().orElseThrow().getPort();
+
+        String answer;
+        try (SSLSocket socket = tls(port, NETWORK_NAME)) {
+            socket.getOutputStream().write(page("evil.example:" + port).getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            answer = readUntilClosed(socket.getInputStream());
+        }
+
+        // The 400 is written before any handler runs; it must not be framable or sniffed either.
+        assertThat(answer).startsWith("HTTP/1.1 400");
+        assertThat(answer.substring(0, answer.indexOf("\r\n\r\n")).lines())
+                .contains("Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self'; "
+                        + "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+                        "X-Content-Type-Options: nosniff", "Referrer-Policy: no-referrer",
+                        "Cross-Origin-Opener-Policy: same-origin");
     }
 
     @Test
@@ -940,6 +987,16 @@ class CrawdadServerTest {
 
     private static String page(String host) {
         return "GET / HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n";
+    }
+
+    /** Sends {@code GET /path}, or another method and path, to the loopback address and returns the status line. */
+    private String status(String methodAndPath) throws IOException {
+        URI address = server.address();
+        try (Socket socket = new Socket(address.getHost(), address.getPort())) {
+            socket.setSoTimeout(5000);
+            return send(socket, methodAndPath + " HTTP/1.1\r\nHost: " + address.getAuthority()
+                    + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
     }
 
     /** Writes the request and returns the status line of the answer. */

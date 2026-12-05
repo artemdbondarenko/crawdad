@@ -55,6 +55,7 @@ import org.eclipse.jetty.http.HttpField;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpVersion;
 import org.eclipse.jetty.http.PreEncodedHttpField;
+import org.eclipse.jetty.http.UriCompliance;
 import org.eclipse.jetty.io.QuietException;
 import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Handler;
@@ -66,6 +67,7 @@ import org.eclipse.jetty.server.Response;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.server.handler.ErrorHandler;
 import org.eclipse.jetty.server.handler.ResourceHandler;
 import org.eclipse.jetty.util.Callback;
 import org.eclipse.jetty.util.component.LifeCycle;
@@ -276,7 +278,9 @@ public final class CrawdadServer {
                     : "A certificate needs a network address");
         }
         Server server = new Server();
-        ServerConnector loopback = new ServerConnector(server);
+        // Answers the server writes itself, before or instead of the handlers, carry the headers too (HTTP-3).
+        server.setErrorHandler(new SecurityHeaders.ErrorPages());
+        ServerConnector loopback = new ServerConnector(server, new HttpConnectionFactory(httpConfiguration()));
         loopback.setHost(ServiceConfig.DEFAULT_HOST);
         loopback.setPort(config.port());
         server.addConnector(loopback);
@@ -302,7 +306,8 @@ public final class CrawdadServer {
             container.addMapping(WEBSOCKET_PATH, crawdad::createWebSocket);
         });
         // Pairing answers carry the security headers of the page too.
-        webSocket.setHandler(new SecurityHeaders(new PairingHandler(files, codes, devices, crawdad::siteFor)));
+        webSocket.setHandler(new SecurityHeaders(new PairingHandler(new KnownPaths(files, root), codes, devices,
+                crawdad::siteFor)));
         server.setHandler(webSocket);
 
         // Ctrl+C or a stop signal closes the port and open connections cleanly.
@@ -455,6 +460,16 @@ public final class CrawdadServer {
     }
 
     /**
+     * The HTTP settings of both addresses. A path with an empty segment, such as {@code //}, reaches the handlers,
+     * which answer it 404 like any path {@code HTTP-1} does not list, instead of the 400 Jetty writes by default.
+     */
+    private static HttpConfiguration httpConfiguration() {
+        HttpConfiguration http = new HttpConfiguration();
+        http.setUriCompliance(UriCompliance.DEFAULT.with("HTTP-1", UriCompliance.Violation.AMBIGUOUS_EMPTY_SEGMENT));
+        return http;
+    }
+
+    /**
      * A TLS-only connector on {@code --host}: plain HTTP there fails the TLS handshake, with no redirect.
      * {@link ServerNameCheck} answers 400 to a {@code Host} that differs from the TLS server name, or that
      * the certificate does not name.
@@ -468,7 +483,7 @@ public final class CrawdadServer {
         tls.setKeyStorePassword(password);
         tls.setIncludeProtocols("TLSv1.3", "TLSv1.2");
 
-        HttpConfiguration https = new HttpConfiguration();
+        HttpConfiguration https = httpConfiguration();
         https.addCustomizer(new ServerNameCheck());
         ServerConnector connector = new ServerConnector(server,
                 new SslConnectionFactory(tls, HttpVersion.HTTP_1_1.asString()), new HttpConnectionFactory(https));
@@ -593,8 +608,8 @@ public final class CrawdadServer {
 
     /**
      * Adds the security headers of the client page to every answer of the handler it wraps, a 404 for a
-     * missing file included. The policy allows nothing inline, so the built client must have no inline
-     * script or style.
+     * missing file included; {@link ErrorPages} adds them to the answers the server writes without it. The
+     * policy allows nothing inline, so the built client must have no inline script or style.
      */
     static final class SecurityHeaders extends Handler.Wrapper {
 
@@ -615,6 +630,19 @@ public final class CrawdadServer {
             // Set before the wrapped handler runs: the 404 the server writes after it keeps them.
             HEADERS.forEach(response.getHeaders()::put);
             return super.handle(request, response, callback);
+        }
+
+        /**
+         * The error pages of the server, with the security headers: they are also written for a request no
+         * handler sees, such as a bad {@code Host} (400), a URI too long (414) or headers too large (431).
+         */
+        static final class ErrorPages extends ErrorHandler {
+
+            @Override
+            public boolean handle(Request request, Response response, Callback callback) throws Exception {
+                HEADERS.forEach(response.getHeaders()::put);
+                return super.handle(request, response, callback);
+            }
         }
     }
 

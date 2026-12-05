@@ -5,14 +5,18 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.NetworkCertificate;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.net.Socket;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -89,6 +93,43 @@ class SecurityHeadersTest {
     }
 
     @Test
+    @Tag("HTTP-1")
+    @Tag("HTTP-3")
+    void addsTheHeadersToTheNotFoundOfAPathTheTableDoesNotList() throws Exception {
+        server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/");
+        String host = server.address().getAuthority();
+
+        for (String request : List.of("GET //", "GET /index.html/", "OPTIONS /", "GET /ws", "POST /")) {
+            String answer = raw(request + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Length: 0\r\n");
+            assertThat(answer).as(request).startsWith("HTTP/1.1 404");
+            assertHasTheContractHeaders(request, answer);
+        }
+    }
+
+    @Test
+    @Tag("HTTP-3")
+    void addsTheHeadersToAnAnswerWrittenBeforeTheRequestIsRead() throws Exception {
+        server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/");
+        String host = server.address().getAuthority();
+
+        // A Host that is not a host.
+        assertRefusedWithTheHeaders("400", "GET / HTTP/1.1\r\nHost: a b\r\n");
+        // Two Hosts.
+        assertRefusedWithTheHeaders("400", "GET / HTTP/1.1\r\nHost: " + host + "\r\nHost: " + host + "\r\n");
+        // A URI longer than the server reads.
+        assertRefusedWithTheHeaders("414", "GET /" + "a".repeat(16 * 1024) + " HTTP/1.1\r\nHost: " + host + "\r\n");
+        // Headers larger than the server reads.
+        assertRefusedWithTheHeaders("431", "GET / HTTP/1.1\r\nHost: " + host + "\r\nX-Large: "
+                + "a".repeat(16 * 1024) + "\r\n");
+    }
+
+    private void assertRefusedWithTheHeaders(String status, String head) throws IOException {
+        String answer = raw(head);
+        assertThat(answer).as(head.lines().findFirst().orElseThrow()).startsWith("HTTP/1.1 " + status);
+        assertHasTheContractHeaders(answer.lines().findFirst().orElseThrow(), answer);
+    }
+
+    @Test
     @Tag("HTTP-3")
     void servesTheSameHeadersOnTheNetworkAddress() throws Exception {
         X509Certificate certificate = startWithNetworkAddress();
@@ -160,6 +201,34 @@ class SecurityHeadersTest {
     private static void assertHasTheContractHeaders(HttpResponse<?> response) {
         CONTRACT.forEach((name, value) -> assertThat(response.headers().allValues(name)).as(name)
                 .containsExactly(value));
+    }
+
+    /** Each header of the contract exactly once, with exactly its value, in the head of a raw answer. */
+    private static void assertHasTheContractHeaders(String description, String answer) {
+        List<String> lines = answer.substring(0, answer.indexOf("\r\n\r\n")).lines().toList();
+        CONTRACT.forEach((name, value) -> assertThat(lines).as(description + ": " + name)
+                .filteredOn(line -> line.regionMatches(true, 0, name + ":", 0, name.length() + 1))
+                .containsExactly(name + ": " + value));
+    }
+
+    /**
+     * Sends {@code head}, the request line and headers without the empty line that ends them, to the loopback
+     * address as it is, and returns everything the server answers until it closes the connection.
+     */
+    private String raw(String head) throws IOException {
+        URI address = server.address();
+        try (Socket socket = new Socket(address.getHost(), address.getPort())) {
+            socket.setSoTimeout(5000);
+            socket.getOutputStream().write((head + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            ByteArrayOutputStream received = new ByteArrayOutputStream();
+            try {
+                socket.getInputStream().transferTo(received);
+            } catch (SocketException reset) {
+                // A server that refuses a request may reset the connection after its answer.
+            }
+            return received.toString(StandardCharsets.ISO_8859_1);
+        }
     }
 
     private static HttpResponse<String> get(HttpClient client, URI uri) throws IOException, InterruptedException {
