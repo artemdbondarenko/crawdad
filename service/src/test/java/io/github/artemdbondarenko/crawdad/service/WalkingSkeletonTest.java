@@ -162,6 +162,53 @@ class WalkingSkeletonTest {
         assertThat(adapter.calls.get()).isEqualTo(1);
     }
 
+    @Test
+    @Tag("MSG-1")
+    void aMessageOfExactly64KibIsAccepted() throws Exception {
+        Inbox inbox = connect(pair());
+        String sessionId = inbox.next().sessionId();
+
+        // Letters of two bytes and an emoji of four, so that the limit is counted in bytes, not characters.
+        String frame = messageOfBytes(sessionId, CrawdadServer.MAX_TEXT_MESSAGE_SIZE);
+        assertThat(frame.getBytes(StandardCharsets.UTF_8)).hasSize(65_536);
+        assertThat(frame.length()).isLessThan(65_536);
+        inbox.session.sendText(frame, Callback.NOOP);
+
+        String text = ((UserMessage) ProtocolCodec.read(frame)).text();
+        assertThat(text(inbox.answer())).isEqualTo("You said: " + text);
+        assertThat(inbox.closed).isNotDone();
+    }
+
+    @Test
+    @Tag("MSG-1")
+    @Tag("MSG-11")
+    void aMessageOneByteOver64KibInFewerCharactersClosesTheConnection() throws Exception {
+        Inbox inbox = connect(pair());
+        String sessionId = inbox.next().sessionId();
+
+        String frame = messageOfBytes(sessionId, CrawdadServer.MAX_TEXT_MESSAGE_SIZE + 1);
+        assertThat(frame.getBytes(StandardCharsets.UTF_8)).hasSize(65_537);
+        assertThat(frame.length()).isLessThan(65_536);
+        inbox.session.sendText(frame, Callback.NOOP);
+
+        assertThat(inbox.closed.get(5, TimeUnit.SECONDS)).isEqualTo(StatusCode.MESSAGE_TOO_LARGE);
+        assertThat(adapter.calls.get()).isEqualTo(1);
+    }
+
+    /** A {@code user.message} whose frame is exactly {@code size} bytes of UTF-8, its text mostly not ASCII. */
+    private static String messageOfBytes(String sessionId, int size) {
+        // The frame around the text: a message with the one-byte text "x", less that byte.
+        int around = ProtocolCodec.write(new UserMessage(sessionId, "x")).getBytes(StandardCharsets.UTF_8).length - 1;
+        // 14 bytes: four Cyrillic letters, a lobster and the spaces the fake agent splits its answer at.
+        String word = "\u043a\u0440\u0430\u0431 \ud83e\udd9e ";
+        int wordBytes = word.getBytes(StandardCharsets.UTF_8).length;
+        int left = size - around;
+        StringBuilder text = new StringBuilder(word.repeat(left / wordBytes));
+        left %= wordBytes;
+        text.append("\u0436".repeat(left / 2)).append("x".repeat(left % 2));
+        return ProtocolCodec.write(new UserMessage(sessionId, text.toString()));
+    }
+
     /** Exchanges a fresh code of {@code crawdad pair} for the key cookie, as the page does. */
     private HttpCookie pair() throws Exception {
         HttpResponse<String> paired = HttpClient.newHttpClient().send(
