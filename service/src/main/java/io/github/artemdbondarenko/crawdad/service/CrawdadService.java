@@ -29,7 +29,13 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
@@ -114,9 +120,26 @@ public final class CrawdadService {
     /** A failure the service did not expect: one line for the owner, the causes in the log ({@code START-8}). */
     private static Start failed(Exception failure, PrintStream err) {
         LOG.log(Level.ERROR, "Crawdad could not start", failure);
-        String what = failure.getMessage() != null ? failure.getMessage() : failure.toString();
-        err.println("Crawdad could not start: " + LogText.safe(what) + "; the service log has its causes");
+        err.println("Crawdad could not start: " + LogText.safe(what(failure)) + "; the service log has its causes");
         return Start.refused(REFUSED);
+    }
+
+    /**
+     * What failed, in words: the message of the failure, or its kind when it has none. A failure of the file system
+     * without a reason has only a path for a message, so the kind of failure goes in front of it ({@code START-8}).
+     */
+    static String what(Exception failure) {
+        if (failure instanceof FileSystemException files && files.getReason() == null) {
+            return switch (files) {
+                case AccessDeniedException e -> "access denied: " + e.getMessage();
+                case FileAlreadyExistsException e -> "a file already exists: " + e.getMessage();
+                case NoSuchFileException e -> "no such file or directory: " + e.getMessage();
+                case NotDirectoryException e -> "not a directory: " + e.getMessage();
+                case DirectoryNotEmptyException e -> "directory not empty: " + e.getMessage();
+                default -> files.toString();
+            };
+        }
+        return failure.getMessage() != null ? failure.getMessage() : failure.toString();
     }
 
     /**
