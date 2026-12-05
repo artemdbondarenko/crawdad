@@ -63,6 +63,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** How {@link CrawdadService#run} puts the server, the control socket and the instance lock together. */
@@ -420,6 +421,54 @@ class CrawdadServiceTest {
 
         assertThat(refusal.error()).isEqualTo("Crawdad could not start: java.lang.NullPointerException; the service "
                 + "log has its causes" + System.lineSeparator());
+    }
+
+    @Test
+    @Tag("START-1")
+    @Tag("START-8")
+    void aDataDirectoryThatIsAFileIsNamedWithWhatIsWrongWithIt() throws Exception {
+        Files.writeString(data().data(), "not a directory");
+
+        Refusal refusal = withLog(new CopyOnWriteArrayList<>(), () -> refusal("--port", "0"));
+
+        assertThat(refusal.error()).startsWith("Crawdad could not start: ").contains(data().data().toString())
+                .doesNotStartWith("Crawdad could not start: " + data().data() + ";").hasLineCount(1);
+        assertThat(refusal.exitCode()).isEqualTo(1);
+        assertThat(data().data()).hasContent("not a directory");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "java.nio.file.AccessDeniedException, access denied: /x/crawdad",
+        "java.nio.file.FileAlreadyExistsException, a file already exists: /x/crawdad",
+        "java.nio.file.NoSuchFileException, no such file or directory: /x/crawdad",
+        "java.nio.file.NotDirectoryException, not a directory: /x/crawdad",
+        "java.nio.file.DirectoryNotEmptyException, directory not empty: /x/crawdad",
+        "java.nio.file.FileSystemException, java.nio.file.FileSystemException: /x/crawdad",
+    })
+    @Tag("START-8")
+    void aFailureWhoseMessageIsOnlyAPathSaysWhatFailed(String kind, String what) throws Exception {
+        Exception failure = (Exception) Class.forName(kind).getConstructor(String.class).newInstance("/x/crawdad");
+        Refusal refusal = withLog(new CopyOnWriteArrayList<>(), () -> refusal(() -> {
+            throw CrawdadServiceTest.<RuntimeException>sneaky(failure);
+        }, "--port", "0"));
+
+        assertThat(refusal.error()).isEqualTo("Crawdad could not start: " + what + "; the service log has its causes"
+                + System.lineSeparator());
+        assertThat(refusal.exitCode()).isEqualTo(1);
+    }
+
+    /** Throws a checked failure where only unchecked ones may be thrown, as a start can meet it. */
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> T sneaky(Throwable failure) throws T {
+        throw (T) failure;
+    }
+
+    @Test
+    @Tag("START-8")
+    void aFailureOfTheFileSystemWithAReasonKeepsItsOwnWords() {
+        assertThat(CrawdadService.what(new java.nio.file.FileSystemException("/x/crawdad", null, "Read-only file system")))
+                .isEqualTo("/x/crawdad: Read-only file system");
     }
 
     @Test
