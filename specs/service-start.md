@@ -158,3 +158,4 @@ adapter.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `START-8` | when the failure has no words of its own, only a path, such as a data directory that is a file or cannot be written, the line gives the path without saying what is wrong with it | [#58](https://github.com/artemdbondarenko/crawdad/issues/58) |

@@ -487,6 +487,8 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `HTTP-1` | `GET /index.html/` is redirected to `/index.html`, `OPTIONS /` is answered `200` and `GET //` `400`, not `404` | [#57](https://github.com/artemdbondarenko/crawdad/issues/57) |
+| `HTTP-3` | the answers written before the service looks at the request — `400` for `GET //` or a bad `Host`, `414` for a long URI, `431` for large headers — carry none of the headers | [#57](https://github.com/artemdbondarenko/crawdad/issues/57) |
 | `MSG-3` | `session.started` has no `can_stop` | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
 | `MSG-4`, `MSG-9`, `MSG-15`–`MSG-21` | no tool calls, requests for approval or stopping; the schema has none of their messages, and the client may send only `user.message` | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
 | `UI-11`–`UI-15` | the client shows no tool calls, requests or **Stop** | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
