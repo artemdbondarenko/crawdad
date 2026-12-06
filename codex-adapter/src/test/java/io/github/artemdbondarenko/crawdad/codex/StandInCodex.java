@@ -17,12 +17,24 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>The last argument picks how it starts: {@code ok}, {@code not-signed-in} ({@code account: null}),
  * {@code init-error} (an error for {@code initialize}), {@code silent} (never answers), {@code exit} (ends at once),
  * {@code thread-error} (an error for {@code thread/start}), {@code thread-silent} (no answer to {@code thread/start}).
+ * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
+ * {@code tick} notification every 20 ms while it reads, and tells every line it reads back as an {@code echo}
+ * notification; {@code ask-and-exit} sends a request of the server and ends.
  * The text of a turn picks how it answers:
  * <ul>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
  *   <li>{@code show-initialize}, {@code show-thread}, {@code show-cwd} — what it got, as the answer;</li>
  *   <li>a method of a request of the server, such as {@code item/fileChange/requestApproval} — sends that request
- *       and answers with the reply it got;</li>
+ *       and answers with the reply it got; requests for approval carry the fields Codex 0.172.0 sends, and a change
+ *       of files is started with {@code item/started} first. {@code close:<method>} sends the request and then
+ *       {@code serverRequest/resolved} for it, as Codex does after a limit of its own, and completes the turn;</li>
+ *   <li>{@code tools} — as Codex 0.172.0 does it: a command starts, asks for approval and completes as the reply
+ *       says ({@code completed} for {@code accept}, else {@code declined}); an MCP tool call starts and completes; a
+ *       change of files starts and is declined with no request; a command that fails;</li>
+ *   <li>{@code stoppable} — asks to run a command; on {@code cancel} it waits for {@code turn/interrupt} and
+ *       completes the turn {@code interrupted}, on any other reply it completes the turn with the decision as the
+ *       answer; {@code stoppable-plain} — the same without a request; {@code show-unsubscribed} — the threads it got
+ *       {@code thread/unsubscribe} for;</li>
  *   <li>{@code fail} — the turn completes {@code failed}; {@code reject} — an error for {@code turn/start};</li>
  *   <li>{@code die} — one part of an answer, then the process ends;</li>
  *   <li>{@code hang} — accepts the turn and then sends nothing; {@code no-turn} — never answers {@code turn/start};
@@ -46,6 +58,7 @@ public final class StandInCodex {
     private String lateTurn;
     private int threads;
     private int serverRequests;
+    private final java.util.List<String> unsubscribed = new java.util.ArrayList<>();
 
     private StandInCodex(String mode) {
         this.mode = mode;
@@ -59,7 +72,41 @@ public final class StandInCodex {
         if (mode.equals("exit")) {
             return;
         }
+        if (mode.equals("ask-first") || mode.equals("ask-and-exit")) {
+            askFirst(mode.equals("ask-and-exit"));
+            return;
+        }
         new StandInCodex(mode).run();
+    }
+
+    /** Asks before anything else, and keeps talking while the reply is pending, as a thread of Codex would. */
+    private static void askFirst(boolean exit) throws IOException {
+        PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        ObjectNode request = object().put("id", 7).put("method", "item/commandExecution/requestApproval");
+        request.putObject("params").put("threadId", "thread-1").put("command", "touch hello.txt");
+        out.println(JSON.writeValueAsString(request));
+        if (exit) {
+            return;
+        }
+        Thread ticks = Thread.ofPlatform().daemon().start(() -> {
+            for (int tick = 1; ; tick++) {
+                ObjectNode notification = object().put("method", "tick");
+                notification.putObject("params").put("n", tick);
+                out.println(JSON.writeValueAsString(notification));
+                try {
+                    Thread.sleep(20);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        for (String line = in.readLine(); line != null; line = in.readLine()) {
+            ObjectNode echo = object().put("method", "echo");
+            echo.set("params", JSON.readTree(line));
+            out.println(JSON.writeValueAsString(echo));
+        }
+        ticks.interrupt();
     }
 
     private void run() throws IOException {
@@ -106,6 +153,7 @@ public final class StandInCodex {
                     }
                 }
                 case "turn/start" -> turn(id, params);
+                case "thread/unsubscribe" -> unsubscribe(id, params);
                 case "turn/interrupt" -> {
                     interrupt = params;
                     lateTurn = params.path("turnId").asString();
@@ -148,6 +196,13 @@ public final class StandInCodex {
                 delta(thread, turnId, "msg-2", "It is ");
                 delta(thread, turnId, "msg-2", "done.");
             }
+            case "tools" -> tools(thread, turnId);
+            case "stoppable", "stoppable-plain" -> {
+                if (stoppable(thread, turnId, text.equals("stoppable"))) {
+                    return;
+                }
+            }
+            case "show-unsubscribed" -> delta(thread, turnId, "msg-1", String.join(",", unsubscribed));
             case "show-initialize" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(initialize));
             case "show-thread" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadStart));
             case "show-cwd" -> delta(thread, turnId, "msg-1", Path.of("").toAbsolutePath().toString());
@@ -159,9 +214,17 @@ public final class StandInCodex {
                 completed(thread, turnId, "failed");
                 return;
             }
+            case "interrupted" -> {
+                completed(thread, turnId, "interrupted");
+                return;
+            }
             default -> {
-                if (text.contains("/") || text.endsWith("Approval")) {
-                    delta(thread, turnId, "msg-1", ask(text, thread));
+                if (text.startsWith("close:")) {
+                    int asked = send(text.substring("close:".length()), thread, turnId);
+                    ObjectNode resolved = object().put("threadId", thread).put("requestId", asked);
+                    notification("serverRequest/resolved", resolved);
+                } else if (text.contains("/") || text.endsWith("Approval")) {
+                    delta(thread, turnId, "msg-1", ask(text, thread, turnId));
                 } else {
                     delta(thread, turnId, "msg-1", "You said:");
                     delta(thread, turnId, "msg-1", " " + text);
@@ -172,10 +235,8 @@ public final class StandInCodex {
     }
 
     /** Sends a request of the server and waits for its reply, as Codex waits for an approval. */
-    private String ask(String method, String thread) throws IOException {
-        ObjectNode request = object().put("id", serverRequests++).put("method", method);
-        request.putObject("params").put("threadId", thread).put("command", "touch hello.txt");
-        out.println(JSON.writeValueAsString(request));
+    private String ask(String method, String thread, String turnId) throws IOException {
+        send(method, thread, turnId);
         for (String line = in.readLine(); line != null; line = in.readLine()) {
             JsonNode reply = JSON.readTree(line);
             if (!reply.has("method") && reply.path("id").asInt(-1) == serverRequests - 1) {
@@ -184,6 +245,128 @@ public final class StandInCodex {
             }
         }
         return "no reply";
+    }
+
+    /** Waits for the reply or for {@code turn/interrupt}; true when the turn was interrupted and has completed. */
+    private boolean stoppable(String thread, String turnId, boolean ask) throws IOException {
+        int id = ask ? send("item/commandExecution/requestApproval", thread, turnId) : -1;
+        for (String line = in.readLine(); line != null; line = in.readLine()) {
+            JsonNode message = JSON.readTree(line);
+            String method = message.path("method").asString("");
+            if (method.equals("turn/interrupt")) {
+                interrupt = message.path("params");
+                result(message.get("id"), object());
+                completed(thread, turnId, "interrupted");
+                return true;
+            }
+            if (method.equals("thread/unsubscribe")) {
+                unsubscribe(message.get("id"), message.path("params"));
+            } else if (method.isEmpty() && message.path("id").asInt(-2) == id) {
+                String decision = message.path("result").path("decision").asString("");
+                if (!decision.equals("cancel")) {
+                    delta(thread, turnId, "msg-1", decision);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void unsubscribe(JsonNode id, JsonNode params) {
+        unsubscribed.add(params.path("threadId").asString(""));
+        result(id, object().put("status", "unsubscribed"));
+    }
+
+    private void tools(String thread, String turnId) throws IOException {
+        item("item/started", thread, turnId, command("cmd-1", "touch hello.txt", "inProgress"));
+        int id = serverRequests++;
+        ObjectNode request = object().put("id", id).put("method", "item/commandExecution/requestApproval");
+        request.putObject("params").put("threadId", thread).put("turnId", turnId).put("itemId", "cmd-1")
+                .put("command", "touch hello.txt").put("cwd", "/work");
+        out.println(JSON.writeValueAsString(request));
+        String decision = "";
+        for (String line = in.readLine(); line != null; line = in.readLine()) {
+            JsonNode reply = JSON.readTree(line);
+            if (!reply.has("method") && reply.path("id").asInt(-1) == id) {
+                decision = reply.path("result").path("decision").asString("");
+                break;
+            }
+        }
+        item("item/completed", thread, turnId,
+                command("cmd-1", "touch hello.txt", decision.equals("accept") ? "completed" : "declined"));
+        ObjectNode mcp = object().put("type", "mcpToolCall").put("id", "mcp-1").put("status", "inProgress");
+        item("item/started", thread, turnId, mcp);
+        item("item/completed", thread, turnId, mcp.deepCopy().put("status", "completed"));
+        ObjectNode change = object().put("type", "fileChange").put("id", "fc-1").put("status", "inProgress");
+        ArrayNodeBuilder.change(change, "a.txt", "add", null, "+a");
+        ArrayNodeBuilder.change(change, "b.txt", "delete", null, "-b");
+        item("item/started", thread, turnId, change);
+        item("item/completed", thread, turnId, change.deepCopy().put("status", "declined"));
+        item("item/started", thread, turnId, command("cmd-2", "false", "inProgress"));
+        item("item/completed", thread, turnId, command("cmd-2", "false", "failed"));
+        delta(thread, turnId, "msg-1", "Done.");
+    }
+
+    private static ObjectNode command(String id, String command, String status) {
+        return object().put("type", "commandExecution").put("id", id).put("command", command).put("cwd", "/work")
+                .put("status", status);
+    }
+
+    private void item(String method, String thread, String turnId, ObjectNode item) {
+        ObjectNode params = object().put("threadId", thread).put("turnId", turnId);
+        params.set("item", item);
+        notification(method, params);
+    }
+
+    /** Sends a request of the server with the fields Codex sends for it; returns its id. */
+    private int send(String method, String thread, String turnId) {
+        int id = serverRequests++;
+        ObjectNode request = object().put("id", id).put("method", method);
+        ObjectNode params = request.putObject("params").put("threadId", thread).put("turnId", turnId)
+                .put("itemId", "item-" + id).put("startedAtMs", 1L);
+        switch (method) {
+            case "item/commandExecution/requestApproval" -> {
+                params.put("command", "touch hello.txt").put("cwd", "/work").put("reason", "May I create hello.txt?");
+                params.putArray("proposedExecpolicyAmendment").add("touch").add("hello.txt");
+                params.putArray("availableDecisions").add("accept").add("cancel").addObject()
+                        .putObject("acceptWithExecpolicyAmendment").putArray("execpolicy_amendment").add("touch");
+            }
+            case "item/fileChange/requestApproval" -> {
+                ObjectNode started = object().put("threadId", thread).put("turnId", turnId);
+                ObjectNode item = started.putObject("item").put("type", "fileChange").put("id", "item-" + id)
+                        .put("status", "inProgress");
+                ArrayNodeBuilder.change(item, "hello.txt", "add", null, "+hello");
+                ArrayNodeBuilder.change(item, "old.txt", "update", "new.txt", "-a\n+b");
+                notification("item/started", started);
+                params.put("reason", "May I write hello.txt?");
+            }
+            case "item/permissions/requestApproval" -> {
+                params.put("cwd", "/work").put("reason", "May I reach the network?");
+                ObjectNode permissions = params.putObject("permissions");
+                permissions.putObject("network").put("enabled", true);
+                ObjectNode fileSystem = permissions.putObject("fileSystem");
+                fileSystem.putNull("read");
+                fileSystem.putArray("write").add("/work/out");
+            }
+            default -> params.put("command", "touch hello.txt");
+        }
+        out.println(JSON.writeValueAsString(request));
+        return id;
+    }
+
+    /** Builds the changes of a {@code fileChange} item. */
+    private static final class ArrayNodeBuilder {
+        static void change(ObjectNode item, String path, String type, String movePath, String diff) {
+            if (!item.has("changes")) {
+                item.putArray("changes");
+            }
+            ObjectNode change = ((tools.jackson.databind.node.ArrayNode) item.get("changes")).addObject()
+                    .put("path", path).put("diff", diff);
+            ObjectNode kind = change.putObject("kind").put("type", type);
+            if (type.equals("update")) {
+                kind.put("move_path", movePath);
+            }
+        }
     }
 
     private void delta(String thread, String turnId, String item, String text) {

@@ -149,6 +149,20 @@ class KeepAliveTest {
             public boolean executesRepositoryConfiguration() {
                 return false;
             }
+
+            @Override
+            public void answer(String sessionId, String requestId, String optionId) {}
+
+            @Override
+            public boolean canStop() {
+                return false;
+            }
+
+            @Override
+            public void stop(String sessionId) {}
+
+            @Override
+            public void endSession(String sessionId) {}
         };
         server = start(Optional.of(SHORT), slow);
         Client client = connect(new Client(true));

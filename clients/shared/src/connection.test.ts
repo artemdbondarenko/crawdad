@@ -143,7 +143,7 @@ function end(id: string): ProtocolMessage {
 async function connected(): Promise<Parts> {
   const parts = await connect();
   parts.socket.open();
-  parts.socket.receive({ type: "session.started", session_id: "s1" });
+  parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
   return parts;
 }
 
@@ -176,7 +176,7 @@ describe("ServiceConnection", () => {
     socket.open();
     expect(connection.conversation.state).toBe("connecting");
 
-    socket.receive({ type: "session.started", session_id: "s1" });
+    socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
     expect(connection.conversation.state).toBe("connected");
     expect(connection.conversation.canSend).toBe(true);
   });
@@ -307,7 +307,7 @@ describe("ServiceConnection", () => {
     const late: Conversation[] = [];
     const unsubscribe = connection.subscribe((conversation) => late.push(conversation));
 
-    socket.receive({ type: "session.started", session_id: "s1" });
+    socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
     unsubscribe();
     connection.send("hi");
 
@@ -447,7 +447,7 @@ describe("ServiceConnection with device keys", () => {
 
     // The new session joins the old entries; sending goes to the new session.
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s2" });
+    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
     expect(connection.conversation.state).toBe("connected");
     expect(connection.conversation.canSend).toBe(true);
     connection.send("again");
@@ -491,7 +491,7 @@ describe("ServiceConnection with device keys", () => {
     // In the new session it stays as it was, above the notice.
     await timers.fire();
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s2" });
+    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
     expect(connection.conversation.entries.at(-2)).toMatchObject({ id: "m1", interrupted: true });
   });
 
@@ -527,7 +527,7 @@ describe("ServiceConnection with device keys", () => {
     expect(connection.conversation.canSend).toBe(false);
     expect(connection.conversation.entries).toEqual([]);
 
-    socket.receive({ type: "session.started", session_id: "s2" });
+    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
     expect(connection.conversation.entries).toEqual([{ kind: "notice", text: NEW_SESSION_NOTICE }]);
     expect(connection.conversation.canSend).toBe(true);
   });
@@ -574,7 +574,7 @@ describe("ServiceConnection with device keys", () => {
 
     // A session starts, then drops: the pause starts from one second again.
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s1" });
+    socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
     socket.drop(1006);
     expect(timers.delays).toEqual([1000, 2000, 1000]);
   });
@@ -598,7 +598,7 @@ describe("ServiceConnection with device keys", () => {
     connection.close();
     const before = seen.length;
 
-    socket.receive({ type: "session.started", session_id: "s9" });
+    socket.receive({ type: "session.started", session_id: "s9", can_stop: false });
     socket.drop(1006);
 
     expect(seen).toHaveLength(before);

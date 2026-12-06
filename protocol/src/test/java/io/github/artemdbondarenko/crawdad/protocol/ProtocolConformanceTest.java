@@ -6,11 +6,18 @@ import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.dialect.Dialects;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalClosed;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStart;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Error;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,12 +35,26 @@ class ProtocolConformanceTest {
 
     /** One instance of every message record. */
     private static final List<ProtocolMessage> SAMPLES = List.of(
-            new SessionStarted("s1"),
+            new SessionStarted("s1", true),
+            new SessionStarted("s1", false),
             new UserMessage("s1", "hello"),
+            new ApprovalAnswer("s1", "r1", "allow"),
+            new TurnStop("s1"),
             new AgentMessageStart("s1", "m1"),
             new AgentMessageDelta("s1", "m1", "You said:"),
             new AgentMessageDelta("s1", "m1", ""),
             new AgentMessageEnd("s1", "m1"),
+            new AgentMessageStopped("s1", "m1"),
+            new AgentTool("s1", "m1", "t1", "execute", "echo hello", "running"),
+            new AgentTool("s1", "m1", "t1", "switch_mode", "", "declined"),
+            new AgentApprovalRequest("s1", "m1", "r1", "t1", "execute", "Run echo hello", "echo hello",
+                    List.of(new ApprovalOption("allow", "Allow", "allow_once"),
+                            new ApprovalOption("always", "Allow for this session", "allow_always"),
+                            new ApprovalOption("decline", "Decline", "reject_once"),
+                            new ApprovalOption("never", "Never", "reject_always"))),
+            new AgentApprovalRequest("s1", "m1", "r2", null, "other", "More permissions", "",
+                    List.of(new ApprovalOption("decline", "Decline", "reject_once"))),
+            new AgentApprovalClosed("s1", "m1", "r1"),
             new Error("s1", "Unknown message type: user.typing"));
 
     private static final JsonMapper JSON = JsonMapper.builder().build();

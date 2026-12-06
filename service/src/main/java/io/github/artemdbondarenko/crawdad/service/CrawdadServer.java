@@ -671,8 +671,11 @@ public final class CrawdadServer {
         private Scheduler.Task idleCheck;
         /** {@link System#nanoTime()} when the last frame came from the client. */
         private volatile long lastHeard;
-        private ClientConnection connection;
-        /** Runs the session and the texts of this connection in the order they came. */
+        private volatile ClientConnection connection;
+        /**
+         * Runs the session and the texts of this connection in the order they came. Answers to requests and
+         * {@code turn.stop} do not wait here: they must reach the agent while it answers ({@code MSG-20}).
+         */
         private final ExecutorService conversation =
                 Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-conversation").factory());
 
@@ -721,7 +724,24 @@ public final class CrawdadServer {
         @Override
         public void onWebSocketText(String text) {
             heard();
-            converse(() -> connection.receive(text));
+            if (connection == null) {
+                // Closed before it opened: there is no conversation.
+                return;
+            }
+            if (!connection.started()) {
+                // Too early to tell its session: the frame waits in the queue until the session has started,
+                // and a text is answered right there, so later texts keep their place behind it.
+                converse(() -> connection.receive(text));
+                return;
+            }
+            if (hasEnded()) {
+                return;
+            }
+            try {
+                connection.receive(text, this::converse);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "The conversation failed", e);
+            }
         }
 
         private synchronized boolean hasEnded() {
@@ -815,16 +835,29 @@ public final class CrawdadServer {
                     org.eclipse.jetty.websocket.api.Callback.from(open::disconnect, failure -> open.disconnect()));
         }
 
-        /** Stops the pings and the idle check once the connection has ended. */
-        private synchronized void end() {
-            ended = true;
-            // An answer that is under way runs to its end; what is still queued is dropped (converse).
-            conversation.shutdown();
-            if (nextPing != null) {
-                nextPing.cancel();
+        /**
+         * Stops the pings and the idle check once the connection has ended, and ends the session at once,
+         * without waiting for the answer under way ({@code ADAPTER-14}); what is still queued is dropped (converse).
+         */
+        private void end() {
+            synchronized (this) {
+                ended = true;
+                conversation.shutdown();
+                if (nextPing != null) {
+                    nextPing.cancel();
+                }
+                if (idleCheck != null) {
+                    idleCheck.cancel();
+                }
             }
-            if (idleCheck != null) {
-                idleCheck.cancel();
+            ClientConnection open = connection;
+            if (open == null) {
+                return;
+            }
+            try {
+                open.end();
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "The agent failed to end its session", e);
             }
         }
 

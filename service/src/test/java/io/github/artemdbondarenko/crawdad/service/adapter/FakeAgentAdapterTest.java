@@ -6,12 +6,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Delta;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.End;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalClosed;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalRequest;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Start;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Stopped;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolCall;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -114,6 +125,178 @@ class FakeAgentAdapterTest {
 
         assertThatThrownBy(() -> adapter.sendMessage(session, "", event -> {}))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve:hello", "refuse:x", "Approve: hello", " approve: hello"})
+    @Tag("FAKE-1")
+    void repeatsATextThatOnlyLooksLikeAPrefix(String text) {
+        assertThat(answer(send(adapter.startSession(), text))).isEqualTo("You said: " + text);
+    }
+
+    @Test
+    @Tag("FAKE-5")
+    @Tag("FAKE-6")
+    void asksBeforeRunningAndGoesOnWhenAllowed() throws Exception {
+        String session = adapter.startSession();
+        Turn turn = start(session, "approve: hello world");
+
+        ToolCall running = turn.next(ToolCall.class);
+        assertThat(running.kind()).isEqualTo(ToolKind.EXECUTE);
+        assertThat(running.title()).isEqualTo("echo hello world");
+        assertThat(running.status()).isEqualTo(ToolStatus.RUNNING);
+        ApprovalRequest request = turn.next(ApprovalRequest.class);
+        assertThat(request.toolId()).isEqualTo(running.toolId());
+        assertThat(request.kind()).isEqualTo(ToolKind.EXECUTE);
+        assertThat(request.title()).isEqualTo("Run echo hello world");
+        assertThat(request.details()).isEqualTo("The fake agent asks to run: echo hello world");
+        assertThat(request.options()).containsExactly(
+                new AgentEvent.Option("allow", "Allow", OptionKind.ALLOW_ONCE),
+                new AgentEvent.Option("decline", "Decline", OptionKind.REJECT_ONCE));
+        // It waits for the owner: nothing more comes, and the answer does not end.
+        assertThat(turn.events.poll(200, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(turn.done).isNotDone();
+
+        adapter.answer(session, request.requestId(), "allow");
+        turn.done.get(5, TimeUnit.SECONDS);
+
+        ToolCall done = turn.next(ToolCall.class);
+        assertThat(done.toolId()).isEqualTo(running.toolId());
+        assertThat(done.status()).isEqualTo(ToolStatus.DONE);
+        List<AgentEvent> rest = turn.rest();
+        assertThat(answer(rest)).isEqualTo("You said: hello world");
+        assertThat(rest).filteredOn(Delta.class::isInstance).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(rest.getLast()).isInstanceOf(End.class);
+        assertThat(turn.all).extracting(AgentEvent::messageId).containsOnly(turn.all.getFirst().messageId());
+    }
+
+    @Test
+    @Tag("FAKE-6")
+    void declinesWhenTheOwnerDeclines() throws Exception {
+        String session = adapter.startSession();
+        Turn turn = start(session, "approve: rm -rf build");
+        turn.next(ToolCall.class);
+        ApprovalRequest request = turn.next(ApprovalRequest.class);
+
+        adapter.answer(session, request.requestId(), "decline");
+        turn.done.get(5, TimeUnit.SECONDS);
+
+        assertThat(turn.next(ToolCall.class).status()).isEqualTo(ToolStatus.DECLINED);
+        List<AgentEvent> rest = turn.rest();
+        assertThat(answer(rest)).isEqualTo("Declined: rm -rf build");
+        assertThat(rest.getLast()).isInstanceOf(End.class);
+    }
+
+    @Test
+    @Tag("FAKE-5")
+    void ignoresAnAnswerForAnotherRequestOrOption() throws Exception {
+        String session = adapter.startSession();
+        Turn turn = start(session, "approve: hello");
+        turn.next(ToolCall.class);
+        ApprovalRequest request = turn.next(ApprovalRequest.class);
+
+        adapter.answer(session, "other-request", "allow");
+        adapter.answer(session, request.requestId(), "maybe");
+        adapter.answer("other-session", request.requestId(), "allow");
+        assertThat(turn.events.poll(200, TimeUnit.MILLISECONDS)).isNull();
+
+        adapter.answer(session, request.requestId(), "allow");
+        turn.done.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    @Tag("FAKE-7")
+    void canStopAndStopsTheWaitForTheOwner() throws Exception {
+        assertThat(adapter.canStop()).isTrue();
+        String session = adapter.startSession();
+        Turn turn = start(session, "approve: hello");
+        ToolCall running = turn.next(ToolCall.class);
+        ApprovalRequest request = turn.next(ApprovalRequest.class);
+
+        adapter.stop(session);
+        turn.done.get(5, TimeUnit.SECONDS);
+
+        assertThat(turn.next(ApprovalClosed.class).requestId()).isEqualTo(request.requestId());
+        ToolCall declined = turn.next(ToolCall.class);
+        assertThat(declined.toolId()).isEqualTo(running.toolId());
+        assertThat(declined.status()).isEqualTo(ToolStatus.DECLINED);
+        assertThat(turn.rest()).singleElement().isInstanceOf(Stopped.class);
+
+        // The session goes on: the next text gets its answer, and a late answer changes nothing.
+        adapter.answer(session, request.requestId(), "allow");
+        assertThat(answer(send(session, "again"))).isEqualTo("You said: again");
+    }
+
+    @Test
+    @Tag("FAKE-7")
+    void aStopWithoutAWaitDoesNothing() {
+        String session = adapter.startSession();
+        adapter.stop(session);
+        adapter.stop("no-such-session");
+
+        assertThat(answer(send(session, "hello"))).isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("ADAPTER-14")
+    void endingTheSessionEndsTheWaitAndForgetsTheSession() throws Exception {
+        String session = adapter.startSession();
+        Turn turn = start(session, "approve: hello");
+        turn.next(ToolCall.class);
+        turn.next(ApprovalRequest.class);
+
+        adapter.endSession(session);
+        turn.done.get(5, TimeUnit.SECONDS);
+
+        assertThat(turn.all.getLast()).isInstanceOf(Stopped.class);
+        assertThatThrownBy(() -> send(session, "hello")).isInstanceOf(IllegalArgumentException.class);
+        adapter.endSession(session);
+        adapter.answer(session, "r", "allow");
+    }
+
+    @Test
+    @Tag("FAKE-8")
+    void declinesARefusedCallWithoutAsking() {
+        List<AgentEvent> events = send(adapter.startSession(), "refuse: curl example.com");
+
+        assertThat(events.getFirst()).isInstanceOf(Start.class);
+        ToolCall call = (ToolCall) events.get(1);
+        assertThat(call.kind()).isEqualTo(ToolKind.EXECUTE);
+        assertThat(call.title()).isEqualTo("curl example.com");
+        assertThat(call.status()).isEqualTo(ToolStatus.DECLINED);
+        assertThat(events).noneMatch(ApprovalRequest.class::isInstance);
+        assertThat(answer(events)).isEqualTo("Declined: curl example.com");
+        assertThat(events.getLast()).isInstanceOf(End.class);
+    }
+
+    /** An answer running on another thread; its events arrive in {@link #events}, and all of them in {@link #all}. */
+    private static final class Turn {
+        final BlockingQueue<AgentEvent> events = new LinkedBlockingQueue<>();
+        final List<AgentEvent> all = new java.util.concurrent.CopyOnWriteArrayList<>();
+        CompletableFuture<Void> done;
+
+        <T extends AgentEvent> T next(Class<T> type) throws InterruptedException {
+            AgentEvent event = events.poll(5, TimeUnit.SECONDS);
+            assertThat(event).isInstanceOf(type);
+            return type.cast(event);
+        }
+
+        List<AgentEvent> rest() {
+            List<AgentEvent> rest = new ArrayList<>();
+            events.drainTo(rest);
+            return rest;
+        }
+    }
+
+    /** Starts an answer on another thread; skips its start. */
+    private Turn start(String session, String text) throws InterruptedException {
+        Turn turn = new Turn();
+        turn.done = CompletableFuture.runAsync(() -> adapter.sendMessage(session, text, event -> {
+            turn.all.add(event);
+            turn.events.add(event);
+        }));
+        turn.next(Start.class);
+        return turn;
     }
 
     private List<AgentEvent> send(String session, String text) {

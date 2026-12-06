@@ -7,9 +7,15 @@
   "oneOf": [
     { "$ref": "#/$defs/SessionStarted" },
     { "$ref": "#/$defs/UserMessage" },
+    { "$ref": "#/$defs/ApprovalAnswer" },
+    { "$ref": "#/$defs/TurnStop" },
     { "$ref": "#/$defs/AgentMessageStart" },
     { "$ref": "#/$defs/AgentMessageDelta" },
     { "$ref": "#/$defs/AgentMessageEnd" },
+    { "$ref": "#/$defs/AgentMessageStopped" },
+    { "$ref": "#/$defs/AgentTool" },
+    { "$ref": "#/$defs/AgentApprovalRequest" },
+    { "$ref": "#/$defs/AgentApprovalClosed" },
     { "$ref": "#/$defs/Error" }
   ],
   "$defs": {
@@ -23,16 +29,43 @@
       "type": "string",
       "minLength": 1
     },
+    "RequestId": {
+      "description": "Identifier of one request for approval, unique in its session.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ToolId": {
+      "description": "Identifier of one tool call; every agent.tool about the call carries the same value.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ToolKind": {
+      "description": "What a tool call does: read, edit, delete, move, search, execute, think, fetch or other. A client shows a kind it does not know as other.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ApprovalOption": {
+      "description": "One answer the owner can give to a request for approval. The agent gives the id and the label; the kind tells allowing from declining.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["allow_once", "allow_always", "reject_once", "reject_always"] }
+      },
+      "required": ["id", "label", "kind"],
+      "additionalProperties": false
+    },
     "SessionStarted": {
-      "description": "Service to client, right after the connection opens: the session of this connection.",
+      "description": "Service to client, right after the connection opens: the session of this connection, and whether the agent can stop an answer (turn.stop).",
       "type": "object",
       "properties": {
         "type": { "const": "session.started" },
-        "session_id": { "$ref": "#/$defs/SessionId" }
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "can_stop": { "type": "boolean" }
       },
-      "required": ["type", "session_id"],
+      "required": ["type", "session_id", "can_stop"],
       "additionalProperties": false,
-      "examples": [{ "type": "session.started", "session_id": "3f2b9c1e" }]
+      "examples": [{ "type": "session.started", "session_id": "3f2b9c1e", "can_stop": true }]
     },
     "UserMessage": {
       "description": "Client to service: text the user sends to the agent.",
@@ -45,6 +78,30 @@
       "required": ["type", "session_id", "text"],
       "additionalProperties": false,
       "examples": [{ "type": "user.message", "session_id": "3f2b9c1e", "text": "hello" }]
+    },
+    "ApprovalAnswer": {
+      "description": "Client to service: the owner's choice for an open request for approval. An answer for a request that has closed is ignored.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "approval.answer" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "request_id": { "$ref": "#/$defs/RequestId" },
+        "option_id": { "type": "string", "minLength": 1 }
+      },
+      "required": ["type", "session_id", "request_id", "option_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "approval.answer", "session_id": "3f2b9c1e", "request_id": "r1", "option_id": "allow" }]
+    },
+    "TurnStop": {
+      "description": "Client to service: stop the answer under way. Ignored when no answer is under way.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "turn.stop" },
+        "session_id": { "$ref": "#/$defs/SessionId" }
+      },
+      "required": ["type", "session_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "turn.stop", "session_id": "3f2b9c1e" }]
     },
     "AgentMessageStart": {
       "description": "Service to client: the agent starts an answer.",
@@ -82,6 +139,90 @@
       "required": ["type", "session_id", "message_id"],
       "additionalProperties": false,
       "examples": [{ "type": "agent.message.end", "session_id": "3f2b9c1e", "message_id": "m1" }]
+    },
+    "AgentMessageStopped": {
+      "description": "Service to client: the answer was stopped by the owner; it ends here instead of with agent.message.end.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "agent.message.stopped" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "message_id": { "$ref": "#/$defs/MessageId" }
+      },
+      "required": ["type", "session_id", "message_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "agent.message.stopped", "session_id": "3f2b9c1e", "message_id": "m2" }]
+    },
+    "AgentTool": {
+      "description": "Service to client, inside an answer: a tool call of the agent starts or changes its status.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "agent.tool" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "tool_id": { "$ref": "#/$defs/ToolId" },
+        "kind": { "$ref": "#/$defs/ToolKind" },
+        "title": { "type": "string" },
+        "status": { "enum": ["running", "done", "failed", "declined"] }
+      },
+      "required": ["type", "session_id", "message_id", "tool_id", "kind", "title", "status"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "agent.tool",
+          "session_id": "3f2b9c1e",
+          "message_id": "m2",
+          "tool_id": "t1",
+          "kind": "execute",
+          "title": "echo hello",
+          "status": "running"
+        }
+      ]
+    },
+    "AgentApprovalRequest": {
+      "description": "Service to client, inside an answer: the agent asks the owner to allow something. The request is open until the owner answers, agent.approval.closed closes it, or its answer ends.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "agent.approval.request" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "request_id": { "$ref": "#/$defs/RequestId" },
+        "tool_id": { "$ref": "#/$defs/ToolId" },
+        "kind": { "$ref": "#/$defs/ToolKind" },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ApprovalOption" }, "minItems": 1 }
+      },
+      "required": ["type", "session_id", "message_id", "request_id", "kind", "title", "details", "options"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "agent.approval.request",
+          "session_id": "3f2b9c1e",
+          "message_id": "m2",
+          "request_id": "r1",
+          "tool_id": "t1",
+          "kind": "execute",
+          "title": "Run echo hello",
+          "details": "The fake agent asks to run: echo hello",
+          "options": [
+            { "id": "allow", "label": "Allow", "kind": "allow_once" },
+            { "id": "decline", "label": "Decline", "kind": "reject_once" }
+          ]
+        }
+      ]
+    },
+    "AgentApprovalClosed": {
+      "description": "Service to client: a request for approval was closed without the owner's answer.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "agent.approval.closed" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "request_id": { "$ref": "#/$defs/RequestId" }
+      },
+      "required": ["type", "session_id", "message_id", "request_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "agent.approval.closed", "session_id": "3f2b9c1e", "message_id": "m2", "request_id": "r1" }]
     },
     "Error": {
       "description": "Service to client: the last message from the client was rejected; the connection stays open.",

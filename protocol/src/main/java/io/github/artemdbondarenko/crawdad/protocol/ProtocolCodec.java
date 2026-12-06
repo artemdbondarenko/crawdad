@@ -18,7 +18,7 @@ public final class ProtocolCodec {
     /** Classpath location of the protocol schema, relative to this package. */
     public static final String SCHEMA_RESOURCE = "crawdad-protocol.schema.json";
 
-    /** As strict as the schema: no unknown fields, no repeated fields, no number or boolean for a string. */
+    /** As strict as the schema: no unknown fields, no repeated fields, no other type for a string or a boolean. */
     private static final JsonMapper JSON = JsonMapper.builder()
             .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -28,6 +28,10 @@ public final class ProtocolCodec {
                     .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
                     .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                     .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+            .withCoercionConfig(LogicalType.Boolean, booleans -> booleans
+                    .setCoercion(CoercionInputShape.String, CoercionAction.Fail)
+                    .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                    .setCoercion(CoercionInputShape.Float, CoercionAction.Fail))
             .build();
 
     private ProtocolCodec() {}

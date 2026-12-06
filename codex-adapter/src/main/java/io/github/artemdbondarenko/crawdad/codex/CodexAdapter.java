@@ -7,8 +7,11 @@ import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,8 +29,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The adapter {@code codex}: the owner's own Codex CLI, run as {@code codex app-server} for the whole life of the
  * service ({@code specs/codex-adapter.md}). A session is a thread of Codex, a text is a turn. Codex works in a
- * sandbox that only reads, and every request it makes for approval is refused, so nothing changes without the owner
- * ({@code CODEX-4}, {@code CODEX-5}, {@code CODEX-8}).
+ * sandbox that only reads, and every request it makes for approval goes to the owner, so nothing changes without
+ * the owner ({@code CODEX-4}, {@code CODEX-5}, {@code CODEX-8}, {@code CODEX-12}).
  */
 final class CodexAdapter implements AgentAdapter {
 
@@ -62,6 +65,19 @@ final class CodexAdapter implements AgentAdapter {
         /** Any other notification about the turn: Codex is still at work. */
         record Activity(String turnId) implements TurnEvent {}
 
+        /** A command or a change of files of the turn starts or ends ({@code CODEX-14}). */
+        record Tool(String turnId, String toolId, AgentEvent.ToolKind kind, String title, AgentEvent.ToolStatus status)
+                implements TurnEvent {}
+
+        /** Codex asks the owner ({@code CODEX-8}). */
+        record Asked(String turnId, Request request) implements TurnEvent {}
+
+        /** The owner answered a request of the turn ({@code MSG-17}). */
+        record Answered(String turnId, String requestId) implements TurnEvent {}
+
+        /** Codex closed a request without the owner's answer ({@code serverRequest/resolved}). */
+        record Closed(String turnId, String requestId) implements TurnEvent {}
+
         record Ended() implements TurnEvent {
 
             @Override
@@ -71,8 +87,42 @@ final class CodexAdapter implements AgentAdapter {
         }
     }
 
+    /** What a request of Codex is about, and so which options it has ({@code CODEX-12}). */
+    private enum RequestKind { COMMAND, FILE_CHANGE, PERMISSIONS }
+
+    private static final List<AgentEvent.Option> CHANGE_OPTIONS = List.of(
+            new AgentEvent.Option("accept", "Allow", AgentEvent.OptionKind.ALLOW_ONCE),
+            new AgentEvent.Option("acceptForSession", "Allow for this session", AgentEvent.OptionKind.ALLOW_ALWAYS),
+            new AgentEvent.Option("decline", "Decline", AgentEvent.OptionKind.REJECT_ONCE),
+            new AgentEvent.Option("cancel", "Decline and stop", AgentEvent.OptionKind.REJECT_ONCE));
+
+    private static final List<AgentEvent.Option> PERMISSION_OPTIONS = List.of(
+            new AgentEvent.Option("turn", "Allow for this turn", AgentEvent.OptionKind.ALLOW_ONCE),
+            new AgentEvent.Option("session", "Allow for this session", AgentEvent.OptionKind.ALLOW_ALWAYS),
+            new AgentEvent.Option("decline", "Decline", AgentEvent.OptionKind.REJECT_ONCE));
+
+    /**
+     * A request of Codex waiting for the owner: {@code reply} goes back to Codex once completed. {@code rpcId} is the
+     * id Codex gave it, which {@code serverRequest/resolved} names.
+     */
+    private record Request(String requestId, String threadId, JsonNode rpcId, RequestKind kind, JsonNode params,
+            AgentEvent.ApprovalRequest event, CompletableFuture<Reply> reply) {}
+
+    /** Requests waiting for the owner, by the request id the owner sees. */
+    private final Map<String, Request> requests = new ConcurrentHashMap<>();
+    /** A {@code fileChange} item Codex has started, and its thread. */
+    private record FileChange(String threadId, JsonNode item) {}
+
+    /** The {@code fileChange} items Codex has started, by item id, for the diff of a request ({@code CODEX-13}). */
+    private final Map<String, FileChange> fileChanges = new ConcurrentHashMap<>();
+
     /** Sessions by id: the thread of Codex, or empty when {@code thread/start} failed. */
     private final Map<String, Optional<String>> sessions = new ConcurrentHashMap<>();
+    /** The id Codex gave the turn under way in each thread, once {@code turn/start} has answered. */
+    private final Map<String, String> turnIds = new ConcurrentHashMap<>();
+    /** Threads whose turn under way the owner has stopped ({@code CODEX-15}). */
+    private final Set<String> stopped = ConcurrentHashMap.newKeySet();
+
     /** The turn under way in each thread, by thread id. */
     private final Map<String, BlockingQueue<TurnEvent>> turns = new ConcurrentHashMap<>();
     private final Path workingDirectory;
@@ -98,7 +148,7 @@ final class CodexAdapter implements AgentAdapter {
         CodexAdapter adapter = new CodexAdapter(workingDirectory, timeouts);
         AppServer server;
         try {
-            server = AppServer.start(command, workingDirectory, CodexAdapter::refuse, adapter::notified,
+            server = AppServer.start(command, workingDirectory, adapter::requested, adapter::notified,
                     adapter::ended);
         } catch (IOException e) {
             throw new AdapterStartException("Codex CLI could not be started as " + String.join(" ", command) + ": "
@@ -149,8 +199,131 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * Refuses every request of Codex for approval, and answers every other request with an error: the adapter
-     * approves nothing ({@code CODEX-8}).
+     * A request of Codex: one for approval goes to the owner through the turn it belongs to, and is answered when the
+     * owner answers; the older ones are denied and the rest get an error at once ({@code CODEX-8}). A request for
+     * approval that no text waits on is declined: there is nobody to ask.
+     */
+    private CompletableFuture<Reply> requested(JsonNode request) {
+        RequestKind kind = switch (request.path("method").asString("")) {
+            case "item/commandExecution/requestApproval" -> RequestKind.COMMAND;
+            case "item/fileChange/requestApproval" -> RequestKind.FILE_CHANGE;
+            case "item/permissions/requestApproval" -> RequestKind.PERMISSIONS;
+            default -> null;
+        };
+        JsonNode params = request.path("params");
+        String threadId = params.path("threadId").asString("");
+        BlockingQueue<TurnEvent> turn = turns.get(threadId);
+        if (kind == null || turn == null) {
+            return CompletableFuture.completedFuture(refuse(request));
+        }
+        String requestId = UUID.randomUUID().toString();
+        Request asked = new Request(requestId, threadId, request.get("id"), kind, params,
+                approvalRequest(requestId, kind, params), new CompletableFuture<>());
+        requests.put(requestId, asked);
+        turn.add(new TurnEvent.Asked(params.path("turnId").asString(""), asked));
+        return asked.reply();
+    }
+
+    /** The request as the owner sees it ({@code CODEX-12}, {@code CODEX-13}); the message id is filled in later. */
+    private AgentEvent.ApprovalRequest approvalRequest(String requestId, RequestKind kind, JsonNode params) {
+        String itemId = params.path("itemId").asString("");
+        String toolId = itemId.isEmpty() ? null : itemId;
+        StringBuilder details = new StringBuilder();
+        String title;
+        AgentEvent.ToolKind toolKind;
+        switch (kind) {
+            case COMMAND -> {
+                toolKind = AgentEvent.ToolKind.EXECUTE;
+                String command = params.path("command").asString("");
+                title = command.isEmpty() ? "Run a command" : "Run " + command;
+                line(details, "Command", command);
+                line(details, "Folder", params.path("cwd").asString(""));
+                line(details, "Reason", params.path("reason").asString(""));
+            }
+            case FILE_CHANGE -> {
+                toolKind = AgentEvent.ToolKind.EDIT;
+                JsonNode changes = fileChanges.containsKey(itemId)
+                        ? fileChanges.get(itemId).item().path("changes") : AppServer.JSON.createArrayNode();
+                List<String> paths = new ArrayList<>();
+                changes.forEach(change -> paths.add(change.path("path").asString("")));
+                title = paths.isEmpty() ? "Change files" : "Change " + String.join(", ", paths);
+                line(details, "Reason", params.path("reason").asString(""));
+                if (paths.isEmpty()) {
+                    line(details, "Changes", "Codex did not show them");
+                }
+                for (JsonNode change : changes) {
+                    String type = change.path("kind").path("type").asString("");
+                    String moveTo = change.path("kind").path("move_path").asString("");
+                    details.append(details.isEmpty() ? "" : "\n").append(change.path("path").asString(""))
+                            .append(type.isEmpty() ? "" : " (" + type + (moveTo.isEmpty() ? "" : " to " + moveTo) + ")")
+                            .append('\n').append(change.path("diff").asString(""));
+                }
+            }
+            case PERMISSIONS -> {
+                toolKind = AgentEvent.ToolKind.OTHER;
+                title = "Allow more permissions";
+                JsonNode permissions = params.path("permissions");
+                JsonNode fileSystem = permissions.path("fileSystem");
+                line(details, "Folder", params.path("cwd").asString(""));
+                line(details, "Reason", params.path("reason").asString(""));
+                line(details, "Read", joined(fileSystem.path("read")));
+                line(details, "Write", joined(fileSystem.path("write")));
+                if (fileSystem.path("entries").isArray() && !fileSystem.path("entries").isEmpty()) {
+                    line(details, "File system", fileSystem.path("entries").toString());
+                }
+                if (permissions.path("network").path("enabled").asBoolean(false)) {
+                    line(details, "Network", "access to the network");
+                }
+            }
+            default -> throw new IllegalStateException();
+        }
+        return new AgentEvent.ApprovalRequest("pending", requestId, toolId, toolKind, title, details.toString(),
+                kind == RequestKind.PERMISSIONS ? PERMISSION_OPTIONS : CHANGE_OPTIONS);
+    }
+
+    private static void line(StringBuilder details, String name, String value) {
+        if (!value.isEmpty()) {
+            details.append(details.isEmpty() ? "" : "\n").append(name).append(": ").append(value);
+        }
+    }
+
+    private static String joined(JsonNode values) {
+        List<String> all = new ArrayList<>();
+        values.forEach(value -> all.add(value.asString("")));
+        return String.join(", ", all);
+    }
+
+    /** What Codex gets for the owner's choice ({@code CODEX-12}); null for an option the request does not have. */
+    private static Reply replyFor(Request request, String optionId) {
+        ObjectNode result = AppServer.JSON.createObjectNode();
+        if (request.kind() != RequestKind.PERMISSIONS) {
+            if (CHANGE_OPTIONS.stream().noneMatch(option -> option.id().equals(optionId))) {
+                return null;
+            }
+            return new Reply.Result(result.put("decision", optionId));
+        }
+        switch (optionId) {
+            case "turn", "session" -> {
+                // The permissions asked for, without the parts Codex left empty.
+                ObjectNode granted = result.putObject("permissions");
+                request.params().path("permissions").properties().forEach(entry -> {
+                    if (!entry.getValue().isNull()) {
+                        granted.set(entry.getKey(), entry.getValue());
+                    }
+                });
+                result.put("scope", optionId);
+            }
+            case "decline" -> result.putObject("permissions");
+            default -> {
+                return null;
+            }
+        }
+        return new Reply.Result(result);
+    }
+
+    /**
+     * Declines every older request of Codex for approval, and answers every other request with an error: the adapter
+     * approves nothing by itself ({@code CODEX-8}).
      */
     static Reply refuse(JsonNode request) {
         String method = request.path("method").asString("");
@@ -171,11 +344,36 @@ final class CodexAdapter implements AgentAdapter {
     /** Hands the parts of an answer and the end of a turn to the text that waits for them; ignores the rest. */
     private void notified(JsonNode notification) {
         JsonNode params = notification.path("params");
+        String method = notification.path("method").asString("");
+        if (method.equals("item/started") && params.path("item").path("type").asString("").equals("fileChange")) {
+            // Kept before the request about it comes (CODEX-13); dropped with the turn.
+            fileChanges.put(params.path("item").path("id").asString(""),
+                    new FileChange(params.path("threadId").asString(""), params.path("item")));
+        }
         BlockingQueue<TurnEvent> turn = turns.get(params.path("threadId").asString(""));
         if (turn == null) {
             return;
         }
-        switch (notification.path("method").asString("")) {
+        String turnId = params.path("turnId").asString("");
+        switch (method) {
+            case "item/started", "item/completed" -> {
+                TurnEvent.Tool tool = tool(turnId, params.path("item"), method.equals("item/started"));
+                // Any other item is not a tool call (CODEX-14), but Codex is at work on the turn (CODEX-11).
+                turn.add(tool != null ? tool : new TurnEvent.Activity(turnId));
+            }
+            case "serverRequest/resolved" -> {
+                JsonNode rpcId = params.path("requestId");
+                String threadId = params.path("threadId").asString("");
+                requests.values().stream()
+                        .filter(request -> request.threadId().equals(threadId) && request.rpcId().equals(rpcId))
+                        .findFirst()
+                        .ifPresent(request -> {
+                            // Still waiting here: Codex closed it without the owner (MSG-19).
+                            if (requests.remove(request.requestId(), request)) {
+                                turn.add(new TurnEvent.Closed("", request.requestId()));
+                            }
+                        });
+            }
             case "item/agentMessage/delta" -> turn.add(new TurnEvent.Delta(params.path("turnId").asString(""),
                     params.path("itemId").asString(""), params.path("delta").asString("")));
             case "turn/completed" -> turn.add(new TurnEvent.Completed(params.path("turn").path("id").asString(""),
@@ -183,6 +381,49 @@ final class CodexAdapter implements AgentAdapter {
             // Nothing of it reaches the answer (CODEX-9), but Codex is at work on the turn (CODEX-11).
             default -> turn.add(new TurnEvent.Activity(params.path("turnId").asString("")));
         }
+    }
+
+    /**
+     * The tool call an item of Codex is, or null: a command is {@code execute} titled by the command, a change of
+     * files is {@code edit} titled by its paths; a completed item tells how it ended ({@code CODEX-14}).
+     */
+    private static TurnEvent.Tool tool(String turnId, JsonNode item, boolean started) {
+        String id = item.path("id").asString("");
+        if (id.isEmpty()) {
+            return null;
+        }
+        AgentEvent.ToolKind kind;
+        String title;
+        switch (item.path("type").asString("")) {
+            case "commandExecution" -> {
+                kind = AgentEvent.ToolKind.EXECUTE;
+                title = item.path("command").asString("");
+            }
+            case "fileChange" -> {
+                kind = AgentEvent.ToolKind.EDIT;
+                List<String> paths = new ArrayList<>();
+                item.path("changes").forEach(change -> paths.add(change.path("path").asString("")));
+                title = String.join(", ", paths);
+            }
+            default -> {
+                return null;
+            }
+        }
+        AgentEvent.ToolStatus status;
+        if (started) {
+            status = AgentEvent.ToolStatus.RUNNING;
+        } else {
+            status = switch (item.path("status").asString("")) {
+                case "completed" -> AgentEvent.ToolStatus.DONE;
+                case "failed" -> AgentEvent.ToolStatus.FAILED;
+                case "declined" -> AgentEvent.ToolStatus.DECLINED;
+                default -> null;
+            };
+            if (status == null) {
+                return null;
+            }
+        }
+        return new TurnEvent.Tool(turnId, id, kind, title, status);
     }
 
     /** The process has ended: every turn under way fails, and so does every later text ({@code CODEX-7}). */
@@ -260,12 +501,20 @@ final class CodexAdapter implements AgentAdapter {
                 throw new IllegalStateException("Codex did not answer turn/start within "
                         + timeouts.request().toSeconds() + " seconds");
             }
+            turnIds.put(threadId, turnId);
+            if (stopped.contains(threadId)) {
+                // Stopped while Codex started the turn: it is stopped now.
+                interrupt(threadId, turnId);
+            }
             String messageId = UUID.randomUUID().toString();
             listener.accept(new AgentEvent.Start(messageId));
             String item = null;
+            Set<String> open = new HashSet<>();
             long silentUntil = System.nanoTime() + timeouts.turnSilence().toNanos();
             while (true) {
-                TurnEvent event = turn.poll(silentUntil - System.nanoTime(), TimeUnit.NANOSECONDS);
+                // While a request waits for the owner, Codex is silent by design: no limit then (CODEX-11).
+                TurnEvent event = open.isEmpty() ? turn.poll(silentUntil - System.nanoTime(), TimeUnit.NANOSECONDS)
+                        : turn.take();
                 if (event != null && !turnId.isEmpty() && !event.turnId().isEmpty() && !event.turnId().equals(turnId)) {
                     // A late word about a turn that has already failed: not part of this answer.
                     continue;
@@ -285,6 +534,11 @@ final class CodexAdapter implements AgentAdapter {
                         listener.accept(new AgentEvent.Delta(messageId, delta.text()));
                     }
                     case TurnEvent.Completed completed -> {
+                        if (completed.status().equals("interrupted") && stopped.contains(threadId)) {
+                            // Stopped by the owner: not a failure (CODEX-7, CODEX-15).
+                            listener.accept(new AgentEvent.Stopped(messageId));
+                            return;
+                        }
                         if (!completed.status().equals("completed")) {
                             throw new IllegalStateException("The turn of Codex ended " + completed.status());
                         }
@@ -294,6 +548,21 @@ final class CodexAdapter implements AgentAdapter {
                     case TurnEvent.Activity activity -> {
                         // Codex is still at work; wait on.
                     }
+                    case TurnEvent.Tool tool -> listener.accept(new AgentEvent.ToolCall(messageId, tool.toolId(),
+                            tool.kind(), tool.title(), tool.status()));
+                    case TurnEvent.Asked asked -> {
+                        AgentEvent.ApprovalRequest request = asked.request().event();
+                        open.add(request.requestId());
+                        listener.accept(new AgentEvent.ApprovalRequest(messageId, request.requestId(),
+                                request.toolId(), request.kind(), request.title(), request.details(),
+                                request.options()));
+                    }
+                    case TurnEvent.Answered answered -> open.remove(answered.requestId());
+                    case TurnEvent.Closed closed -> {
+                        if (open.remove(closed.requestId())) {
+                            listener.accept(new AgentEvent.ApprovalClosed(messageId, closed.requestId()));
+                        }
+                    }
                     case TurnEvent.Ended ended -> throw new IllegalStateException("Codex CLI stopped during the turn");
                 }
             }
@@ -302,7 +571,33 @@ final class CodexAdapter implements AgentAdapter {
             throw new IllegalStateException("Interrupted while Codex answered", e);
         } finally {
             turns.remove(threadId, turn);
+            turnIds.remove(threadId);
+            stopped.remove(threadId);
+            forget(threadId);
         }
+    }
+
+    /**
+     * Drops what the thread's turn kept. A request still waiting when its text has ended, as when the text failed, is
+     * declined, so that Codex does not wait for an answer that will not come.
+     */
+    private void forget(String threadId) {
+        requests.values().removeIf(request -> {
+            if (!request.threadId().equals(threadId)) {
+                return false;
+            }
+            request.reply().complete(request.kind() == RequestKind.PERMISSIONS
+                    ? new Reply.Result(permissionsDeclined())
+                    : new Reply.Result(AppServer.JSON.createObjectNode().put("decision", "decline")));
+            return true;
+        });
+        fileChanges.values().removeIf(change -> change.threadId().equals(threadId));
+    }
+
+    private static ObjectNode permissionsDeclined() {
+        ObjectNode none = AppServer.JSON.createObjectNode();
+        none.putObject("permissions");
+        return none;
     }
 
     /** Asks Codex to stop a turn that has gone silent; whatever it sends about the turn later is dropped. */
@@ -315,6 +610,81 @@ final class CodexAdapter implements AgentAdapter {
     @Override
     public boolean executesRepositoryConfiguration() {
         return true;
+    }
+
+    /**
+     * The owner's choice goes to Codex at once, from the caller's thread ({@code CODEX-12}). A request of another
+     * session, one already closed, or an option the request does not have changes nothing.
+     */
+    @Override
+    public void answer(String sessionId, String requestId, String optionId) {
+        Optional<String> thread = sessions.getOrDefault(sessionId, Optional.empty());
+        Request request = requests.get(requestId);
+        if (request == null || thread.isEmpty() || !thread.get().equals(request.threadId())) {
+            return;
+        }
+        Reply reply = replyFor(request, optionId);
+        if (reply == null || !requests.remove(requestId, request)) {
+            return;
+        }
+        BlockingQueue<TurnEvent> turn = turns.get(request.threadId());
+        if (turn != null) {
+            turn.add(new TurnEvent.Answered("", requestId));
+        }
+        request.reply().complete(reply);
+    }
+
+    /** Codex can stop a turn ({@code CODEX-15}). */
+    @Override
+    public boolean canStop() {
+        return true;
+    }
+
+    /**
+     * Stops the turn under way in the session: its open requests are answered with {@code cancel} (for permissions,
+     * none) and closed for the owner, and Codex is asked to interrupt the turn; the turn then completes
+     * {@code interrupted} and the answer ends as stopped ({@code CODEX-15}). Does not wait for it.
+     */
+    @Override
+    public void stop(String sessionId) {
+        sessions.getOrDefault(sessionId, Optional.empty()).ifPresent(this::stopTurn);
+    }
+
+    private void stopTurn(String threadId) {
+        BlockingQueue<TurnEvent> turn = turns.get(threadId);
+        if (turn == null) {
+            return;
+        }
+        stopped.add(threadId);
+        for (Request request : List.copyOf(requests.values())) {
+            if (request.threadId().equals(threadId) && requests.remove(request.requestId(), request)) {
+                turn.add(new TurnEvent.Closed("", request.requestId()));
+                request.reply().complete(new Reply.Result(request.kind() == RequestKind.PERMISSIONS
+                        ? permissionsDeclined()
+                        : AppServer.JSON.createObjectNode().put("decision", "cancel")));
+            }
+        }
+        String turnId = turnIds.get(threadId);
+        if (turnId != null) {
+            interrupt(threadId, turnId);
+        }
+    }
+
+    /**
+     * Ends the session because its connection has closed ({@code ADAPTER-14}): its turn is stopped as by
+     * {@link #stop}, Codex is told to let the thread go with {@code thread/unsubscribe}, and the session is
+     * forgotten. Does not wait for Codex.
+     */
+    @Override
+    public void endSession(String sessionId) {
+        Optional<String> thread = sessions.remove(sessionId);
+        if (thread == null || thread.isEmpty()) {
+            return;
+        }
+        stopTurn(thread.get());
+        if (server.alive()) {
+            server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
+        }
     }
 
     /** Stops Codex; for tests, which outlive the adapter. The service stops it when it exits. */

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -23,13 +24,18 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * One {@code codex app-server} process and the JSON-RPC exchange with it: one JSON object per line on its standard
  * input and output. What it writes to its error output is dropped: it is never part of an answer ({@code CODEX-9}).
- * Requests of the server are answered by {@code serverRequests}; notifications go to {@code notifications}; the end
- * of the process goes to {@code ended}, once.
+ * Requests of the server are answered by {@code serverRequests}, now or later and from any thread: the reply is
+ * sent when its stage completes, so the thread that reads the output never waits for it, and the notifications of
+ * other threads keep coming meanwhile. Notifications go to {@code notifications}; the end of the process goes to
+ * {@code ended}, once.
  */
 final class AppServer implements AutoCloseable {
 
     /** The code of a JSON-RPC error for a method the adapter does not take. */
     static final int METHOD_NOT_FOUND = -32601;
+
+    /** The code of a JSON-RPC error for a request the adapter failed to answer. */
+    static final int INTERNAL_ERROR = -32603;
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -66,13 +72,13 @@ final class AppServer implements AutoCloseable {
     private final AtomicLong ids = new AtomicLong();
     private final Map<Long, CompletableFuture<JsonNode>> pending = new ConcurrentHashMap<>();
     private final Map<Long, String> pendingMethods = new ConcurrentHashMap<>();
-    private final Function<JsonNode, Reply> serverRequests;
+    private final Function<JsonNode, ? extends CompletionStage<Reply>> serverRequests;
     private final Consumer<JsonNode> notifications;
     private final Runnable ended;
     private volatile boolean alive = true;
 
-    private AppServer(Process process, Function<JsonNode, Reply> serverRequests, Consumer<JsonNode> notifications,
-            Runnable ended) {
+    private AppServer(Process process, Function<JsonNode, ? extends CompletionStage<Reply>> serverRequests,
+            Consumer<JsonNode> notifications, Runnable ended) {
         this.process = process;
         this.input = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8);
         this.serverRequests = serverRequests;
@@ -85,8 +91,9 @@ final class AppServer implements AutoCloseable {
      *
      * @throws IOException when the process cannot be started
      */
-    static AppServer start(List<String> command, Path directory, Function<JsonNode, Reply> serverRequests,
-            Consumer<JsonNode> notifications, Runnable ended) throws IOException {
+    static AppServer start(List<String> command, Path directory,
+            Function<JsonNode, ? extends CompletionStage<Reply>> serverRequests, Consumer<JsonNode> notifications,
+            Runnable ended) throws IOException {
         Process process = new ProcessBuilder(command).directory(directory.toFile())
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         AppServer server = new AppServer(process, serverRequests, notifications, ended);
@@ -174,11 +181,30 @@ final class AppServer implements AutoCloseable {
         }
     }
 
-    /** Answers a request of the server with what {@code serverRequests} says, on this thread: it never waits. */
+    /**
+     * Hands a request of the server to {@code serverRequests} and returns at once: the reply goes out when it is
+     * ready, from the thread that completes it. A reply that is ready only after the process has ended is dropped.
+     */
     private void answer(JsonNode request) {
+        JsonNode id = request.get("id");
+        CompletionStage<Reply> reply;
+        try {
+            reply = serverRequests.apply(request);
+        } catch (RuntimeException e) {
+            reply = CompletableFuture.failedFuture(e);
+        }
+        reply.whenComplete((ready, failure) -> reply(id, failure == null
+                ? ready
+                : new Reply.Error(INTERNAL_ERROR, "Crawdad could not answer " + request.path("method").asString())));
+    }
+
+    private void reply(JsonNode id, Reply ready) {
+        if (!alive) {
+            return;
+        }
         ObjectNode reply = JSON.createObjectNode();
-        reply.set("id", request.get("id"));
-        switch (serverRequests.apply(request)) {
+        reply.set("id", id);
+        switch (ready) {
             case Reply.Result result -> reply.set("result", result.result());
             case Reply.Error error -> reply.putObject("error").put("code", error.code()).put("message", error.message());
         }
