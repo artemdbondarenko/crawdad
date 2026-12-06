@@ -426,6 +426,20 @@ class HandshakeAuthTest {
             return false;
         }
 
+        @Override
+        public void answer(String sessionId, String requestId, String optionId) {}
+
+        @Override
+        public boolean canStop() {
+            return false;
+        }
+
+        @Override
+        public void stop(String sessionId) {}
+
+        @Override
+        public void endSession(String sessionId) {}
+
         private final AgentAdapter delegate = new FakeAgentAdapter();
         final AtomicInteger calls = new AtomicInteger();
 

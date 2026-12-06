@@ -33,4 +33,18 @@ public final class TestAdapterProvider implements AgentAdapterProvider, AgentAda
     public boolean executesRepositoryConfiguration() {
         return true;
     }
+
+    @Override
+    public void answer(String sessionId, String requestId, String optionId) {}
+
+    @Override
+    public boolean canStop() {
+        return false;
+    }
+
+    @Override
+    public void stop(String sessionId) {}
+
+    @Override
+    public void endSession(String sessionId) {}
 }

@@ -63,6 +63,23 @@ class CodexAdapterTest {
                 .map(AgentEvent.Delta::text).collect(Collectors.joining());
     }
 
+    /** Sends {@code text} and answers every request of the answer with {@code option}, as the owner would. */
+    private static List<AgentEvent> askAnswering(CodexAdapter adapter, String session, String text, String option) {
+        List<AgentEvent> events = new ArrayList<>();
+        adapter.sendMessage(session, text, event -> {
+            events.add(event);
+            if (event instanceof AgentEvent.ApprovalRequest request) {
+                adapter.answer(session, request.requestId(), option);
+            }
+        });
+        return events;
+    }
+
+    private static AgentEvent.ApprovalRequest requestOf(List<AgentEvent> events) {
+        return events.stream().filter(AgentEvent.ApprovalRequest.class::isInstance)
+                .map(AgentEvent.ApprovalRequest.class::cast).findFirst().orElseThrow();
+    }
+
     private static String answer(CodexAdapter adapter, String text) {
         return answer(ask(adapter, adapter.startSession(), text));
     }
@@ -163,16 +180,309 @@ class CodexAdapterTest {
     @ParameterizedTest
     @Tag("CODEX-8")
     @CsvSource(delimiter = '|', textBlock = """
-            item/commandExecution/requestApproval | {"result":{"decision":"decline"}}
-            item/fileChange/requestApproval       | {"result":{"decision":"decline"}}
-            item/permissions/requestApproval      | {"result":{"permissions":{}}}
             execCommandApproval                   | {"result":{"decision":"denied"}}
             applyPatchApproval                    | {"result":{"decision":"denied"}}
             """)
-    void everyRequestForApprovalIsRefused(String request, String reply) throws Exception {
+    void theOlderRequestsForApprovalAreDenied(String request, String reply) throws Exception {
         CodexAdapter adapter = start("ok");
 
-        assertThat(AppServer.JSON.readTree(answer(adapter, request))).isEqualTo(AppServer.JSON.readTree(reply));
+        List<AgentEvent> events = ask(adapter, adapter.startSession(), request);
+
+        assertThat(AppServer.JSON.readTree(answer(events))).isEqualTo(AppServer.JSON.readTree(reply));
+        assertThat(events).noneMatch(AgentEvent.ApprovalRequest.class::isInstance);
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-8")
+    @Tag("CODEX-12")
+    @Tag("ADAPTER-15")
+    @CsvSource(delimiter = '|', textBlock = """
+            item/commandExecution/requestApproval | accept           | {"result":{"decision":"accept"}}
+            item/commandExecution/requestApproval | acceptForSession | {"result":{"decision":"acceptForSession"}}
+            item/commandExecution/requestApproval | decline          | {"result":{"decision":"decline"}}
+            item/commandExecution/requestApproval | cancel           | {"result":{"decision":"cancel"}}
+            item/fileChange/requestApproval       | accept           | {"result":{"decision":"accept"}}
+            item/fileChange/requestApproval       | acceptForSession | {"result":{"decision":"acceptForSession"}}
+            item/fileChange/requestApproval       | decline          | {"result":{"decision":"decline"}}
+            item/fileChange/requestApproval       | cancel           | {"result":{"decision":"cancel"}}
+            item/permissions/requestApproval      | turn             | {"result":{"permissions":{"network":{"enabled":true},"fileSystem":{"read":null,"write":["/work/out"]}},"scope":"turn"}}
+            item/permissions/requestApproval      | session          | {"result":{"permissions":{"network":{"enabled":true},"fileSystem":{"read":null,"write":["/work/out"]}},"scope":"session"}}
+            item/permissions/requestApproval      | decline          | {"result":{"permissions":{}}}
+            """)
+    void codexGetsTheOwnersChoice(String request, String option, String reply) throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+
+        List<AgentEvent> events = askAnswering(adapter, session, request, option);
+
+        assertThat(AppServer.JSON.readTree(answer(events))).isEqualTo(AppServer.JSON.readTree(reply));
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+    }
+
+    @Test
+    @Tag("CODEX-12")
+    @Tag("CODEX-13")
+    void aCommandIsShownWithItsFolderAndReasonAndTheFourOptionsOnly() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession(),
+                "item/commandExecution/requestApproval", "decline"));
+
+        assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.EXECUTE);
+        assertThat(request.toolId()).isEqualTo("item-0");
+        assertThat(request.title()).isEqualTo("Run touch hello.txt");
+        assertThat(request.details()).isEqualTo("Command: touch hello.txt\nFolder: /work\nReason: May I create hello.txt?");
+        // Codex proposes an amendment of its exec policy too; it is never offered.
+        assertThat(request.options()).extracting(AgentEvent.Option::id)
+                .containsExactly("accept", "acceptForSession", "decline", "cancel");
+        assertThat(request.options()).extracting(AgentEvent.Option::label)
+                .containsExactly("Allow", "Allow for this session", "Decline", "Decline and stop");
+        assertThat(request.options()).extracting(AgentEvent.Option::kind).containsExactly(
+                AgentEvent.OptionKind.ALLOW_ONCE, AgentEvent.OptionKind.ALLOW_ALWAYS,
+                AgentEvent.OptionKind.REJECT_ONCE, AgentEvent.OptionKind.REJECT_ONCE);
+    }
+
+    @Test
+    @Tag("CODEX-13")
+    void aChangeOfFilesIsShownWithEveryPathAndDiffOfItsItem() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession(),
+                "item/fileChange/requestApproval", "decline"));
+
+        assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.EDIT);
+        assertThat(request.toolId()).isEqualTo("item-0");
+        assertThat(request.title()).isEqualTo("Change hello.txt, old.txt");
+        assertThat(request.details()).isEqualTo(
+                "Reason: May I write hello.txt?\nhello.txt (add)\n+hello\nold.txt (update to new.txt)\n-a\n+b");
+        assertThat(request.options()).extracting(AgentEvent.Option::id)
+                .containsExactly("accept", "acceptForSession", "decline", "cancel");
+    }
+
+    @Test
+    @Tag("CODEX-12")
+    @Tag("CODEX-13")
+    void morePermissionsAreShownWithTheFoldersAndTheNetwork() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession(),
+                "item/permissions/requestApproval", "decline"));
+
+        assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.OTHER);
+        assertThat(request.title()).isEqualTo("Allow more permissions");
+        assertThat(request.details()).isEqualTo(
+                "Folder: /work\nReason: May I reach the network?\nWrite: /work/out\nNetwork: access to the network");
+        assertThat(request.options()).extracting(AgentEvent.Option::id).containsExactly("turn", "session", "decline");
+        assertThat(request.options()).extracting(AgentEvent.Option::kind).containsExactly(
+                AgentEvent.OptionKind.ALLOW_ONCE, AgentEvent.OptionKind.ALLOW_ALWAYS, AgentEvent.OptionKind.REJECT_ONCE);
+    }
+
+    @Test
+    @Tag("CODEX-11")
+    @Tag("MSG-19")
+    @Tag("ADAPTER-15")
+    void aRequestWaitsForTheOwnerLongerThanTheSilenceLimitAndNothingIsSentWithoutAnAnswer() throws Exception {
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        started.add(adapter);
+        String session = adapter.startSession();
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> turn = java.util.concurrent.CompletableFuture.runAsync(
+                () -> adapter.sendMessage(session, "item/commandExecution/requestApproval", events::add));
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (events.stream().noneMatch(AgentEvent.ApprovalRequest.class::isInstance)) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            Thread.sleep(10);
+        }
+
+        // Twice the silence limit: the turn neither fails nor is interrupted, and Codex has got no reply.
+        Thread.sleep(2 * SHORT.turnSilence().toMillis() + 500);
+        assertThat(turn).isNotDone();
+        assertThat(events).noneMatch(AgentEvent.Delta.class::isInstance);
+
+        adapter.answer(session, requestOf(events).requestId(), "accept");
+        turn.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(AppServer.JSON.readTree(answer(events)))
+                .isEqualTo(AppServer.JSON.readTree("{\"result\":{\"decision\":\"accept\"}}"));
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-14")
+    @Tag("MSG-21")
+    @CsvSource({"accept, done", "decline, declined"})
+    void commandsAndChangesOfFilesAreToolCallsAndOtherItemsAreNot(String option, String commandEnd) throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = askAnswering(adapter, adapter.startSession(), "tools", option);
+
+        String messageId = events.getFirst().messageId();
+        AgentEvent.ApprovalRequest request = requestOf(events);
+        assertThat(events).filteredOn(event -> event instanceof AgentEvent.ToolCall
+                || event instanceof AgentEvent.ApprovalRequest).containsExactly(
+                new AgentEvent.ToolCall(messageId, "cmd-1", AgentEvent.ToolKind.EXECUTE, "touch hello.txt",
+                        AgentEvent.ToolStatus.RUNNING),
+                request,
+                new AgentEvent.ToolCall(messageId, "cmd-1", AgentEvent.ToolKind.EXECUTE, "touch hello.txt",
+                        AgentEvent.ToolStatus.valueOf(commandEnd.toUpperCase(java.util.Locale.ROOT))),
+                // No request was open for it: Codex declined it by itself.
+                new AgentEvent.ToolCall(messageId, "fc-1", AgentEvent.ToolKind.EDIT, "a.txt, b.txt",
+                        AgentEvent.ToolStatus.RUNNING),
+                new AgentEvent.ToolCall(messageId, "fc-1", AgentEvent.ToolKind.EDIT, "a.txt, b.txt",
+                        AgentEvent.ToolStatus.DECLINED),
+                new AgentEvent.ToolCall(messageId, "cmd-2", AgentEvent.ToolKind.EXECUTE, "false",
+                        AgentEvent.ToolStatus.RUNNING),
+                new AgentEvent.ToolCall(messageId, "cmd-2", AgentEvent.ToolKind.EXECUTE, "false",
+                        AgentEvent.ToolStatus.FAILED));
+        assertThat(request.toolId()).isEqualTo("cmd-1");
+        // The MCP tool call becomes no event.
+        assertThat(events).filteredOn(AgentEvent.ToolCall.class::isInstance)
+                .noneMatch(event -> ((AgentEvent.ToolCall) event).toolId().equals("mcp-1"));
+        assertThat(answer(events)).isEqualTo("Done.");
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+    }
+
+    /** Runs {@code text} on another thread; returns once the answer has started, or its request is shown. */
+    private static java.util.concurrent.CompletableFuture<Void> inBackground(CodexAdapter adapter, String session,
+            String text, List<AgentEvent> events, Class<? extends AgentEvent> until) throws InterruptedException {
+        java.util.concurrent.CompletableFuture<Void> turn = java.util.concurrent.CompletableFuture.runAsync(
+                () -> adapter.sendMessage(session, text, events::add));
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (events.stream().noneMatch(until::isInstance)) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            Thread.sleep(10);
+        }
+        return turn;
+    }
+
+    @Test
+    @Tag("CODEX-15")
+    @Tag("ADAPTER-18")
+    void stoppingDuringARequestCancelsItInterruptsTheTurnAndEndsTheAnswerAsStopped() throws Exception {
+        CodexAdapter adapter = start("ok");
+        assertThat(adapter.canStop()).isTrue();
+        String session = adapter.startSession();
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> turn =
+                inBackground(adapter, session, "stoppable", events, AgentEvent.ApprovalRequest.class);
+        AgentEvent.ApprovalRequest request = requestOf(events);
+
+        adapter.stop(session);
+        turn.get(10, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(events).contains(new AgentEvent.ApprovalClosed(request.messageId(), request.requestId()));
+        assertThat(events.getLast()).isEqualTo(new AgentEvent.Stopped(request.messageId()));
+        assertThat(answer(events)).isEmpty();
+        // Codex got turn/interrupt for this turn; an answer that comes late changes nothing.
+        adapter.answer(session, request.requestId(), "accept");
+        JsonNode interrupt = AppServer.JSON.readTree(answer(ask(adapter, session, "show-interrupt")));
+        assertThat(interrupt.path("turnId").asString()).isNotEmpty();
+    }
+
+    @Test
+    @Tag("CODEX-15")
+    void stoppingATurnWithoutARequestInterruptsIt() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> turn =
+                inBackground(adapter, session, "stoppable-plain", events, AgentEvent.Start.class);
+
+        adapter.stop(session);
+        turn.get(10, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.Stopped.class);
+        assertThat(answer(ask(adapter, session, "hello")))
+                .isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("CODEX-15")
+    void aStopWithoutATurnDoesNothing() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+
+        adapter.stop(session);
+        adapter.stop("no-such-session");
+
+        assertThat(answer(ask(adapter, session, "hello"))).isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("CODEX-7")
+    void anInterruptedTurnThatWasNotStoppedStillFails() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        assertThatThrownBy(() -> ask(adapter, adapter.startSession(), "interrupted"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("interrupted");
+    }
+
+    @Test
+    @Tag("CODEX-15")
+    @Tag("ADAPTER-14")
+    void endingASessionStopsItsTurnUnsubscribesItsThreadAndForgetsIt() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> turn =
+                inBackground(adapter, session, "stoppable", events, AgentEvent.ApprovalRequest.class);
+
+        adapter.endSession(session);
+        turn.get(10, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.Stopped.class);
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-1");
+        assertThatThrownBy(() -> ask(adapter, session, "hello")).isInstanceOf(IllegalArgumentException.class);
+        adapter.endSession(session);
+    }
+
+    @Test
+    @Tag("ADAPTER-14")
+    void endingASessionWithoutATurnOnlyUnsubscribesItsThread() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+
+        adapter.endSession(session);
+
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-1");
+    }
+
+    @Test
+    @Tag("MSG-19")
+    void aRequestCodexClosesIsClosedForTheOwner() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+
+        List<AgentEvent> events = ask(adapter, session, "close:item/commandExecution/requestApproval");
+
+        AgentEvent.ApprovalRequest request = requestOf(events);
+        assertThat(events).contains(new AgentEvent.ApprovalClosed(request.messageId(), request.requestId()));
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+        // An answer that comes after it changes nothing.
+        adapter.answer(session, request.requestId(), "accept");
+        assertThat(answer(adapter, "hello")).isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("MSG-3")
+    void anotherSessionOrAnUnknownOptionCannotAnswer() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+        String other = adapter.startSession();
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        adapter.sendMessage(session, "item/commandExecution/requestApproval", event -> {
+            events.add(event);
+            if (event instanceof AgentEvent.ApprovalRequest request) {
+                adapter.answer(other, request.requestId(), "accept");
+                adapter.answer("no-such-session", request.requestId(), "accept");
+                adapter.answer(session, request.requestId(), "turn");
+                adapter.answer(session, "no-such-request", "accept");
+                adapter.answer(session, request.requestId(), "decline");
+                adapter.answer(session, request.requestId(), "accept");
+            }
+        });
+
+        assertThat(AppServer.JSON.readTree(answer(events)))
+                .isEqualTo(AppServer.JSON.readTree("{\"result\":{\"decision\":\"decline\"}}"));
     }
 
     @ParameterizedTest

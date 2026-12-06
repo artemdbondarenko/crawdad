@@ -7,7 +7,14 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStart;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalClosed;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
@@ -96,6 +103,60 @@ class WalkingSkeletonTest {
         // The page connects to /ws on the same address with the key; the service opens a session and says so.
         Inbox inbox = connect(key);
         assertThat(inbox.next()).isInstanceOf(SessionStarted.class);
+    }
+
+    @Test
+    @Tag("MSG-15")
+    @Tag("MSG-16")
+    @Tag("MSG-17")
+    @Tag("FAKE-5")
+    @Tag("FAKE-6")
+    void sMsg5TheOwnerAllowsAToolCall() throws Exception {
+        Inbox inbox = connect(pair());
+        SessionStarted started = (SessionStarted) inbox.next();
+        String sessionId = started.sessionId();
+        assertThat(started.canStop()).isTrue();
+
+        inbox.send(new UserMessage(sessionId, "approve: hello"));
+        String messageId = ((AgentMessageStart) inbox.next()).messageId();
+        AgentTool running = (AgentTool) inbox.next();
+        assertThat(running).isEqualTo(new AgentTool(sessionId, messageId, running.toolId(), "execute", "echo hello",
+                "running"));
+        AgentApprovalRequest request = (AgentApprovalRequest) inbox.next();
+        assertThat(request).isEqualTo(new AgentApprovalRequest(sessionId, messageId, request.requestId(),
+                running.toolId(), "execute", "Run echo hello", "The fake agent asks to run: echo hello", List.of(
+                        new ApprovalOption("allow", "Allow", "allow_once"),
+                        new ApprovalOption("decline", "Decline", "reject_once"))));
+
+        inbox.send(new ApprovalAnswer(sessionId, request.requestId(), "allow"));
+
+        assertThat(inbox.next()).isEqualTo(new AgentTool(sessionId, messageId, running.toolId(), "execute",
+                "echo hello", "done"));
+        assertThat(text(inbox.answer())).isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("MSG-18")
+    @Tag("MSG-20")
+    @Tag("FAKE-7")
+    void sMsg7TheOwnerStopsTheAnswer() throws Exception {
+        Inbox inbox = connect(pair());
+        String sessionId = inbox.next().sessionId();
+        inbox.send(new UserMessage(sessionId, "approve: hello"));
+        String messageId = ((AgentMessageStart) inbox.next()).messageId();
+        AgentTool running = (AgentTool) inbox.next();
+        AgentApprovalRequest request = (AgentApprovalRequest) inbox.next();
+
+        inbox.send(new TurnStop(sessionId));
+
+        assertThat(inbox.next()).isEqualTo(new AgentApprovalClosed(sessionId, messageId, request.requestId()));
+        assertThat(inbox.next()).isEqualTo(new AgentTool(sessionId, messageId, running.toolId(), "execute",
+                "echo hello", "declined"));
+        assertThat(inbox.next()).isEqualTo(new AgentMessageStopped(sessionId, messageId));
+
+        // The next text gets an answer in the same session.
+        inbox.send(new UserMessage(sessionId, "again"));
+        assertThat(text(inbox.answer())).isEqualTo("You said: again");
     }
 
     @Test
@@ -315,6 +376,26 @@ class WalkingSkeletonTest {
         @Override
         public boolean executesRepositoryConfiguration() {
             return false;
+        }
+
+        @Override
+        public void answer(String sessionId, String requestId, String optionId) {
+            delegate.answer(sessionId, requestId, optionId);
+        }
+
+        @Override
+        public boolean canStop() {
+            return delegate.canStop();
+        }
+
+        @Override
+        public void stop(String sessionId) {
+            delegate.stop(sessionId);
+        }
+
+        @Override
+        public void endSession(String sessionId) {
+            delegate.endSession(sessionId);
         }
 
         private final AgentAdapter delegate;

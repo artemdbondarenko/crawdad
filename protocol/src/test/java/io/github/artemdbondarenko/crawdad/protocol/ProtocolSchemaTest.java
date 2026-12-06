@@ -28,13 +28,19 @@ class ProtocolSchemaTest {
     private static final Path PROTOCOL_SCHEMA = Path.of("schema", "crawdad-protocol.schema.json");
 
     /** Message kinds of the protocol, keyed by their name in {@code $defs}. */
-    private static final Map<String, String> MESSAGE_TYPES = Map.of(
-            "SessionStarted", "session.started",
-            "UserMessage", "user.message",
-            "AgentMessageStart", "agent.message.start",
-            "AgentMessageDelta", "agent.message.delta",
-            "AgentMessageEnd", "agent.message.end",
-            "Error", "error");
+    private static final Map<String, String> MESSAGE_TYPES = Map.ofEntries(
+            Map.entry("SessionStarted", "session.started"),
+            Map.entry("UserMessage", "user.message"),
+            Map.entry("ApprovalAnswer", "approval.answer"),
+            Map.entry("TurnStop", "turn.stop"),
+            Map.entry("AgentMessageStart", "agent.message.start"),
+            Map.entry("AgentMessageDelta", "agent.message.delta"),
+            Map.entry("AgentMessageEnd", "agent.message.end"),
+            Map.entry("AgentMessageStopped", "agent.message.stopped"),
+            Map.entry("AgentTool", "agent.tool"),
+            Map.entry("AgentApprovalRequest", "agent.approval.request"),
+            Map.entry("AgentApprovalClosed", "agent.approval.closed"),
+            Map.entry("Error", "error"));
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -92,6 +98,30 @@ class ProtocolSchemaTest {
     })
     @Tag("MSG-7")
     void rejectsMessagesOutsideTheContract(String message) {
+        assertThat(validate(message)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // session.started without can_stop, or with a string for it
+        "{\"type\":\"session.started\",\"session_id\":\"s1\"}",
+        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"can_stop\":\"true\"}",
+        // a tool call with a status outside the list, or with an empty kind
+        "{\"type\":\"agent.tool\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"tool_id\":\"t1\",\"kind\":\"execute\",\"title\":\"ls\",\"status\":\"cancelled\"}",
+        "{\"type\":\"agent.tool\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"tool_id\":\"t1\",\"kind\":\"\",\"title\":\"ls\",\"status\":\"running\"}",
+        // a request without options, with no option, with an option of an unknown kind or with an extra field
+        "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\"}",
+        "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[]}",
+        "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow\"}]}",
+        "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\",\"color\":\"red\"}]}",
+        // a request with an empty tool_id
+        "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"tool_id\":\"\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\"}]}",
+        // an answer without its option, a stop with a field it does not have
+        "{\"type\":\"approval.answer\",\"session_id\":\"s1\",\"request_id\":\"r1\"}",
+        "{\"type\":\"turn.stop\",\"session_id\":\"s1\",\"message_id\":\"m1\"}"
+    })
+    @Tag("MSG-7")
+    void rejectsRequestsAndToolCallsOutsideTheContract(String message) {
         assertThat(validate(message)).isNotEmpty();
     }
 

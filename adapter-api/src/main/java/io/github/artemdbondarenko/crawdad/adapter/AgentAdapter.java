@@ -3,10 +3,10 @@ package io.github.artemdbondarenko.crawdad.adapter;
 import java.util.function.Consumer;
 
 /**
- * How the service talks to an agent. Holds only what the end-to-end path needs today: starting a
- * session and sending a message, and whether the agent executes configuration found in the repository.
- * A session is not ended when its connection closes: ending one comes with an adapter that has an agent
- * process to stop.
+ * How the service talks to an agent: sessions, texts and their answers, the owner's answers to the
+ * agent's requests for approval, stopping an answer and ending a session. The service calls
+ * {@link #answer}, {@link #stop} and {@link #endSession} from another thread while
+ * {@link #sendMessage} of the same session is still running, and does not wait for it to return.
  */
 public interface AgentAdapter {
 
@@ -15,10 +15,34 @@ public interface AgentAdapter {
 
     /**
      * Sends the user's text to the agent; the answer arrives in {@code listener} as {@link AgentEvent}s.
+     * Returns when the answer has ended.
      *
      * @throws IllegalArgumentException if the session is unknown or the text is empty
      */
     void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener);
+
+    /**
+     * The owner chose the option {@code optionId} of the open request {@code requestId}. The service
+     * calls it at most once per request, only for an option of that request ({@code ADAPTER-17}).
+     */
+    void answer(String sessionId, String requestId, String optionId);
+
+    /** Whether this adapter can stop an answer under way ({@code ADAPTER-18}). The service asks once. */
+    boolean canStop();
+
+    /**
+     * Stops the answer under way in the session: open requests are declined, and the answer ends with
+     * {@link AgentEvent.Stopped}. Called only when {@link #canStop()} is true; does nothing when no
+     * answer is under way.
+     */
+    void stop(String sessionId);
+
+    /**
+     * Ends the session because its connection has closed ({@code ADAPTER-14}): declines its open
+     * requests, stops its answer if it can, and frees what the session holds. Must not wait for the
+     * answer to end. Events reported after this reach no client.
+     */
+    void endSession(String sessionId);
 
     /**
      * Whether the agent executes configuration found in the repository it works in: hooks, MCP servers,

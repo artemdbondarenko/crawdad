@@ -1,8 +1,15 @@
 package io.github.artemdbondarenko.crawdad.adapter;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+
 /**
- * One event of an agent's answer, in this order: a {@link Start}, zero
- * or more {@link Delta} parts and an {@link End}, all with the same message id.
+ * One event of an agent's answer. An answer is a {@link Start}, then any number of {@link Delta}
+ * parts, {@link ToolCall}s, {@link ApprovalRequest}s and {@link ApprovalClosed}, and ends with an
+ * {@link End}, or with {@link Stopped} when the owner stopped it; all with the same message id.
  */
 public sealed interface AgentEvent {
 
@@ -14,4 +21,122 @@ public sealed interface AgentEvent {
     record Delta(String messageId, String text) implements AgentEvent {}
 
     record End(String messageId) implements AgentEvent {}
+
+    /** The answer ends because the owner stopped it ({@link AgentAdapter#stop}); it has not failed. */
+    record Stopped(String messageId) implements AgentEvent {
+        public Stopped {
+            requireNotEmpty(messageId, "messageId");
+        }
+    }
+
+    /**
+     * A tool call of the agent starts or changes its status. Every event about one call carries its
+     * {@code toolId}. A call declined with no request for it is one the agent declined by itself.
+     */
+    record ToolCall(String messageId, String toolId, ToolKind kind, String title, ToolStatus status)
+            implements AgentEvent {
+        public ToolCall {
+            requireNotEmpty(messageId, "messageId");
+            requireNotEmpty(toolId, "toolId");
+            requirePresent(kind, "kind");
+            requirePresent(title, "title");
+            requirePresent(status, "status");
+        }
+    }
+
+    /**
+     * The agent asks the owner to allow something. The owner's choice comes back through
+     * {@link AgentAdapter#answer} with the id of one of the {@code options}. {@code toolId} is null
+     * when the request belongs to no tool call.
+     */
+    record ApprovalRequest(
+            String messageId,
+            String requestId,
+            String toolId,
+            ToolKind kind,
+            String title,
+            String details,
+            List<Option> options)
+            implements AgentEvent {
+        public ApprovalRequest {
+            requireNotEmpty(messageId, "messageId");
+            requireNotEmpty(requestId, "requestId");
+            if (toolId != null) {
+                requireNotEmpty(toolId, "toolId");
+            }
+            requirePresent(kind, "kind");
+            requirePresent(title, "title");
+            requirePresent(details, "details");
+            if (options == null || options.stream().anyMatch(Objects::isNull)) {
+                throw new IllegalArgumentException("Missing options");
+            }
+            if (options.isEmpty()) {
+                throw new IllegalArgumentException("No options");
+            }
+            Set<String> ids = new HashSet<>();
+            for (Option option : options) {
+                if (!ids.add(option.id())) {
+                    throw new IllegalArgumentException("Two options with the id " + option.id());
+                }
+            }
+            options = List.copyOf(options);
+        }
+    }
+
+    /** A request was closed without the owner's answer, for example after a limit of the agent's own. */
+    record ApprovalClosed(String messageId, String requestId) implements AgentEvent {
+        public ApprovalClosed {
+            requireNotEmpty(messageId, "messageId");
+            requireNotEmpty(requestId, "requestId");
+        }
+    }
+
+    /** One answer the owner can give to a request; the adapter turns its id into the agent's own answer. */
+    record Option(String id, String label, OptionKind kind) {
+        public Option {
+            requireNotEmpty(id, "id");
+            requireNotEmpty(label, "label");
+            requirePresent(kind, "kind");
+        }
+    }
+
+    /** What a tool call does, as the Agent Client Protocol names it. */
+    enum ToolKind {
+        READ, EDIT, DELETE, MOVE, SEARCH, EXECUTE, THINK, FETCH, OTHER;
+
+        /** The name in the client protocol, such as {@code execute}. */
+        public String wireName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    enum ToolStatus {
+        RUNNING, DONE, FAILED, DECLINED;
+
+        public String wireName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /** Whether an option allows or declines, once or for what the agent remembers within the session. */
+    enum OptionKind {
+        ALLOW_ONCE, ALLOW_ALWAYS, REJECT_ONCE, REJECT_ALWAYS;
+
+        public String wireName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private static void requirePresent(Object value, String field) {
+        if (value == null) {
+            throw new IllegalArgumentException("Missing " + field);
+        }
+    }
+
+    private static void requireNotEmpty(String value, String field) {
+        requirePresent(value, field);
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("Empty " + field);
+        }
+    }
 }
