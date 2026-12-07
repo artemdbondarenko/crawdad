@@ -1,0 +1,62 @@
+/* Loaded as a file: the service's Content-Security-Policy allows no inline style. */
+
+[data-role="tool"] {
+  font-family: monospace;
+  opacity: 0.8;
+}
+
+[data-role="tool"][data-status="failed"],
+[data-role="tool"][data-status="declined"] {
+  text-decoration: line-through;
+}
+
+[data-role="request"] {
+  border: 1px solid #888;
+  border-radius: 4px;
+  margin: 0.5em 0;
+  padding: 0.5em;
+}
+
+[data-role="request-title"] {
+  font-weight: bold;
+  margin: 0 0 0.5em;
+}
+
+[data-role="request-details"] {
+  max-height: 20em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-role="request-options"] button {
+  margin-right: 0.5em;
+}
+
+/* UI-12: allowing buttons look different from declining ones. */
+[data-role="request-options"] button.allow {
+  background: #1f7a3a;
+  border: 1px solid #1f7a3a;
+  color: #fff;
+}
+
+[data-role="request-options"] button.reject {
+  background: #fff;
+  border: 1px solid #a33;
+  color: #a33;
+}
+
+/* UI-13: the chosen option stays marked once the buttons are disabled. */
+[data-role="request-options"] button[data-chosen] {
+  outline: 3px solid #333;
+}
+
+[data-role="request-options"] button:disabled:not([data-chosen]) {
+  opacity: 0.5;
+}
+
+[data-role="stopped"],
+[data-role="interrupted"] {
+  font-style: italic;
+  opacity: 0.7;
+}

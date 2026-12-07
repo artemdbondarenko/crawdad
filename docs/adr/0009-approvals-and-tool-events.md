@@ -1,6 +1,6 @@
 # ADR-0009: The owner answers the agent's requests for approval from the client
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-02
 - **Refines:** decisions 2 and 6 of [ADR-0002](0002-service-and-thin-clients.md), decision 4 of
   [ADR-0008](0008-codex-cli-adapter.md)

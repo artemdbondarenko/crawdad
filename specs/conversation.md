@@ -487,7 +487,3 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-3` | `session.started` has no `can_stop` | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
-| `MSG-4`, `MSG-9`, `MSG-15`–`MSG-21` | no tool calls, requests for approval or stopping; the schema has none of their messages, and the client may send only `user.message` | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
-| `UI-11`–`UI-15` | the client shows no tool calls, requests or **Stop** | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
-| `FAKE-1`, `FAKE-5`–`FAKE-8` | the fake agent answers every text with `You said: <text>` and cannot stop | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |

@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NEW_SESSION_NOTICE, type Conversation, type PairResponse } from "@crawdad/shared";
+import {
+  NEW_SESSION_NOTICE,
+  type Conversation,
+  type ConversationEntry,
+  type PairResponse,
+  type RequestItem,
+} from "@crawdad/shared";
 import { render, type ChatConnection } from "./main";
 
 /** Plays the connection: the test decides what the conversation looks like and when it changes. */
 class FakeConnection implements ChatConnection {
-  conversation: Conversation = { state: "connecting", entries: [], canSend: false };
+  conversation: Conversation = { state: "connecting", entries: [], canSend: false, canStop: false };
   readonly sent: string[] = [];
+  readonly answers: Array<[string, string]> = [];
+  stops = 0;
   accepts = true;
   started = 0;
   private listener: ((conversation: Conversation) => void) | undefined;
@@ -24,6 +32,16 @@ class FakeConnection implements ChatConnection {
 
   start(): void {
     this.started++;
+  }
+
+  answer(requestId: string, optionId: string): boolean {
+    this.answers.push([requestId, optionId]);
+    return true;
+  }
+
+  stop(): boolean {
+    this.stops++;
+    return true;
   }
 
   change(update: Partial<Conversation>): void {
@@ -178,7 +196,7 @@ describe("render", () => {
       connection.change({
         entries: [
           { kind: "user", text: "hello" },
-          { kind: "agent", id: "m1", text: part, complete: false },
+          { kind: "agent", id: "m1", text: part, items: [], complete: false },
         ],
       });
     }
@@ -192,7 +210,7 @@ describe("render", () => {
     connection.change({
       entries: [
         { kind: "user", text: "hello" },
-        { kind: "agent", id: "m1", text: "You said: hello", complete: true },
+        { kind: "agent", id: "m1", text: "You said: hello", items: [], complete: true },
       ],
       canSend: true,
     });
@@ -203,7 +221,7 @@ describe("render", () => {
   it("UI-3: marks an answer that is still arriving", () => {
     connection.change({
       state: "connected",
-      entries: [{ kind: "agent", id: "m1", text: "You", complete: false }],
+      entries: [{ kind: "agent", id: "m1", text: "You", items: [], complete: false }],
     });
 
     expect(root.querySelector("[data-kind=agent]")?.hasAttribute("data-pending")).toBe(true);
@@ -214,7 +232,7 @@ describe("render", () => {
       state: "lost",
       entries: [
         { kind: "user", text: "hello" },
-        { kind: "agent", id: "m1", text: "You", complete: false, interrupted: true },
+        { kind: "agent", id: "m1", text: "You", items: [], complete: false, interrupted: true },
       ],
     });
 
@@ -283,7 +301,13 @@ describe("render", () => {
     connection.change({
       state: "connected",
       entries: [
-        { kind: "agent", id: "m1", text: "<img src=x onerror=alert(1)>", complete: true },
+        {
+          kind: "agent",
+          id: "m1",
+          text: "<img src=x onerror=alert(1)>",
+          items: [],
+          complete: true,
+        },
         { kind: "error", text: "<b>bold</b>" },
       ],
       canSend: true,
@@ -294,6 +318,210 @@ describe("render", () => {
       { kind: "error", text: "<b>bold</b>" },
     ]);
     expect(root.querySelector("img, b")).toBeNull();
+  });
+});
+
+/** The request of `S-MSG-5`, open unless the test says otherwise. */
+function request(update: Partial<RequestItem> = {}): RequestItem {
+  return {
+    kind: "request",
+    requestId: "r1",
+    toolId: "t1",
+    toolKind: "execute",
+    title: "Run echo hello",
+    details: "The fake agent asks to run: echo hello",
+    options: [
+      { id: "allow", label: "Allow", kind: "allow_once" },
+      { id: "decline", label: "Decline", kind: "reject_once" },
+    ],
+    state: "open",
+    ...update,
+  };
+}
+
+/** An answer with these tool calls and requests, under way unless the test says otherwise. */
+function answer(
+  items: Extract<ConversationEntry, { kind: "agent" }>["items"],
+  update: Partial<Extract<ConversationEntry, { kind: "agent" }>> = {},
+): ConversationEntry {
+  return { kind: "agent", id: "m2", text: "", items, complete: false, ...update };
+}
+
+const runningTool = {
+  kind: "tool",
+  toolId: "t1",
+  toolKind: "execute",
+  title: "echo hello",
+  status: "running",
+} as const;
+
+const optionButtons = () => [
+  ...root.querySelectorAll<HTMLButtonElement>("[data-role=request] button"),
+];
+const stopButton = () => find<HTMLButtonElement>("[data-role=stop]");
+
+describe("tool calls, requests and Stop", () => {
+  it("S-MSG-5, UI-12, UI-14: shows the tool call as a line and the request with its title, details and buttons", () => {
+    connection.change({
+      state: "connected",
+      entries: [{ kind: "user", text: "approve: hello" }, answer([runningTool, request()])],
+    });
+
+    expect(find<HTMLElement>("[data-role=tool]").textContent).toBe("echo hello — running");
+    expect(find<HTMLElement>("[data-role=tool]").dataset["status"]).toBe("running");
+    expect(find<HTMLElement>("[data-role=request-title]").textContent).toBe("Run echo hello");
+    expect(find<HTMLElement>("pre[data-role=request-details]").textContent).toBe(
+      "The fake agent asks to run: echo hello",
+    );
+    expect(optionButtons().map((choice) => [choice.textContent, choice.className])).toEqual([
+      ["Allow", "allow"],
+      ["Decline", "reject"],
+    ]);
+    // The request sits inside its answer.
+    expect(find<HTMLElement>("[data-kind=agent] [data-role=request]")).toBeTruthy();
+  });
+
+  it("UI-12: the buttons work while input is disabled", () => {
+    connection.change({ state: "connected", entries: [answer([request()])], canSend: false });
+    expect(input().disabled).toBe(true);
+
+    optionButtons()[0]?.click();
+
+    expect(connection.answers).toEqual([["r1", "allow"]]);
+  });
+
+  it("UI-12: buttons of every allowing kind differ from those of every declining kind", () => {
+    connection.change({
+      entries: [
+        answer([
+          request({
+            options: [
+              { id: "a", label: "Once", kind: "allow_once" },
+              { id: "b", label: "Always", kind: "allow_always" },
+              { id: "c", label: "No", kind: "reject_once" },
+              { id: "d", label: "Never", kind: "reject_always" },
+            ],
+          }),
+        ]),
+      ],
+    });
+
+    expect(optionButtons().map((choice) => choice.className)).toEqual([
+      "allow",
+      "allow",
+      "reject",
+      "reject",
+    ]);
+  });
+
+  it("UI-13: after the choice all buttons are disabled and the chosen one is marked", () => {
+    connection.change({
+      entries: [answer([request({ state: "chosen", chosenOptionId: "allow" })])],
+    });
+
+    expect(optionButtons().map((choice) => choice.disabled)).toEqual([true, true]);
+    expect(optionButtons().map((choice) => choice.hasAttribute("data-chosen"))).toEqual([
+      true,
+      false,
+    ]);
+    expect(optionButtons()[0]?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("UI-13: a request closed otherwise has all buttons disabled and none marked", () => {
+    connection.change({ entries: [answer([request({ state: "closed" })])] });
+
+    expect(optionButtons().map((choice) => choice.disabled)).toEqual([true, true]);
+    expect(root.querySelector("[data-chosen]")).toBeNull();
+    expect(find<HTMLElement>("[data-role=request]").dataset["state"]).toBe("closed");
+  });
+
+  it("shows no details block for empty details", () => {
+    connection.change({ entries: [answer([request({ details: "" })])] });
+
+    expect(root.querySelector("[data-role=request-details]")).toBeNull();
+  });
+
+  it("UI-14: shows the tool call before the text of its answer, updated as its status changes", () => {
+    connection.change({
+      entries: [answer([{ ...runningTool, status: "done" }], { text: "You said: hello" })],
+    });
+
+    expect(find<HTMLElement>("[data-kind=agent]").textContent).toBe(
+      "echo hello — doneYou said: hello",
+    );
+    expect(root.querySelectorAll("[data-role=tool]")).toHaveLength(1);
+  });
+
+  it("S-UI-3 step 4, UI-11: shows markup in titles, details and labels as text", () => {
+    connection.change({
+      entries: [
+        answer([
+          { ...runningTool, title: "<b>x</b>" },
+          request({
+            title: "<b>x</b>",
+            details: "<img src=x onerror=alert(1)>",
+            options: [{ id: "allow", label: "<i>Allow</i>", kind: "allow_once" }],
+          }),
+        ]),
+      ],
+    });
+
+    expect(find<HTMLElement>("[data-role=tool]").textContent).toBe("<b>x</b> — running");
+    expect(find<HTMLElement>("[data-role=request-title]").textContent).toBe("<b>x</b>");
+    expect(find<HTMLElement>("[data-role=request-details]").textContent).toBe(
+      "<img src=x onerror=alert(1)>",
+    );
+    expect(optionButtons()[0]?.textContent).toBe("<i>Allow</i>");
+    expect(root.querySelector("b, i, img")).toBeNull();
+  });
+
+  it("UI-15: shows Stop only while the connection says the answer can be stopped, and sends turn.stop", () => {
+    connection.change({ state: "connected", canSend: true, canStop: false });
+    expect(stopButton().hidden).toBe(true);
+
+    connection.change({ canSend: false, canStop: true });
+    expect(stopButton().hidden).toBe(false);
+    expect(stopButton().type).toBe("button");
+
+    stopButton().click();
+    expect(connection.stops).toBe(1);
+    expect(connection.sent).toEqual([]);
+
+    connection.change({ canSend: true, canStop: false });
+    expect(stopButton().hidden).toBe(true);
+  });
+
+  it("S-MSG-7, UI-15: marks a stopped answer as Stopped, not as arriving", () => {
+    connection.change({
+      state: "connected",
+      entries: [
+        answer([{ ...runningTool, status: "declined" }, request({ state: "closed" })], {
+          complete: true,
+          stopped: true,
+        }),
+      ],
+      canSend: true,
+    });
+
+    const stopped = find<HTMLElement>("[data-kind=agent]");
+    expect(stopped.hasAttribute("data-stopped")).toBe(true);
+    expect(stopped.hasAttribute("data-pending")).toBe(false);
+    expect(stopped.querySelector("[data-role=stopped]")?.textContent).toBe("Stopped");
+    expect(input().disabled).toBe(false);
+  });
+
+  it("S-MSG-8: shows a tool call declined without asking, with no request", () => {
+    connection.change({
+      entries: [
+        answer([{ ...runningTool, title: "curl example.com", status: "declined" }], {
+          text: "Declined: curl example.com",
+          complete: true,
+        }),
+      ],
+    });
+
+    expect(find<HTMLElement>("[data-role=tool]").textContent).toBe("curl example.com — declined");
+    expect(root.querySelector("[data-role=request]")).toBeNull();
   });
 });
 

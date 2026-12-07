@@ -2,8 +2,10 @@ import {
   appTitle,
   pairDevice,
   pairingCodeFromHash,
+  type AnswerItem,
   type ConnectionState,
   type Conversation,
+  type ConversationEntry,
   type PairFetch,
   type ServiceConnection,
 } from "@crawdad/shared";
@@ -11,7 +13,7 @@ import {
 /** The part of the connection the page uses; tests pass a fake one. */
 export type ChatConnection = Pick<
   ServiceConnection,
-  "conversation" | "subscribe" | "send" | "start"
+  "conversation" | "subscribe" | "send" | "start" | "answer" | "stop"
 >;
 
 /** What the page needs besides the connection; `fetch` defaults to the browser's. */
@@ -63,7 +65,13 @@ export function render(
   const button = doc.createElement("button");
   button.type = "submit";
   button.textContent = "Send";
-  form.append(input, button);
+  // UI-15: shown while an answer is under way and the agent can stop it.
+  const stop = doc.createElement("button");
+  stop.type = "button";
+  stop.dataset["role"] = "stop";
+  stop.textContent = "Stop";
+  stop.addEventListener("click", () => connection.stop());
+  form.append(input, button, stop);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -78,26 +86,12 @@ export function render(
     status.textContent = STATE_LABELS[conversation.state];
 
     messages.replaceChildren(
-      ...conversation.entries.map((entry) => {
-        const item = doc.createElement("li");
-        item.dataset["kind"] = entry.kind;
-        item.textContent = entry.text;
-        if (entry.kind === "agent" && entry.interrupted) {
-          // Cut off by a lost connection: marked, and no longer shown as still arriving (UI-9).
-          item.dataset["interrupted"] = "";
-          const mark = doc.createElement("span");
-          mark.dataset["role"] = "interrupted";
-          mark.textContent = "Interrupted";
-          item.append(" ", mark);
-        } else if (entry.kind === "agent" && !entry.complete) {
-          item.dataset["pending"] = "";
-        }
-        return item;
-      }),
+      ...conversation.entries.map((entry) => entryElement(doc, entry, connection)),
     );
 
     input.disabled = !conversation.canSend;
     button.disabled = !conversation.canSend;
+    stop.hidden = !conversation.canStop;
 
     const pairingShown = PAIRING_STATES.has(conversation.state);
     pairing.hidden = !pairingShown;
@@ -108,6 +102,98 @@ export function render(
   root.replaceChildren(heading, status, pairing, messages, form);
   show(connection.conversation);
   connection.subscribe(show);
+}
+
+/**
+ * One line of the conversation. An answer shows its tool calls and requests first (`UI-12`, `UI-14`),
+ * then its text; everything the agent sent is set with `textContent`, never as markup (`UI-11`).
+ */
+function entryElement(
+  doc: Document,
+  entry: ConversationEntry,
+  connection: ChatConnection,
+): HTMLLIElement {
+  const item = doc.createElement("li");
+  item.dataset["kind"] = entry.kind;
+  if (entry.kind !== "agent") {
+    item.textContent = entry.text;
+    return item;
+  }
+  item.append(...entry.items.map((part) => answerItemElement(doc, part, connection)), entry.text);
+  if (entry.interrupted) {
+    // Cut off by a lost connection: marked, and no longer shown as still arriving (UI-9).
+    item.dataset["interrupted"] = "";
+    item.append(" ", mark(doc, "interrupted", "Interrupted"));
+  } else if (entry.stopped) {
+    // UI-15: the owner stopped it.
+    item.dataset["stopped"] = "";
+    item.append(" ", mark(doc, "stopped", "Stopped"));
+  } else if (!entry.complete) {
+    item.dataset["pending"] = "";
+  }
+  return item;
+}
+
+function mark(doc: Document, role: string, text: string): HTMLSpanElement {
+  const span = doc.createElement("span");
+  span.dataset["role"] = role;
+  span.textContent = text;
+  return span;
+}
+
+/**
+ * A tool call is one line, "title — status" (`UI-14`). A request shows its title, its details and one
+ * button per option (`UI-12`); allowing buttons and declining ones differ by class. Once the request is
+ * answered or closed, all its buttons are disabled and the chosen one is marked (`UI-13`).
+ */
+function answerItemElement(
+  doc: Document,
+  part: AnswerItem,
+  connection: ChatConnection,
+): HTMLElement {
+  if (part.kind === "tool") {
+    const line = doc.createElement("div");
+    line.dataset["role"] = "tool";
+    line.dataset["toolKind"] = part.toolKind;
+    line.dataset["status"] = part.status;
+    line.textContent = `${part.title} — ${part.status}`;
+    return line;
+  }
+  const box = doc.createElement("section");
+  box.dataset["role"] = "request";
+  box.dataset["state"] = part.state;
+  box.dataset["toolKind"] = part.toolKind;
+
+  const title = doc.createElement("p");
+  title.dataset["role"] = "request-title";
+  title.textContent = part.title;
+  box.append(title);
+
+  if (part.details !== "") {
+    const details = doc.createElement("pre");
+    details.dataset["role"] = "request-details";
+    details.textContent = part.details;
+    box.append(details);
+  }
+
+  const options = doc.createElement("div");
+  options.dataset["role"] = "request-options";
+  for (const option of part.options) {
+    const choice = doc.createElement("button");
+    choice.type = "button";
+    choice.dataset["option"] = option.id;
+    choice.className = option.kind.startsWith("allow") ? "allow" : "reject";
+    choice.textContent = option.label;
+    choice.disabled = part.state !== "open";
+    if (part.chosenOptionId === option.id) {
+      choice.dataset["chosen"] = "";
+      choice.setAttribute("aria-pressed", "true");
+    }
+    choice.addEventListener("click", () => connection.answer(part.requestId, option.id));
+    options.append(choice);
+  }
+  box.append(options);
+  return box;
 }
 
 /** The pairing screen: the code field, the button and the error line. Fills the code from a link. */
