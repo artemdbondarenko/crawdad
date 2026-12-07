@@ -109,8 +109,9 @@ install -m 644 codex-adapter/target/codex-adapter-0.1.0-SNAPSHOT.jar ~/.local/sh
 "$JAVA_HOME/bin/java" -jar service/target/crawdad-service-0.1.0-SNAPSHOT.jar --agent codex --workdir ~/src/project
 ```
 
-Codex works read-only: it answers and reads the working folder, and every request it makes to run a
-command or change a file is declined. Without Codex CLI on `PATH`, or when it is not signed in, the
+Codex works read-only: it answers and reads the working folder, and asks before it runs a command,
+changes a file or needs more permissions. The client shows each request with its options; the owner
+allows or declines it there, and **Stop** stops the answer. Without Codex CLI on `PATH`, or when it is not signed in, the
 service refuses to start and says what to do. Tokens are billed to the owner's API key.
 
 ### Pair a device

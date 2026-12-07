@@ -145,4 +145,3 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-8`, Events | the owner's answers and tool calls declined without asking are not written: neither exists yet | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |

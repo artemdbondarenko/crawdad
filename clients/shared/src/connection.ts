@@ -1,4 +1,12 @@
-import type { ProtocolMessage, UserMessage } from "./index";
+import type {
+  AgentApprovalRequest,
+  AgentTool,
+  ApprovalAnswer,
+  ApprovalOption,
+  CrawdadProtocolMessage as ProtocolMessage,
+  TurnStop,
+  UserMessage,
+} from "./generated/protocol";
 
 /** What a socket reports to the connection. */
 export interface SocketEvents {
@@ -52,15 +60,77 @@ export type ConnectionState =
 /** The states in which the connection has stopped and waits for `start()`. */
 type HaltedState = "unpaired" | "revoked" | "wrong_address";
 
+/** What a tool call does (`MSG-15`); a kind the client does not know is `other` (`UI-14`). */
+export type ToolKind =
+  "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "other";
+
+const TOOL_KINDS: readonly string[] = [
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "other",
+];
+
+/** The kind a client shows: one it knows, or `other` (`UI-14`). */
+export function toolKind(kind: string): ToolKind {
+  return TOOL_KINDS.includes(kind) ? (kind as ToolKind) : "other";
+}
+
+/** One tool call of the agent, updated in place by later `agent.tool` with its `tool_id` (`UI-14`). */
+export interface ToolCallItem {
+  kind: "tool";
+  toolId: string;
+  toolKind: ToolKind;
+  title: string;
+  status: AgentTool["status"];
+}
+
 /**
- * One line of the conversation. An answer that a lost connection cut off is `interrupted` and never grows
- * again (`UI-9`); a `notice` comes from the client itself, such as the start of a new session (`UI-10`).
+ * One request for approval (`MSG-16`). It is `open` until the owner chooses an option (`chosen`, with
+ * `chosenOptionId`), or until it is closed otherwise: by `agent.approval.closed` or the end of its answer
+ * (`MSG-17`). Only an open request can be answered (`UI-13`).
+ */
+export interface RequestItem {
+  kind: "request";
+  requestId: string;
+  toolId?: string;
+  toolKind: ToolKind;
+  title: string;
+  details: string;
+  options: readonly ApprovalOption[];
+  state: "open" | "chosen" | "closed";
+  chosenOptionId?: string;
+}
+
+/** What an answer holds besides its text, in the order it arrived. */
+export type AnswerItem = ToolCallItem | RequestItem;
+
+/**
+ * One line of the conversation. An answer holds its tool calls and requests in `items` (`UI-12`,
+ * `UI-14`). An answer that a lost connection cut off is `interrupted` and never grows again (`UI-9`);
+ * one the owner stopped is `stopped` (`UI-15`). A `notice` comes from the client itself, such as the
+ * start of a new session (`UI-10`).
  */
 export type ConversationEntry =
   | { kind: "user"; text: string }
-  | { kind: "agent"; id: string; text: string; complete: boolean; interrupted?: true }
+  | {
+      kind: "agent";
+      id: string;
+      text: string;
+      items: AnswerItem[];
+      complete: boolean;
+      interrupted?: true;
+      stopped?: true;
+    }
   | { kind: "error"; text: string }
   | { kind: "notice"; text: string };
+
+type AgentEntry = Extract<ConversationEntry, { kind: "agent" }>;
 
 /** Shown below the earlier messages when the client connects again in a new session (`UI-10`). */
 export const NEW_SESSION_NOTICE =
@@ -72,6 +142,8 @@ export interface Conversation {
   entries: readonly ConversationEntry[];
   /** Connected and not waiting for an answer. */
   canSend: boolean;
+  /** Connected, waiting for an answer, and the agent can stop it (`UI-15`): the page shows **Stop**. */
+  canStop: boolean;
 }
 
 /** Where the page came from, such as `location`. */
@@ -131,6 +203,8 @@ export class ServiceConnection {
   private state: ConnectionState = "connecting";
   private entries: ConversationEntry[] = [];
   private waitingForAnswer = false;
+  /** What `session.started` of this session said (`MSG-3`). */
+  private agentCanStop = false;
   private running = false;
   /** Bumped on every stop, so a device check or a socket of an earlier run is ignored. */
   private run = 0;
@@ -159,8 +233,9 @@ export class ServiceConnection {
   get conversation(): Conversation {
     return {
       state: this.state,
-      entries: this.entries.map((entry) => ({ ...entry })),
+      entries: this.entries.map(copy),
       canSend: this.state === "connected" && !this.waitingForAnswer,
+      canStop: this.state === "connected" && this.waitingForAnswer && this.agentCanStop,
     };
   }
 
@@ -181,14 +256,46 @@ export class ServiceConnection {
     return true;
   }
 
+  /**
+   * Sends the owner's choice for an open request (`UI-13`): the request is then `chosen` and cannot be
+   * answered again. False, and nothing sent, when the request is not open, the option is not one of
+   * its options, or there is no session.
+   */
+  answer(requestId: string, optionId: string): boolean {
+    const request = this.request(requestId);
+    if (request?.state !== "open" || this.sessionId === undefined || this.state !== "connected") {
+      return false;
+    }
+    if (!request.options.some((option) => option.id === optionId)) return false;
+    const message: ApprovalAnswer = {
+      type: "approval.answer",
+      session_id: this.sessionId,
+      request_id: requestId,
+      option_id: optionId,
+    };
+    this.socket?.send(JSON.stringify(message));
+    request.state = "chosen";
+    request.chosenOptionId = optionId;
+    this.changed();
+    return true;
+  }
+
+  /** Sends `turn.stop` (`UI-15`); false, and nothing sent, when **Stop** is not shown. */
+  stop(): boolean {
+    if (!this.conversation.canStop || this.sessionId === undefined) return false;
+    const message: TurnStop = { type: "turn.stop", session_id: this.sessionId };
+    this.socket?.send(JSON.stringify(message));
+    return true;
+  }
+
   /** Closes the socket and stops reconnecting. */
   close(): void {
-    this.stop();
+    this.stopRunning();
     this.socket?.close();
     this.socket = undefined;
   }
 
-  private stop(): void {
+  private stopRunning(): void {
     this.running = false;
     this.run++;
     if (this.retry !== undefined) this.timers.clearTimeout(this.retry);
@@ -238,9 +345,14 @@ export class ServiceConnection {
     this.socket = undefined;
     this.sessionId = undefined;
     this.waitingForAnswer = false;
-    // The events of this socket are ignored from now on, so an unfinished answer cannot grow again.
+    this.agentCanStop = false;
+    // The events of this socket are ignored from now on, so an unfinished answer cannot grow again,
+    // and its requests can no longer be answered.
     for (const entry of this.entries) {
-      if (entry.kind === "agent" && !entry.complete) entry.interrupted = true;
+      if (entry.kind === "agent" && !entry.complete) {
+        entry.interrupted = true;
+        closeRequests(entry);
+      }
     }
     if (code === CLOSE_UNPAIRED) {
       this.halt("revoked");
@@ -253,7 +365,7 @@ export class ServiceConnection {
 
   /** Stops in a state only `start()` leaves: no socket, no retries. */
   private halt(state: HaltedState): void {
-    this.stop();
+    this.stopRunning();
     this.state = state;
     this.changed();
   }
@@ -284,41 +396,128 @@ export class ServiceConnection {
         if (this.hadSession) this.entries.push({ kind: "notice", text: NEW_SESSION_NOTICE });
         this.hadSession = true;
         this.sessionId = message.session_id;
+        this.agentCanStop = message.can_stop;
         this.state = "connected";
         this.pauseMs = FIRST_PAUSE_MS;
         break;
       case "agent.message.start":
-        this.answer(message.message_id);
+        this.agentEntry(message.message_id);
         break;
       case "agent.message.delta":
-        this.answer(message.message_id).text += message.text;
+        this.agentEntry(message.message_id).text += message.text;
         break;
       case "agent.message.end":
-        this.answer(message.message_id).complete = true;
-        this.waitingForAnswer = false;
+        this.finish(this.agentEntry(message.message_id));
         break;
+      case "agent.message.stopped": {
+        const entry = this.agentEntry(message.message_id);
+        entry.stopped = true;
+        this.finish(entry);
+        break;
+      }
+      case "agent.tool":
+        this.tool(message);
+        break;
+      case "agent.approval.request":
+        this.requested(message);
+        break;
+      case "agent.approval.closed": {
+        const request = this.request(message.request_id);
+        if (request?.state === "open") request.state = "closed";
+        break;
+      }
       case "error":
         this.entries.push({ kind: "error", text: message.message });
+        if (this.waitingForAnswer) {
+          // The answer failed (`MSG-9`): nothing can answer its requests any more.
+          for (const entry of this.entries) {
+            if (entry.kind === "agent" && !entry.complete) closeRequests(entry);
+          }
+        }
         this.waitingForAnswer = false;
         break;
       case "user.message":
-        // Only clients send it; the service never does.
+      case "approval.answer":
+      case "turn.stop":
+        // Only clients send them; the service never does.
         return;
     }
     this.changed();
   }
 
   /** The answer with this id, created on its first event. */
-  private answer(id: string): { text: string; complete: boolean } {
+  private agentEntry(id: string): AgentEntry {
     const found = this.entries.find((entry) => entry.kind === "agent" && entry.id === id);
     if (found?.kind === "agent") return found;
-    const created = { kind: "agent" as const, id, text: "", complete: false };
+    const created: AgentEntry = { kind: "agent", id, text: "", items: [], complete: false };
     this.entries.push(created);
     return created;
+  }
+
+  /** The end of an answer, by `agent.message.end` or `agent.message.stopped`, closes its requests. */
+  private finish(entry: AgentEntry): void {
+    entry.complete = true;
+    closeRequests(entry);
+    this.waitingForAnswer = false;
+  }
+
+  /** A tool call starts, or a known one changes in place (`UI-14`). */
+  private tool(message: AgentTool): void {
+    const entry = this.agentEntry(message.message_id);
+    const update = {
+      toolKind: toolKind(message.kind),
+      title: message.title,
+      status: message.status,
+    };
+    const found = entry.items.find(
+      (item): item is ToolCallItem => item.kind === "tool" && item.toolId === message.tool_id,
+    );
+    if (found) Object.assign(found, update);
+    else entry.items.push({ kind: "tool", toolId: message.tool_id, ...update });
+  }
+
+  private requested(message: AgentApprovalRequest): void {
+    // A request id is unique in its session; a repeated one is not shown twice.
+    if (this.request(message.request_id)) return;
+    const item: RequestItem = {
+      kind: "request",
+      requestId: message.request_id,
+      toolKind: toolKind(message.kind),
+      title: message.title,
+      details: message.details,
+      options: message.options.map((option) => ({ ...option })),
+      state: "open",
+    };
+    if (message.tool_id !== undefined) item.toolId = message.tool_id;
+    this.agentEntry(message.message_id).items.push(item);
+  }
+
+  /** The request with this id in any answer. */
+  private request(id: string): RequestItem | undefined {
+    for (const entry of this.entries) {
+      if (entry.kind !== "agent") continue;
+      for (const item of entry.items) {
+        if (item.kind === "request" && item.requestId === id) return item;
+      }
+    }
+    return undefined;
   }
 
   private changed(): void {
     const conversation = this.conversation;
     for (const listener of this.listeners) listener(conversation);
   }
+}
+
+/** Closes the open requests of an answer: their buttons no longer work (`UI-13`). */
+function closeRequests(entry: AgentEntry): void {
+  for (const item of entry.items) {
+    if (item.kind === "request" && item.state === "open") item.state = "closed";
+  }
+}
+
+/** A copy of an entry that later changes of the conversation do not reach. */
+function copy(entry: ConversationEntry): ConversationEntry {
+  if (entry.kind !== "agent") return { ...entry };
+  return { ...entry, items: entry.items.map((item) => ({ ...item })) };
 }

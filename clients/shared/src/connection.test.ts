@@ -4,12 +4,13 @@ import {
   ServiceConnection,
   browserSocket,
   serviceUrl,
+  toolKind,
   type Conversation,
   type DeviceResponse,
   type SocketEvents,
   type Timers,
 } from "./connection";
-import type { ProtocolMessage } from "./index";
+import type { AgentApprovalRequest, ProtocolMessage } from "./index";
 
 /** A socket the test drives by hand: it records what the client sends and plays the service. */
 class FakeSocket {
@@ -226,6 +227,7 @@ describe("ServiceConnection", () => {
       kind: "agent",
       id: "m1",
       text: "You said: hi",
+      items: [],
       complete: false,
     });
 
@@ -233,7 +235,7 @@ describe("ServiceConnection", () => {
 
     expect(connection.conversation.entries).toEqual([
       { kind: "user", text: "hi" },
-      { kind: "agent", id: "m1", text: "You said: hi", complete: true },
+      { kind: "agent", id: "m1", text: "You said: hi", items: [], complete: true },
     ]);
     expect(connection.conversation.canSend).toBe(true);
   });
@@ -249,9 +251,9 @@ describe("ServiceConnection", () => {
     socket.receive(delta("m3", "three"));
 
     expect(connection.conversation.entries).toEqual([
-      { kind: "agent", id: "m1", text: "one", complete: false },
-      { kind: "agent", id: "m2", text: "two", complete: false },
-      { kind: "agent", id: "m3", text: "three", complete: false },
+      { kind: "agent", id: "m1", text: "one", items: [], complete: false },
+      { kind: "agent", id: "m2", text: "two", items: [], complete: false },
+      { kind: "agent", id: "m3", text: "three", items: [], complete: false },
     ]);
   });
 
@@ -296,9 +298,11 @@ describe("ServiceConnection", () => {
 
     socket.receive({ type: "agent.message.delta", session_id: "s1", message_id: "m1", text: "b" });
 
-    expect(snapshot.entries).toEqual([{ kind: "agent", id: "m1", text: "a", complete: false }]);
+    expect(snapshot.entries).toEqual([
+      { kind: "agent", id: "m1", text: "a", items: [], complete: false },
+    ]);
     expect(seen.at(-1)?.entries).toEqual([
-      { kind: "agent", id: "m1", text: "ab", complete: false },
+      { kind: "agent", id: "m1", text: "ab", items: [], complete: false },
     ]);
   });
 
@@ -474,7 +478,7 @@ describe("ServiceConnection with device keys", () => {
 
     expect(connection.conversation.entries).toEqual([
       { kind: "user", text: "hello world" },
-      { kind: "agent", id: "m1", text: "You", complete: false, interrupted: true },
+      { kind: "agent", id: "m1", text: "You", items: [], complete: false, interrupted: true },
     ]);
     // A late part of the closed socket changes nothing.
     socket.receive({
@@ -513,6 +517,7 @@ describe("ServiceConnection with device keys", () => {
       kind: "agent",
       id: "m1",
       text: "You said: hi",
+      items: [],
       complete: true,
     });
   });
@@ -652,5 +657,383 @@ describe("browserSocket", () => {
     expect(events.close).toHaveBeenCalledExactlyOnceWith(4001);
     expect(ws.send).toHaveBeenCalledWith("out");
     expect(ws.close).toHaveBeenCalledOnce();
+  });
+});
+
+function tool(
+  status: "running" | "done" | "failed" | "declined",
+  kind = "execute",
+  title = "echo hello",
+): ProtocolMessage {
+  return {
+    type: "agent.tool",
+    session_id: "s1",
+    message_id: "m2",
+    tool_id: "t1",
+    kind,
+    title,
+    status,
+  };
+}
+
+/** The request of `S-MSG-5`. */
+function request(id = "r1"): ProtocolMessage {
+  return {
+    type: "agent.approval.request",
+    session_id: "s1",
+    message_id: "m2",
+    request_id: id,
+    tool_id: "t1",
+    kind: "execute",
+    title: "Run echo hello",
+    details: "The fake agent asks to run: echo hello",
+    options: [
+      { id: "allow", label: "Allow", kind: "allow_once" },
+      { id: "decline", label: "Decline", kind: "reject_once" },
+    ],
+  };
+}
+
+/** A connection whose agent can stop an answer, as in `S-MSG-7`. */
+async function stoppable(): Promise<Parts> {
+  const parts = await connect();
+  parts.socket.open();
+  parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: true });
+  return parts;
+}
+
+/** The answer `m2` of the conversation. */
+function answerOf(conversation: Conversation) {
+  const entry = conversation.entries.find((item) => item.kind === "agent" && item.id === "m2");
+  if (entry?.kind !== "agent") throw new Error("no answer m2");
+  return entry;
+}
+
+const OPEN_REQUEST = {
+  kind: "request",
+  requestId: "r1",
+  toolId: "t1",
+  toolKind: "execute",
+  title: "Run echo hello",
+  details: "The fake agent asks to run: echo hello",
+  options: [
+    { id: "allow", label: "Allow", kind: "allow_once" },
+    { id: "decline", label: "Decline", kind: "reject_once" },
+  ],
+  state: "open",
+};
+
+describe("ServiceConnection with tool calls, requests and Stop", () => {
+  it("S-MSG-5, UI-12–UI-14: shows the tool call and the request inside the answer, and sends the owner's choice once", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(tool("running"));
+    socket.receive(request());
+
+    expect(answerOf(connection.conversation).items).toEqual([
+      { kind: "tool", toolId: "t1", toolKind: "execute", title: "echo hello", status: "running" },
+      OPEN_REQUEST,
+    ]);
+    // UI-2, UI-12: input stays disabled, the buttons work.
+    expect(connection.conversation.canSend).toBe(false);
+
+    expect(connection.answer("r1", "allow")).toBe(true);
+    // UI-13: a request is answered once.
+    expect(connection.answer("r1", "decline")).toBe(false);
+    expect(socket.sent.slice(1)).toEqual([
+      { type: "approval.answer", session_id: "s1", request_id: "r1", option_id: "allow" },
+    ]);
+    expect(answerOf(connection.conversation).items[1]).toEqual({
+      ...OPEN_REQUEST,
+      state: "chosen",
+      chosenOptionId: "allow",
+    });
+
+    socket.receive(tool("done"));
+    socket.receive(delta("m2", "You said: hello"));
+    socket.receive({ type: "agent.message.end", session_id: "s1", message_id: "m2" });
+
+    const answer = answerOf(connection.conversation);
+    // UI-14: the tool call is updated in place.
+    expect(answer.items).toEqual([
+      { kind: "tool", toolId: "t1", toolKind: "execute", title: "echo hello", status: "done" },
+      { ...OPEN_REQUEST, state: "chosen", chosenOptionId: "allow" },
+    ]);
+    expect(answer.text).toBe("You said: hello");
+    expect(answer.complete).toBe(true);
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("S-MSG-6: sends a declining choice the same way", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: rm -rf build");
+    socket.receive(start("m2"));
+    socket.receive(request());
+
+    expect(connection.answer("r1", "decline")).toBe(true);
+    socket.receive(tool("declined", "execute", "rm -rf build"));
+
+    expect(socket.sent.at(-1)).toEqual({
+      type: "approval.answer",
+      session_id: "s1",
+      request_id: "r1",
+      option_id: "decline",
+    });
+    expect(answerOf(connection.conversation).items[1]).toMatchObject({
+      kind: "tool",
+      status: "declined",
+    });
+  });
+
+  it("UI-13: sends nothing for an option the request does not have, or a request it never saw", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(request());
+
+    expect(connection.answer("r1", "maybe")).toBe(false);
+    expect(connection.answer("r9", "allow")).toBe(false);
+
+    expect(socket.sent).toHaveLength(1);
+    expect(answerOf(connection.conversation).items[0]).toEqual(OPEN_REQUEST);
+  });
+
+  it("MSG-17, UI-13: a request closed by agent.approval.closed can no longer be answered", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(request());
+
+    socket.receive({
+      type: "agent.approval.closed",
+      session_id: "s1",
+      message_id: "m2",
+      request_id: "r1",
+    });
+
+    expect(answerOf(connection.conversation).items[0]).toEqual({
+      ...OPEN_REQUEST,
+      state: "closed",
+    });
+    expect(connection.answer("r1", "allow")).toBe(false);
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it("MSG-17: agent.approval.closed does not change a request the owner has answered", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(request());
+    connection.answer("r1", "allow");
+
+    socket.receive({
+      type: "agent.approval.closed",
+      session_id: "s1",
+      message_id: "m2",
+      request_id: "r1",
+    });
+    // Closing a request it never saw changes nothing either.
+    socket.receive({
+      type: "agent.approval.closed",
+      session_id: "s1",
+      message_id: "m2",
+      request_id: "r9",
+    });
+
+    expect(answerOf(connection.conversation).items).toEqual([
+      { ...OPEN_REQUEST, state: "chosen", chosenOptionId: "allow" },
+    ]);
+  });
+
+  it("MSG-17: the end of an answer closes its open requests", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(request());
+
+    socket.receive({ type: "agent.message.end", session_id: "s1", message_id: "m2" });
+
+    expect(answerOf(connection.conversation).items[0]).toMatchObject({ state: "closed" });
+    expect(connection.answer("r1", "allow")).toBe(false);
+  });
+
+  it("shows a repeated request only once", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(start("m2"));
+    socket.receive(request());
+    socket.receive(request());
+
+    expect(answerOf(connection.conversation).items).toHaveLength(1);
+  });
+
+  it("keeps a request without a tool call without tool_id", async () => {
+    const { socket, connection } = await connected();
+    const withoutTool: Partial<AgentApprovalRequest> = { ...(request() as AgentApprovalRequest) };
+    delete withoutTool.tool_id;
+    socket.receive(withoutTool as AgentApprovalRequest);
+
+    expect(answerOf(connection.conversation).items[0]).not.toHaveProperty("toolId");
+  });
+
+  it("S-MSG-8, MSG-21: shows a tool call declined without asking, with no request", async () => {
+    const { socket, connection } = await connected();
+    connection.send("refuse: curl example.com");
+    socket.receive(start("m2"));
+    socket.receive(tool("declined", "execute", "curl example.com"));
+    socket.receive(delta("m2", "Declined: curl example.com"));
+    socket.receive({ type: "agent.message.end", session_id: "s1", message_id: "m2" });
+
+    expect(answerOf(connection.conversation)).toEqual({
+      kind: "agent",
+      id: "m2",
+      text: "Declined: curl example.com",
+      items: [
+        {
+          kind: "tool",
+          toolId: "t1",
+          toolKind: "execute",
+          title: "curl example.com",
+          status: "declined",
+        },
+      ],
+      complete: true,
+    });
+  });
+
+  it("UI-14: shows a kind it does not know as other", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(tool("running", "teleport"));
+    socket.receive({ ...(request() as object), kind: "teleport" } as ProtocolMessage);
+
+    expect(answerOf(connection.conversation).items.map((item) => item.toolKind)).toEqual([
+      "other",
+      "other",
+    ]);
+  });
+
+  it("MSG-3, UI-15: offers Stop only while an answer is under way and the agent can stop it", async () => {
+    const plain = await connected();
+    plain.connection.send("hi");
+    expect(plain.connection.conversation.canStop).toBe(false);
+    expect(plain.connection.stop()).toBe(false);
+    expect(plain.socket.sent).toHaveLength(1);
+
+    const { connection } = await stoppable();
+    expect(connection.conversation.canStop).toBe(false);
+    expect(connection.stop()).toBe(false);
+    connection.send("hi");
+    expect(connection.conversation.canStop).toBe(true);
+  });
+
+  it("S-MSG-7, UI-15: Stop sends turn.stop; the stopped answer is marked, its request closed, and input accepted again", async () => {
+    const { socket, connection } = await stoppable();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(tool("running"));
+    socket.receive(request());
+
+    expect(connection.stop()).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({ type: "turn.stop", session_id: "s1" });
+
+    socket.receive({
+      type: "agent.approval.closed",
+      session_id: "s1",
+      message_id: "m2",
+      request_id: "r1",
+    });
+    socket.receive(tool("declined"));
+    socket.receive({ type: "agent.message.stopped", session_id: "s1", message_id: "m2" });
+
+    const answer = answerOf(connection.conversation);
+    expect(answer.stopped).toBe(true);
+    expect(answer.complete).toBe(true);
+    expect(answer.items).toEqual([
+      { kind: "tool", toolId: "t1", toolKind: "execute", title: "echo hello", status: "declined" },
+      { ...OPEN_REQUEST, state: "closed" },
+    ]);
+    expect(connection.conversation.canSend).toBe(true);
+    expect(connection.conversation.canStop).toBe(false);
+
+    // S-MSG-7 step 4: the next text goes into the same session.
+    expect(connection.send("again")).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({ type: "user.message", session_id: "s1", text: "again" });
+  });
+
+  it("MSG-9: an error during the answer closes its open requests", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(request());
+
+    socket.receive({ type: "error", session_id: "s1", message: "The agent could not answer" });
+
+    expect(answerOf(connection.conversation).items[0]).toMatchObject({ state: "closed" });
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-9: a lost connection closes the requests of the interrupted answer and forgets can_stop", async () => {
+    const { socket, connection, timers } = await stoppable();
+    connection.send("approve: hello");
+    socket.receive(start("m2"));
+    socket.receive(request());
+
+    socket.drop();
+
+    expect(answerOf(connection.conversation)).toMatchObject({ interrupted: true });
+    expect(answerOf(connection.conversation).items[0]).toMatchObject({ state: "closed" });
+    expect(connection.answer("r1", "allow")).toBe(false);
+
+    await timers.fire();
+    socket.open();
+    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
+    connection.send("hi");
+    expect(connection.conversation.canStop).toBe(false);
+  });
+
+  it("ignores approval.answer and turn.stop from the service: only clients send them", async () => {
+    const { socket, connection, seen } = await connected();
+    const before = seen.length;
+
+    socket.receive({ type: "approval.answer", session_id: "s1", request_id: "r1", option_id: "x" });
+    socket.receive({ type: "turn.stop", session_id: "s1" });
+
+    expect(connection.conversation.entries).toEqual([]);
+    expect(seen).toHaveLength(before);
+  });
+
+  it("gives snapshots whose tool calls and requests later events do not change", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(tool("running"));
+    socket.receive(request());
+    const snapshot = connection.conversation;
+
+    socket.receive(tool("done"));
+    connection.answer("r1", "allow");
+
+    expect(answerOf(snapshot).items).toEqual([
+      { kind: "tool", toolId: "t1", toolKind: "execute", title: "echo hello", status: "running" },
+      OPEN_REQUEST,
+    ]);
+  });
+});
+
+describe("toolKind", () => {
+  it("UI-14: keeps the kinds of MSG-15 and turns any other into other", () => {
+    for (const kind of [
+      "read",
+      "edit",
+      "delete",
+      "move",
+      "search",
+      "execute",
+      "think",
+      "fetch",
+      "other",
+    ]) {
+      expect(toolKind(kind)).toBe(kind);
+    }
+    expect(toolKind("Execute")).toBe("other");
+    expect(toolKind("")).toBe("other");
   });
 });

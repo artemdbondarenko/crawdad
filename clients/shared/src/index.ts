@@ -1,12 +1,19 @@
 export type {
+  AgentApprovalClosed,
+  AgentApprovalRequest,
   AgentMessageDelta,
   AgentMessageEnd,
   AgentMessageStart,
+  AgentMessageStopped,
+  AgentTool,
+  ApprovalAnswer,
+  ApprovalOption,
   CrawdadProtocolMessage as ProtocolMessage,
   Error as ErrorMessage,
   MessageId,
   SessionId,
   SessionStarted,
+  TurnStop,
   UserMessage,
 } from "./generated/protocol";
 
@@ -15,6 +22,8 @@ export {
   ServiceConnection,
   browserSocket,
   serviceUrl,
+  toolKind,
+  type AnswerItem,
   type ConnectionDependencies,
   type ConnectionState,
   type Conversation,
@@ -22,10 +31,13 @@ export {
   type DeviceFetch,
   type DeviceResponse,
   type PageLocation,
+  type RequestItem,
   type Socket,
   type SocketEvents,
   type SocketFactory,
   type Timers,
+  type ToolCallItem,
+  type ToolKind,
 } from "./connection";
 
 export {

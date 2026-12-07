@@ -291,7 +291,3 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-8`, `CODEX-12`, `CODEX-13` | every request of Codex for approval is declined by the adapter | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
-| `CODEX-14` | no tool calls are reported | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
-| `CODEX-7`, `CODEX-15` | the adapter cannot stop a turn for the owner, and a thread stays when its connection closes | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
-| `CODEX-11` | the wait for a request counts as silence (none is ever open) | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |

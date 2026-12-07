@@ -287,4 +287,3 @@ the contract; `./mvnw install` puts it into the local Maven repository.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `ADAPTER-14`–`ADAPTER-18`, Adapter interface | the interface has no tool calls, requests, stopping or end of a session; a session stays in the adapter after its connection closes, and the service handles the messages of a connection only after the answer under way | [#70](https://github.com/artemdbondarenko/crawdad/issues/70) |
