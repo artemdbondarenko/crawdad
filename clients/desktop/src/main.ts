@@ -16,9 +16,11 @@ export type ChatConnection = Pick<
   "conversation" | "subscribe" | "send" | "start" | "answer" | "stop"
 >;
 
-/** What the page needs besides the connection; `fetch` defaults to the browser's. */
+/** What the page needs besides the connection; each defaults to the browser's own. */
 export interface PageDependencies {
   fetch?: PairFetch;
+  /** Loads the page again for New chat (`UI-16`); `location.reload()` by default. */
+  reload?: () => void;
 }
 
 const STATE_LABELS: Record<ConnectionState, string> = {
@@ -61,12 +63,21 @@ export function render(
   const status = doc.createElement("p");
   status.dataset["role"] = "status";
 
+  // UI-16: asks nothing; closing the connection ends the old session in the service.
+  const newChat = doc.createElement("button");
+  newChat.type = "button";
+  newChat.dataset["role"] = "new-chat";
+  newChat.textContent = "New chat";
+  const reload = dependencies.reload ?? (() => doc.defaultView?.location.reload());
+  newChat.addEventListener("click", () => reload());
+
   const messages = doc.createElement("ol");
   messages.dataset["role"] = "messages";
 
   const form = doc.createElement("form");
   form.dataset["role"] = "chat";
-  const input = doc.createElement("input");
+  // UI-18: several lines; autocomplete off keeps the browser from restoring the text after a reload.
+  const input = doc.createElement("textarea");
   input.name = "text";
   input.autocomplete = "off";
   input.setAttribute("aria-label", "Message");
@@ -87,6 +98,14 @@ export function render(
     if (text !== "" && connection.send(text)) input.value = "";
   });
 
+  // UI-18: a plain Enter stays a line break; Ctrl+Enter or Cmd+Enter sends, not while composing.
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+    if (event.isComposing || input.disabled) return;
+    event.preventDefault();
+    form.requestSubmit();
+  });
+
   const pairing = pairingForm(doc, connection, dependencies.fetch);
 
   const show = (conversation: Conversation): void => {
@@ -103,11 +122,12 @@ export function render(
 
     const pairingShown = PAIRING_STATES.has(conversation.state);
     pairing.hidden = !pairingShown;
+    newChat.hidden = pairingShown;
     messages.hidden = pairingShown;
     form.hidden = pairingShown;
   };
 
-  root.replaceChildren(heading, status, pairing, messages, form);
+  root.replaceChildren(heading, status, newChat, pairing, messages, form);
   show(connection.conversation);
   connection.subscribe(show);
 }
