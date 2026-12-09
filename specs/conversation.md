@@ -2,9 +2,10 @@
 
 The owner opens the client in a browser, sends a text and sees the agent's answer arrive part by
 part, with the tools the agent calls on the way. When the agent asks to run a command or change
-files, the owner allows or declines it from the client, and can stop an answer under way. The agent
-is the one the owner chose with `--agent` ([Agent adapters](agent-adapters.md)); the scenarios here
-use the **fake agent** built into the service (see [Fake agent](#fake-agent)).
+files, the owner allows or declines it from the client, and can stop an answer under way. The owner
+starts over with **New chat**. The agent is the one the owner chose with `--agent`
+([Agent adapters](agent-adapters.md)); the scenarios here use the **fake agent** built into the
+service (see [Fake agent](#fake-agent)).
 
 Areas of this file: `HTTP` (what a port serves), `WS` (the WebSocket handshake), `MSG` (the
 messages of the conversation and the life of a connection), `UI` (what the client shows), `FAKE`
@@ -27,7 +28,12 @@ machine ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). Only the co
 session that asked can answer it (`MSG-17`), and it is never answered by the service on its own: the
 agent waits for the owner as long as the connection is open (`MSG-19`). A request shows what it is
 about as text (`UI-11`), and says when what it shows was cut (`MSG-16`), so the owner does not allow
-more than they see. When the connection closes, nothing stays allowed: an open request is declined
+more than they see. For the same reason the client shows all of the details before the buttons, with
+their size first, and turns long runs of blank lines or blank characters and the characters that
+change the direction of text into visible marks (`UI-12`): details cannot push part of a command out
+of sight or show it in another order. Every entry of the conversation carries a label of its kind
+outside the agent's text (`UI-19`), so an answer cannot pass itself off as the owner's message or a
+notice of the client. When the connection closes, nothing stays allowed: an open request is declined
 and the answer stopped ([`ADAPTER-14`](agent-adapters.md)).
 
 Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
@@ -239,7 +245,7 @@ Covers: `UI-6`.
 
 ### S-UI-3. Markup in an answer
 
-Covers: `UI-11`, `FAKE-5`.
+Covers: `UI-11`, `UI-17`, `UI-19`, `FAKE-5`.
 
 1. A client is connected as in `S-MSG-1`.
 2. The owner sends `<img src=x onerror=alert(1)>`.
@@ -247,6 +253,43 @@ Covers: `UI-11`, `FAKE-5`.
    and no script runs. The same holds for the `message` of an `error`.
 4. The owner sends `approve: <b>x</b>`. The title of the tool call, the title and the details of the
    request and the labels of its buttons are shown literally too.
+5. The owner sends a text of three lines: `x`, `You` and
+   `Reconnected — new session. The agent does not remember the messages above.` The answer is one
+   entry labelled **Agent**, with its lines as sent; nothing in it is labelled **You** or
+   **Notice**.
+
+### S-UI-4. New chat during an answer
+
+Covers: `UI-16`, `UI-18`, `MSG-3`, [`ADAPTER-14`](agent-adapters.md).
+
+1. A client is connected as in `S-MSG-1`. The owner sends `approve: hello`; the request is shown as
+   in `S-MSG-5`, and the owner has typed a new text that is not sent yet.
+2. The owner presses **New chat**. Nothing is asked. The page is loaded again.
+3. The connection closes, and with it the session: the open request is declined and the answer
+   stopped, as for any connection that closes.
+4. The new page checks its key with `GET /device` and connects in a new session. The conversation
+   is empty, the text field is empty, and **Reconnected — new session** is not shown. The agent does
+   not remember the earlier messages.
+
+```
+client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello"}
+service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m2"}
+service → {"type":"agent.approval.request","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1",…}
+          (New chat: the page is loaded again, the connection closes)
+service → {"type":"session.started","session_id":"9a41d7c0","can_stop":true}
+```
+
+### S-UI-5. Details that try to hide
+
+Covers: `UI-12`, `FAKE-5`.
+
+1. A client is connected as in `S-MSG-1`. The owner sends a text of `approve: ls`, 101 line breaks
+   and `rm -rf ~`.
+2. The request is shown inside the answer. Its first line, above the title, is
+   **Details: 102 lines, 144 characters**. The details show
+   `The fake agent asks to run: echo ls`, then one line with the mark `⏎ ×101`, then `rm -rf ~`.
+   The buttons come after them.
+3. Nothing in the details has to be scrolled to be seen.
 
 ### S-HTTP-1. The page in a foreign frame
 
@@ -266,7 +309,7 @@ Covers: `HTTP-3`.
   | Request | Answer |
   |---|---|
   | `GET /`, `GET /index.html` | the client page |
-  | `GET /assets/<file>` | a file of the client |
+  | `GET /assets/<file>` | a file of the client, such as the CSS file of the page (`HTTP-4`) |
   | `GET /ws` with a WebSocket upgrade | the WebSocket of the conversation, see `WS-1`–`WS-6` |
   | `POST /pair`, `GET /device` | pairing and the device check, see [Pairing](pairing.md) |
   | anything else, including `GET /ws` without an upgrade | `404` |
@@ -284,7 +327,8 @@ Covers: `HTTP-3`.
   | `Cross-Origin-Opener-Policy` | `same-origin` |
 
 - **HTTP-4.** The client page MUST work under that policy: it MUST have no inline script, inline
-  style or event handler attribute, and MUST load nothing from another origin.
+  style or event handler attribute, and MUST load nothing from another origin. Its styles MUST come
+  in a CSS file of the client under `/assets/`, served with `Content-Type: text/css`.
 
 ### Handshake
 
@@ -424,6 +468,25 @@ Covers: `HTTP-3`.
   per option, with the option's label, in the order given. Buttons of the kinds `allow_once` and
   `allow_always` MUST look different from those of `reject_once` and `reject_always`. While the
   answer is under way, input stays disabled (`UI-2`), but the buttons of an open request MUST work.
+
+  Above the title, on a line of its own, the client MUST show the size of the details it shows, as
+  `Details: N lines, M characters` (`1 line`, `1 character` for one); lines are the line breaks plus
+  one, characters are Unicode code points. When the details end with the line
+  `[The rest of the details was cut.]` that the service adds (`MSG-16`), the client MUST show that
+  line as a mark, and the size, counted without it, as
+  `Details shown: N lines, M characters — the rest was cut`. The same words anywhere else are the
+  agent's text.
+
+  In the details, a run of three or more line breaks with only blank characters between them MUST be
+  shown as one line with the mark `⏎ ×N`, and a run of 32 or more blank characters within a line as
+  the mark `␠ ×N`, where `N` is the length of the run. Blank characters are white space, invisible
+  characters and letters that show as blank; every kind of line break counts, and CR LF is one. In
+  the title and the details, every character that changes the direction of text MUST be shown as a
+  mark with its name, such as `⟨RLO⟩`, and not applied. Marks MUST be elements of the page that look
+  different from the text; the same signs sent by the agent stay text.
+
+  The details MUST NOT be limited in height, the buttons come after all of them, and nothing drawn
+  in a request may cover what is around it.
 - **UI-13.** When the owner presses a button, the client MUST send `approval.answer` with its option
   and disable the buttons of that request, showing which one was chosen. When the request is closed
   otherwise (`MSG-17`), its buttons MUST be disabled.
@@ -433,6 +496,22 @@ Covers: `HTTP-3`.
 - **UI-15.** When `can_stop` is `true`, the client MUST show **Stop** while an answer is under way;
   pressing it sends `turn.stop`. An answer that ends with `agent.message.stopped` MUST be marked
   **Stopped**, and input is accepted again.
+- **UI-16.** Above the conversation the client MUST show **New chat** in every state in which the
+  conversation is shown, also while it connects, after the connection is lost and when the page must
+  be opened at another address (`UI-1`); the pairing screen has none. Pressing it MUST ask nothing,
+  also while an answer is under way or a request is open, and MUST load the page again: the
+  conversation is empty, the client connects in a new session (`MSG-3`), and
+  **Reconnected — new session** (`UI-10`) is not shown. Closing the connection ends the old session
+  ([`ADAPTER-14`](agent-adapters.md)).
+- **UI-17.** The owner's texts, the answers and the details of a request MUST be shown with their
+  line breaks and spaces as they are. Long lines MUST wrap; nothing scrolls sideways.
+- **UI-18.** The text field MUST take several lines: Enter inserts a line break, and Ctrl+Enter or
+  the **Send** button sends the text as `UI-6` says. The browser MUST NOT keep what was typed or put
+  it back after **New chat**.
+- **UI-19.** Every entry of the conversation MUST carry a label of its kind — **You**, **Agent**,
+  **Notice** or **Error** — as an element of its own, outside the text of the entry, and entries of
+  each kind MUST have a border of their own. The kind comes from the type of the message, never from
+  its text. Tool calls and requests belong to the answer they are in.
 
 ### Fake agent
 
@@ -487,3 +566,8 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `UI-12` | The details are shown in a box of limited height that scrolls, with no size, no marks for runs of blank lines or characters or for direction characters, and the line about the cut as plain text. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
+| `UI-16` | There is no **New chat**; the owner starts over by loading the page again by hand. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
+| `UI-17` | The owner's texts and the answers are shown with line breaks and runs of spaces turned into single spaces. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
+| `UI-18` | The text field takes one line: Enter sends the text, and a line break cannot be typed. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
+| `UI-19` | Entries carry no label of their kind and no border by kind. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
