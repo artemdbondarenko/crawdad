@@ -102,9 +102,10 @@ Use this when Tailscale is not an option, for example on a home Wi-Fi network.
    $CRAWDAD --agent fake --host <private address>
    ```
 
-   The first start creates the root in `$XDG_DATA_HOME/crawdad/tls/` (`ca.crt` and `ca.key`). The root
-   is valid for three years and limited to private addresses and the name of this machine. Every start
-   issues a fresh server certificate for `--host`. The service prints the root fingerprint:
+   The first start creates the root (`ca.crt` and `ca.key`) in `$XDG_DATA_HOME/crawdad/tls/`, by
+   default `~/.local/share/crawdad/tls/`. The root is valid for three years and limited to private
+   addresses and the name of this machine. Every start issues a fresh server certificate for
+   `--host`. The service prints the root fingerprint:
 
    ```text
    Crawdad service is running.
@@ -139,10 +140,13 @@ Use this when Tailscale is not an option, for example on a home Wi-Fi network.
 Use a stable address for `--host`, such as a DHCP reservation. A device key works only on the address
 it was paired on, so a new address needs a new pairing. The root itself covers any private address.
 
-**Replacing the root.** Stop the service, delete `$XDG_DATA_HOME/crawdad/tls/` and start it again.
-The service issues a new root. Remove the old root from every device, then install and check the new
-one as above. The service never replaces an unusable root by itself: it stops with a message that
-names the directory to delete.
+**Replacing the root.** Stop the service, delete `$XDG_DATA_HOME/crawdad/tls/` (by default
+`~/.local/share/crawdad/tls/`) and start it again. The service issues a new root. Check that the
+root fingerprint it prints now differs from the old one, the one your devices show for the old
+root. If it is the same, the root was not replaced: the directory you deleted was not the one the
+service uses. Fix that before you go on. Then remove the old root from every device, and install
+and check the new one as above. The service never replaces an unusable root by itself: it stops
+with a message that names the directory to delete.
 
 ## If a phone is lost
 

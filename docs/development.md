@@ -156,8 +156,14 @@ wrong arguments exit with 2 ([specs/owner-commands.md](../specs/owner-commands.m
 
 Directories are created 0700 and files 0600, so other OS users cannot read them or use the socket.
 
-A Unix socket path is limited to 108 bytes. If `XDG_RUNTIME_DIR` (or the data directory, without it)
-is long, the service fails at start with `Unix domain path too long`. Use a shorter directory.
+The path of the control socket must fit the operating system's limit for a socket path: 107 bytes
+on Linux. With a longer path the service does not start: it prints one line with the path, its
+length and the limit, and asks for a shorter `XDG_RUNTIME_DIR`. Set `XDG_RUNTIME_DIR` to a short
+directory of your own with mode 0700, such as `/run/user/<uid>`. Never use a shared directory such
+as `/tmp`: another OS user can put their own socket there in place of the service's, and your
+commands would talk to it. Without `XDG_RUNTIME_DIR` the socket is in `run/` inside the data
+directory, so a long data directory hits the limit too. The fix is the same: set a short
+`XDG_RUNTIME_DIR` of your own, and keep the data directory where it is.
 
 **One service per OS user.** A second service of the same user does not start
 ("Crawdad is already running"). Services of two OS users on one machine are not supported.
