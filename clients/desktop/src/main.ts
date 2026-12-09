@@ -9,6 +9,16 @@ import {
   type PairFetch,
   type ServiceConnection,
 } from "@crawdad/shared";
+import {
+  CUT_LINE,
+  detailsPieces,
+  markText,
+  sizeLine,
+  sizeOf,
+  titlePieces,
+  withoutCut,
+  type Piece,
+} from "./details";
 
 /** The part of the connection the page uses; tests pass a fake one. */
 export type ChatConnection = Pick<
@@ -172,9 +182,10 @@ function mark(doc: Document, role: string, text: string): HTMLSpanElement {
 }
 
 /**
- * A tool call is one line, "title — status" (`UI-14`). A request shows its title, its details and one
- * button per option (`UI-12`); allowing buttons and declining ones differ by class. Once the request is
- * answered or closed, all its buttons are disabled and the chosen one is marked (`UI-13`).
+ * A tool call is one line, "title — status" (`UI-14`). A request shows the size of its details, its
+ * title, all of its details with runs and direction characters as marks, then one button per option
+ * (`UI-12`); allowing buttons and declining ones differ by class. Once the request is answered or
+ * closed, all its buttons are disabled and the chosen one is marked (`UI-13`).
  */
 function answerItemElement(
   doc: Document,
@@ -194,15 +205,23 @@ function answerItemElement(
   box.dataset["state"] = part.state;
   box.dataset["toolKind"] = part.toolKind;
 
+  const { shown, cut } = withoutCut(part.details);
+  const size = doc.createElement("p");
+  size.dataset["role"] = "request-size";
+  if (cut) size.dataset["cut"] = "";
+  size.textContent = sizeLine(sizeOf(shown), cut);
+  box.append(size);
+
   const title = doc.createElement("p");
   title.dataset["role"] = "request-title";
-  title.textContent = part.title;
+  title.append(...pieceNodes(doc, titlePieces(part.title)));
   box.append(title);
 
   if (part.details !== "") {
     const details = doc.createElement("pre");
     details.dataset["role"] = "request-details";
-    details.textContent = part.details;
+    details.append(...pieceNodes(doc, detailsPieces(shown)));
+    if (cut) details.append(mark(doc, "cut", CUT_LINE));
     box.append(details);
   }
 
@@ -224,6 +243,20 @@ function answerItemElement(
   }
   box.append(options);
   return box;
+}
+
+/** Text pieces as text nodes, marks as elements of their own, so the agent cannot send a mark. */
+function pieceNodes(doc: Document, pieces: readonly Piece[]): Node[] {
+  return pieces.map((piece) => {
+    if (piece.kind === "text") return doc.createTextNode(piece.text);
+    const element = mark(
+      doc,
+      piece.kind === "direction" ? "direction" : "collapsed",
+      markText(piece),
+    );
+    if (piece.kind !== "direction") element.dataset["run"] = piece.kind;
+    return element;
+  });
 }
 
 /** The pairing screen: the code field, the button and the error line. Fills the code from a link. */

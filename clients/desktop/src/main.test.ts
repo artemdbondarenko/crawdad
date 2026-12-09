@@ -704,10 +704,111 @@ describe("tool calls, requests and Stop", () => {
     expect(find<HTMLElement>("[data-role=request]").dataset["state"]).toBe("closed");
   });
 
-  it("shows no details block for empty details", () => {
+  it("UI-12: shows no details block for empty details, but still their size", () => {
     connection.change({ entries: [answer([request({ details: "" })])] });
 
     expect(root.querySelector("[data-role=request-details]")).toBeNull();
+    expect(find<HTMLElement>("[data-role=request-size]").textContent).toBe(
+      "Details: 1 line, 0 characters",
+    );
+  });
+
+  it("S-UI-5, UI-12: shows the size first, then the title, the details with a mark, then the buttons", () => {
+    const details = `The fake agent asks to run: echo ls${"\n".repeat(101)}rm -rf ~`;
+    connection.change({ entries: [answer([request({ title: "Run echo ls", details })])] });
+
+    const box = find<HTMLElement>("[data-role=request]");
+    expect([...box.children].map((child) => (child as HTMLElement).dataset["role"])).toEqual([
+      "request-size",
+      "request-title",
+      "request-details",
+      "request-options",
+    ]);
+    expect(find<HTMLElement>("[data-role=request-size]").textContent).toBe(
+      "Details: 102 lines, 144 characters",
+    );
+    const shown = find<HTMLElement>("[data-role=request-details]");
+    expect([...shown.childNodes].map((node) => node.textContent)).toEqual([
+      "The fake agent asks to run: echo ls",
+      "\u23ce \u00d7101",
+      "rm -rf ~",
+    ]);
+    expect((shown.childNodes[1] as HTMLElement).dataset["role"]).toBe("collapsed");
+  });
+
+  it("UI-12: shows a run of blanks as a mark element", () => {
+    connection.change({ entries: [answer([request({ details: `a${" ".repeat(200)}b` })])] });
+
+    const mark = find<HTMLElement>("[data-role=request-details] [data-role=collapsed]");
+    expect(mark.textContent).toBe("\u2420 \u00d7200");
+  });
+
+  it("UI-12: keeps the signs of marks sent by the agent as text", () => {
+    connection.change({
+      entries: [
+        answer([request({ title: "\u27e8RLO\u27e9", details: "\u23ce \u00d75\nDetails: 1 line" })]),
+      ],
+    });
+
+    expect(root.querySelector("[data-role=collapsed], [data-role=direction]")).toBeNull();
+    expect(find<HTMLElement>("[data-role=request-details]").textContent).toBe(
+      "\u23ce \u00d75\nDetails: 1 line",
+    );
+    expect(root.querySelectorAll("[data-role=request-size]")).toHaveLength(1);
+  });
+
+  it("UI-12: shows a direction character in the title and the details as a mark, not applied", () => {
+    connection.change({
+      entries: [answer([request({ title: "Run \u202eabc", details: "x\u2066y" })])],
+    });
+
+    const title = find<HTMLElement>("[data-role=request-title]");
+    expect(title.textContent).toBe("Run \u27e8RLO\u27e9abc");
+    expect(find<HTMLElement>("[data-role=request-title] [data-role=direction]").textContent).toBe(
+      "\u27e8RLO\u27e9",
+    );
+    expect(root.querySelector("[data-role=request]")?.textContent).not.toMatch(
+      /[\u202a-\u202e\u2066-\u2069]/,
+    );
+    expect(find<HTMLElement>("[data-role=request-details] [data-role=direction]").textContent).toBe(
+      "\u27e8LRI\u27e9",
+    );
+  });
+
+  it("UI-12, MSG-16: shows the line about the cut at the end as a mark and the size of what is shown", () => {
+    connection.change({
+      entries: [answer([request({ details: "ab\ncd\n[The rest of the details was cut.]" })])],
+    });
+
+    const size = find<HTMLElement>("[data-role=request-size]");
+    expect(size.textContent).toBe("Details shown: 2 lines, 5 characters \u2014 the rest was cut");
+    expect(size.hasAttribute("data-cut")).toBe(true);
+    const cut = find<HTMLElement>("[data-role=request-details] [data-role=cut]");
+    expect(cut.textContent).toBe("[The rest of the details was cut.]");
+    expect(find<HTMLElement>("[data-role=request-details]").firstChild?.textContent).toBe("ab\ncd");
+  });
+
+  it("UI-12: leaves the words about a cut in the middle of the details as the agent's text", () => {
+    const details = "ab\n[The rest of the details was cut.]\ncd";
+    connection.change({ entries: [answer([request({ details })])] });
+
+    expect(root.querySelector("[data-role=cut]")).toBeNull();
+    expect(find<HTMLElement>("[data-role=request-size]").textContent).toBe(
+      "Details: 3 lines, 40 characters",
+    );
+    expect(find<HTMLElement>("[data-role=request-size]").hasAttribute("data-cut")).toBe(false);
+    expect(find<HTMLElement>("[data-role=request-details]").textContent).toBe(details);
+  });
+
+  it("UI-12: does not limit the height of the details and keeps what a request draws inside it", () => {
+    const details = ruleFor('[data-role="request-details"]');
+    expect(details).not.toMatch(/max-height/);
+    expect(details).not.toMatch(/overflow:\s*(auto|scroll|hidden)/);
+    expect(ruleFor('[data-role="request"]')).toMatch(/contain:\s*paint/);
+    for (const role of ["collapsed", "direction", "cut", "request-size"]) {
+      expect(() => ruleFor(`[data-role="${role}"]`), role).not.toThrow();
+    }
+    expect(() => ruleFor('[data-role="request-size"][data-cut]')).not.toThrow();
   });
 
   it("UI-14: shows the tool call before the text of its answer, updated as its status changes", () => {
