@@ -41,11 +41,24 @@ li[data-kind="error"] {
   text-decoration: line-through;
 }
 
+/* UI-12: nothing drawn in a request may cover what is around it. */
 [data-role="request"] {
   border: 1px solid #888;
   border-radius: 4px;
   margin: 0.5em 0;
   padding: 0.5em;
+  contain: paint;
+}
+
+[data-role="request-size"] {
+  font-size: 0.85em;
+  margin: 0 0 0.25em;
+}
+
+/* The size of details the service cut stands out, so the owner knows they do not see everything. */
+[data-role="request-size"][data-cut] {
+  color: #a33;
+  font-weight: bold;
 }
 
 [data-role="request-title"] {
@@ -53,11 +66,35 @@ li[data-kind="error"] {
   margin: 0 0 0.5em;
 }
 
+/* UI-12: all of the details, with no limit of height, before the buttons. */
 [data-role="request-details"] {
-  max-height: 20em;
-  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Marks look different from the text, so text the agent sent cannot pass for one. */
+[data-role="collapsed"],
+[data-role="direction"],
+[data-role="cut"] {
+  background: #eee;
+  border: 1px dashed #888;
+  border-radius: 3px;
+  color: #555;
+  font-family: sans-serif;
+  font-size: 0.85em;
+  padding: 0 0.25em;
+}
+
+/* A run of line breaks and the line about the cut each stand as a line of their own. */
+[data-role="collapsed"][data-run="breaks"],
+[data-role="cut"] {
+  display: block;
+  width: fit-content;
+  margin: 0.1em 0;
+}
+
+[data-role="cut"] {
+  color: #a33;
 }
 
 [data-role="request-options"] button {
