@@ -217,6 +217,18 @@ public final class PairingCodes {
         }
     }
 
+    /**
+     * Undoes {@link #burnReported} when {@code burned} did not reach the waiter after all, so the next code reports
+     * it. A later burn, remembered since, is the one the next code reports.
+     */
+    public void burnNotReported(PairingOutcome.Burned burned) {
+        synchronized (this) {
+            if (lastBurned == null) {
+                lastBurned = burned;
+            }
+        }
+    }
+
     private void scheduleExpiry(Pending pending, Duration delay) {
         timer.schedule(() -> expire(pending), delay);
     }
