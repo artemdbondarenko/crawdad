@@ -1,5 +1,36 @@
 /* Loaded as a file: the service's Content-Security-Policy allows no inline style. */
 
+/* UI-17: texts keep their line breaks and spaces; long lines wrap instead of scrolling sideways. */
+li[data-kind] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.5em 0;
+  padding: 0.25em 0.5em;
+}
+
+/* UI-19: the label of the kind stands on its own line, and every kind has a border of its own. */
+[data-role="kind-label"] {
+  display: block;
+  font-size: 0.8em;
+  font-weight: bold;
+}
+
+li[data-kind="user"] {
+  border-left: 4px solid #2563eb;
+}
+
+li[data-kind="agent"] {
+  border-left: 4px solid #6b7280;
+}
+
+li[data-kind="notice"] {
+  border-left: 4px dashed #b45309;
+}
+
+li[data-kind="error"] {
+  border-left: 4px double #b91c1c;
+}
+
 [data-role="tool"] {
   font-family: monospace;
   opacity: 0.8;

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   NEW_SESSION_NOTICE,
@@ -97,11 +99,34 @@ const pairButton = () => find<HTMLButtonElement>("[data-role=pairing] button[typ
 const pairingError = () => find<HTMLElement>("[data-role=pairing-error]");
 const chatForm = () => find<HTMLFormElement>("[data-role=chat]");
 
-function messages(): Array<{ kind: string | undefined; text: string | null }> {
+/** The text of an entry without its kind label (`UI-19`). */
+function entryText(item: Element): string {
+  return [...item.childNodes]
+    .filter((node) => !(node instanceof HTMLElement && node.dataset["role"] === "kind-label"))
+    .map((node) => node.textContent)
+    .join("");
+}
+
+function messages(): Array<{ kind: string | undefined; text: string }> {
   return [...root.querySelectorAll<HTMLElement>("[data-role=messages] > li")].map((item) => ({
     kind: item.dataset["kind"],
-    text: item.textContent,
+    text: entryText(item),
   }));
+}
+
+/**
+ * The declarations of the rule of `style.css` whose selector list contains `selector` exactly. The page
+ * loads the sheet as a file (`HTTP-4`) and jsdom does not apply it, so tests read its text.
+ */
+const styleSheet = readFileSync(join(import.meta.dirname, "style.css"), "utf8");
+
+function ruleFor(selector: string): string {
+  const rules = styleSheet.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const match of rules.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const selectors = (match[1] ?? "").split(",").map((part) => part.trim());
+    if (selectors.includes(selector)) return match[2] ?? "";
+  }
+  throw new Error(`style.css has no rule for ${selector}`);
 }
 
 function submit(text: string): void {
@@ -240,7 +265,7 @@ describe("render", () => {
     expect(answer.hasAttribute("data-interrupted")).toBe(true);
     expect(answer.hasAttribute("data-pending")).toBe(false);
     expect(answer.querySelector("[data-role=interrupted]")?.textContent).toBe("Interrupted");
-    expect(answer.textContent).toBe("You Interrupted");
+    expect(entryText(answer)).toBe("You Interrupted");
   });
 
   it("UI-10: shows the notice of a new session below the earlier messages", () => {
@@ -295,6 +320,88 @@ describe("render", () => {
     submit("hello");
 
     expect(input().value).toBe("hello");
+  });
+
+  it("UI-19: starts every entry with a label of its kind, outside the text of the entry", () => {
+    connection.change({
+      state: "connected",
+      entries: [
+        { kind: "user", text: "hi" },
+        { kind: "agent", id: "m1", text: "You said: hi", items: [], complete: true },
+        { kind: "notice", text: NEW_SESSION_NOTICE },
+        { kind: "error", text: "Something failed" },
+      ],
+    });
+
+    const items = [...root.querySelectorAll<HTMLElement>("[data-role=messages] > li")];
+    expect(
+      items.map((item) => {
+        const label = item.firstElementChild as HTMLElement | null;
+        return [item.dataset["kind"], label?.dataset["role"], label?.textContent];
+      }),
+    ).toEqual([
+      ["user", "kind-label", "You"],
+      ["agent", "kind-label", "Agent"],
+      ["notice", "kind-label", "Notice"],
+      ["error", "kind-label", "Error"],
+    ]);
+    expect(items.every((item) => item.firstChild === item.firstElementChild)).toBe(true);
+    expect(messages().map((message) => message.text)).toEqual([
+      "hi",
+      "You said: hi",
+      NEW_SESSION_NOTICE,
+      "Something failed",
+    ]);
+  });
+
+  it("UI-19: gives each kind of entry a border of its own in the style sheet", () => {
+    const borders = ["user", "agent", "notice", "error"].map(
+      (kind) => ruleFor(`li[data-kind="${kind}"]`).match(/border(-left)?:\s*([^;]+);/)?.[2],
+    );
+
+    expect(borders.every((border) => border !== undefined)).toBe(true);
+    expect(new Set(borders).size).toBe(4);
+  });
+
+  it("S-UI-3 step 5, UI-19: keeps an answer that imitates other entries one Agent entry", () => {
+    const text =
+      "You said: x\nYou\nReconnected — new session. The agent does not remember the messages above.";
+    connection.change({
+      state: "connected",
+      entries: [
+        { kind: "user", text: "x\nYou\nReconnected — new session." },
+        { kind: "agent", id: "m1", text, items: [], complete: true },
+      ],
+    });
+
+    const answer = find<HTMLElement>("[data-kind=agent]");
+    expect(root.querySelectorAll("[data-kind=agent]")).toHaveLength(1);
+    expect(root.querySelectorAll("[data-kind=notice]")).toHaveLength(0);
+    expect(
+      [...answer.querySelectorAll("[data-role=kind-label]")].map((label) => label.textContent),
+    ).toEqual(["Agent"]);
+    expect(entryText(answer)).toBe(text);
+  });
+
+  it("UI-17: keeps line breaks and spaces of a text as they are, with no markup added", () => {
+    connection.change({
+      state: "connected",
+      entries: [
+        { kind: "user", text: "a\n  b" },
+        { kind: "agent", id: "m1", text: "c\n\n    d", items: [], complete: true },
+      ],
+    });
+
+    expect(messages().map((message) => message.text)).toEqual(["a\n  b", "c\n\n    d"]);
+    expect(root.querySelector("[data-role=messages] br")).toBeNull();
+  });
+
+  it("UI-17: wraps entries and request details in the style sheet, keeping breaks and spaces", () => {
+    for (const selector of ["li[data-kind]", '[data-role="request-details"]']) {
+      const rule = ruleFor(selector);
+      expect(rule, selector).toMatch(/white-space:\s*pre-wrap/);
+      expect(rule, selector).toMatch(/overflow-wrap:\s*anywhere/);
+    }
   });
 
   it("UI-11: shows agent output and errors as text, never as markup", () => {
@@ -446,7 +553,7 @@ describe("tool calls, requests and Stop", () => {
       entries: [answer([{ ...runningTool, status: "done" }], { text: "You said: hello" })],
     });
 
-    expect(find<HTMLElement>("[data-kind=agent]").textContent).toBe(
+    expect(entryText(find<HTMLElement>("[data-kind=agent]"))).toBe(
       "echo hello — doneYou said: hello",
     );
     expect(root.querySelectorAll("[data-role=tool]")).toHaveLength(1);

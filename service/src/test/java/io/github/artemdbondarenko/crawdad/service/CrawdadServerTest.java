@@ -735,6 +735,7 @@ class CrawdadServerTest {
 
     @Test
     @Tag("HTTP-1")
+    @Tag("HTTP-4")
     void servesTheBuiltClientFromTheMainBuild() throws Exception {
         // The clients module builds the page only in its package phase; a plain `mvn test` has none.
         Path builtClient = Path.of("../clients/desktop/dist/index.html");
@@ -764,6 +765,15 @@ class CrawdadServerTest {
         assertThat(asset.statusCode()).isEqualTo(200);
         assertThat(asset.headers().firstValue("Content-Type")).hasValueSatisfying(
                 type -> assertThat(type).contains("javascript"));
+
+        // HTTP-4: styles come from a file; with nosniff a wrong type would make the browser skip them silently.
+        Matcher style = Pattern.compile("href=\"(/assets/[^\"]+\\.css)\"").matcher(response.body());
+        assertThat(style.find()).as("the page loads its styles from /assets/").isTrue();
+        HttpResponse<String> css = get(server.address().resolve(style.group(1)));
+        assertThat(css.statusCode()).isEqualTo(200);
+        assertThat(css.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("text/css"));
+        assertThat(css.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
     }
 
     @Test

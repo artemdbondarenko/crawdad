@@ -30,6 +30,14 @@ const STATE_LABELS: Record<ConnectionState, string> = {
   wrong_address: "Open this page at the address Crawdad prints when it starts",
 };
 
+/** UI-19: the label each entry starts with; it comes from the kind of the entry, never from its text. */
+const KIND_LABELS: Record<ConversationEntry["kind"], string> = {
+  user: "You",
+  agent: "Agent",
+  notice: "Notice",
+  error: "Error",
+};
+
 /** States in which the page shows the pairing screen instead of the chat. */
 const PAIRING_STATES: ReadonlySet<ConnectionState> = new Set(["unpaired", "revoked"]);
 
@@ -105,8 +113,9 @@ export function render(
 }
 
 /**
- * One line of the conversation. An answer shows its tool calls and requests first (`UI-12`, `UI-14`),
- * then its text; everything the agent sent is set with `textContent`, never as markup (`UI-11`).
+ * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
+ * calls and requests first (`UI-12`, `UI-14`), then its text; everything the agent sent is a text node,
+ * never markup (`UI-11`).
  */
 function entryElement(
   doc: Document,
@@ -115,8 +124,9 @@ function entryElement(
 ): HTMLLIElement {
   const item = doc.createElement("li");
   item.dataset["kind"] = entry.kind;
+  item.append(mark(doc, "kind-label", KIND_LABELS[entry.kind]));
   if (entry.kind !== "agent") {
-    item.textContent = entry.text;
+    item.append(entry.text);
     return item;
   }
   item.append(...entry.items.map((part) => answerItemElement(doc, part, connection)), entry.text);
