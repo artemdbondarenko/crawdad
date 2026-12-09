@@ -225,6 +225,40 @@ class PairingCodesTest {
     }
 
     @Test
+    @Tag("PAIRCMD-5")
+    void aBurnThatDidNotReachItsWaiterIsReportedByTheNextCode() {
+        Issued burned = codes.issue(null);
+        for (int i = 0; i < 5; i++) {
+            codes.attempt(wrong(burned.code()), STRANGER);
+        }
+        PairingOutcome.Burned outcome = (PairingOutcome.Burned) burned.outcome().join();
+
+        codes.burnReported(outcome);
+        codes.burnNotReported(outcome);
+
+        assertThat(codes.issue(null).previousBurnedFrom()).contains(List.of(STRANGER));
+    }
+
+    @Test
+    @Tag("PAIRCMD-5")
+    void anOlderBurnThatDidNotReachItsWaiterLeavesTheLatestOneForTheNextCode() {
+        Issued first = codes.issue(null);
+        for (int i = 0; i < 5; i++) {
+            codes.attempt(wrong(first.code()), STRANGER);
+        }
+        PairingOutcome.Burned older = (PairingOutcome.Burned) first.outcome().join();
+        codes.burnReported(older);
+        Issued second = codes.issue(null);
+        for (int i = 0; i < 5; i++) {
+            codes.attempt(wrong(second.code()), PHONE);
+        }
+
+        codes.burnNotReported(older);
+
+        assertThat(codes.issue(null).previousBurnedFrom()).contains(List.of(PHONE));
+    }
+
+    @Test
     @Tag("PAIR-4")
     void fourWrongAttemptsAndThenTheRightCodePair() {
         Issued issued = codes.issue(null);

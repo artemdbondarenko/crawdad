@@ -103,6 +103,8 @@ public final class ControlSocket implements Closeable {
     private final WarningAggregator refusals = new WarningAggregator(LOG);
     private final ScheduledThreadPoolExecutor deadlines;
     private final Set<SocketChannel> open = ConcurrentHashMap.newKeySet();
+    /** Null until {@link #serve}. */
+    private volatile Thread acceptor;
     private volatile boolean closed;
 
     private ControlSocket(Path path, ServerSocketChannel server, UserPrincipal owner, PairingCodes codes,
@@ -240,7 +242,7 @@ public final class ControlSocket implements Closeable {
             throw new IllegalStateException("The control socket is served already");
         }
         this.urls = urls;
-        Thread.ofVirtual().name("crawdad-control-accept").start(this::accept);
+        acceptor = Thread.ofVirtual().name("crawdad-control-accept").start(this::accept);
     }
 
     /** The socket file. */
@@ -253,17 +255,54 @@ public final class ControlSocket implements Closeable {
         return open.size();
     }
 
-    /** Stops listening, drops open connections (a waiting {@code pair} stops waiting) and deletes the socket file. */
+    /** How long {@link #close} waits for the accepting thread to let go of the listening socket. */
+    private static final Duration ACCEPTOR_STOP = Duration.ofSeconds(5);
+
+    /**
+     * Stops listening, drops open connections (a waiting {@code pair} stops waiting) and deletes the socket file.
+     * Once it returns, nothing listens on the socket any more.
+     */
     @Override
     public void close() {
         closed = true;
         closeQuietly(server);
+        awaitAcceptor();
         open.forEach(ControlSocket::closeQuietly);
         deadlines.shutdownNow();
         try {
             Files.deleteIfExists(path);
         } catch (IOException e) {
             LOG.log(Level.WARNING, "Could not delete the control socket " + LogText.safe(path.toString()), e);
+        }
+    }
+
+    /**
+     * Waits for the accepting thread to end. A channel closed while a thread is blocked in {@code accept} is only
+     * marked closed: the thread blocked in it releases the file descriptor when it wakes, and until then the
+     * kernel socket still accepts connections.
+     */
+    private void awaitAcceptor() {
+        Thread thread = acceptor;
+        if (thread == null || thread == Thread.currentThread()) {
+            return;
+        }
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    if (!thread.join(ACCEPTOR_STOP)) {
+                        LOG.log(Level.WARNING, "The control socket did not stop accepting connections in "
+                                + ACCEPTOR_STOP.toSeconds() + " s");
+                    }
+                    return;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -419,10 +458,20 @@ public final class ControlSocket implements Closeable {
         } catch (CancellationException e) {
             return;
         }
-        send(channel, outcomeLine(ended));
-        // Written to the waiter, so the next pair need not repeat it.
-        if (ended instanceof PairingOutcome.Burned burned) {
+        // Marked before the line goes out: the command may print it, exit and start the next pair before this
+        // thread runs again, and that pair must not repeat the burn (PAIRCMD-5).
+        PairingOutcome.Burned burned = ended instanceof PairingOutcome.Burned b ? b : null;
+        if (burned != null) {
             codes.burnReported(burned);
+        }
+        try {
+            send(channel, outcomeLine(ended));
+        } catch (IOException e) {
+            // The waiter left without the line, so the next pair reports the burn instead.
+            if (burned != null) {
+                codes.burnNotReported(burned);
+            }
+            throw e;
         }
     }
 
