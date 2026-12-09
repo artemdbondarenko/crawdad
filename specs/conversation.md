@@ -567,5 +567,3 @@ The exact format of each message is the JSON Schema
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `UI-12` | The details are shown in a box of limited height that scrolls, with no size, no marks for runs of blank lines or characters or for direction characters, and the line about the cut as plain text. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
-| `UI-16` | There is no **New chat**; the owner starts over by loading the page again by hand. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |
-| `UI-18` | The text field takes one line: Enter sends the text, and a line break cannot be typed. | [#76](https://github.com/artemdbondarenko/crawdad/issues/76) |

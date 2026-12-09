@@ -83,6 +83,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 let root: HTMLElement;
 let connection: FakeConnection;
 let pairing: FakePairing;
+let reloads: number;
 
 function find<T extends Element>(selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -91,13 +92,14 @@ function find<T extends Element>(selector: string): T {
 }
 
 const status = () => find<HTMLElement>("[data-role=status]");
-const input = () => find<HTMLInputElement>("[data-role=chat] input[name=text]");
+const input = () => find<HTMLTextAreaElement>("[data-role=chat] textarea[name=text]");
 const button = () => find<HTMLButtonElement>("[data-role=chat] button[type=submit]");
 const pairingForm = () => find<HTMLFormElement>("[data-role=pairing]");
 const codeField = () => find<HTMLInputElement>("[data-role=pairing] input[name=code]");
 const pairButton = () => find<HTMLButtonElement>("[data-role=pairing] button[type=submit]");
 const pairingError = () => find<HTMLElement>("[data-role=pairing-error]");
 const chatForm = () => find<HTMLFormElement>("[data-role=chat]");
+const newChat = () => find<HTMLButtonElement>("[data-role=new-chat]");
 
 /** The text of an entry without its kind label (`UI-19`). */
 function entryText(item: Element): string {
@@ -139,7 +141,25 @@ function mount(): void {
   document.body.replaceChildren(root);
   connection = new FakeConnection();
   pairing = new FakePairing();
-  render(root, document, connection, { fetch: pairing.fetch });
+  reloads = 0;
+  render(root, document, connection, {
+    fetch: pairing.fetch,
+    reload: () => {
+      reloads++;
+    },
+  });
+}
+
+/** Presses a key in the text field, as the browser does; returns whether the page cancelled it. */
+function press(key: string, modifiers: KeyboardEventInit = {}): boolean {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...modifiers,
+  });
+  input().dispatchEvent(event);
+  return event.defaultPrevented;
 }
 
 beforeEach(() => {
@@ -320,6 +340,148 @@ describe("render", () => {
     submit("hello");
 
     expect(input().value).toBe("hello");
+  });
+
+  it("UI-18: takes several lines in a field the browser does not fill or keep", () => {
+    expect(input().tagName).toBe("TEXTAREA");
+    expect(input().getAttribute("autocomplete")).toBe("off");
+    expect(input().getAttribute("aria-label")).toBe("Message");
+  });
+
+  it("UI-18: leaves a plain Enter to the field, which inserts a line break", () => {
+    connection.change({ state: "connected", canSend: true });
+    input().value = "first line";
+
+    expect(press("Enter")).toBe(false);
+    expect(press("Enter", { shiftKey: true })).toBe(false);
+    expect(connection.sent).toEqual([]);
+  });
+
+  it("UI-18, UI-6: sends the trimmed text with Ctrl+Enter or Cmd+Enter, keeping inner line breaks", () => {
+    connection.change({ state: "connected", canSend: true });
+
+    input().value = "  first\n  second  \n";
+    expect(press("Enter", { ctrlKey: true })).toBe(true);
+    input().value = "third";
+    expect(press("Enter", { metaKey: true })).toBe(true);
+
+    expect(connection.sent).toEqual(["first\n  second", "third"]);
+    expect(input().value).toBe("");
+  });
+
+  it("UI-18, UI-6: sends nothing with Ctrl+Enter when only spaces and line breaks were typed", () => {
+    connection.change({ state: "connected", canSend: true });
+    input().value = " \n ";
+
+    press("Enter", { ctrlKey: true });
+
+    expect(connection.sent).toEqual([]);
+    expect(input().value).toBe(" \n ");
+  });
+
+  it("UI-18, UI-2: sends nothing with Ctrl+Enter while the field is disabled", () => {
+    connection.change({ state: "connected", canSend: false });
+    input().value = "hello";
+
+    expect(press("Enter", { ctrlKey: true })).toBe(false);
+    expect(connection.sent).toEqual([]);
+  });
+
+  it("UI-18: sends nothing with Ctrl+Enter while an input method is composing", () => {
+    connection.change({ state: "connected", canSend: true });
+    input().value = "hello";
+
+    expect(press("Enter", { ctrlKey: true, isComposing: true })).toBe(false);
+    expect(connection.sent).toEqual([]);
+  });
+
+  it("UI-16: shows New chat above the conversation and loads the page again without asking", () => {
+    connection.change({ state: "connected", canSend: true });
+
+    const messagesList = find<HTMLElement>("[data-role=messages]");
+    expect(newChat().type).toBe("button");
+    expect(newChat().textContent).toBe("New chat");
+    expect(
+      newChat().compareDocumentPosition(messagesList) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    newChat().click();
+
+    expect(reloads).toBe(1);
+    expect(connection.sent).toEqual([]);
+  });
+
+  it("UI-16, S-UI-4: loads the page again during an answer with an open request, asking nothing", () => {
+    connection.change({
+      state: "connected",
+      canSend: false,
+      canStop: true,
+      entries: [
+        { kind: "user", text: "approve: hello" },
+        {
+          kind: "agent",
+          id: "m1",
+          text: "",
+          complete: false,
+          items: [
+            {
+              kind: "request",
+              requestId: "r1",
+              toolKind: "execute",
+              title: "Run echo hello",
+              details: "",
+              options: [{ id: "allow", label: "Allow", kind: "allow_once" }],
+              state: "open",
+            },
+          ],
+        },
+      ],
+    });
+    let asked = 0;
+    const confirm = window.confirm;
+    window.confirm = () => {
+      asked++;
+      return true;
+    };
+
+    try {
+      newChat().click();
+    } finally {
+      window.confirm = confirm;
+    }
+
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+
+    expect(reloads).toBe(1);
+    expect(asked).toBe(0);
+    expect(leaving.defaultPrevented).toBe(false);
+    expect(connection.answers).toEqual([]);
+    expect(connection.stops).toBe(0);
+  });
+
+  it("UI-16: shows New chat in every state with a conversation and hides it on the pairing screen", () => {
+    const shown: Record<string, boolean> = {};
+    for (const state of [
+      "connecting",
+      "connected",
+      "lost",
+      "wrong_address",
+      "unpaired",
+      "revoked",
+    ] as const) {
+      connection.change({ state });
+      shown[state] = !newChat().hidden;
+    }
+
+    expect(shown).toEqual({
+      connecting: true,
+      connected: true,
+      lost: true,
+      wrong_address: true,
+      unpaired: false,
+      revoked: false,
+    });
   });
 
   it("UI-19: starts every entry with a label of its kind, outside the text of the entry", () => {

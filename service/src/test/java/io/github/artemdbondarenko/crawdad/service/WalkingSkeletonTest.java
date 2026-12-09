@@ -18,6 +18,8 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
@@ -40,6 +42,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -157,6 +160,36 @@ class WalkingSkeletonTest {
         // The next text gets an answer in the same session.
         inbox.send(new UserMessage(sessionId, "again"));
         assertThat(text(inbox.answer())).isEqualTo("You said: again");
+    }
+
+    @Test
+    @Tag("UI-16")
+    @Tag("ADAPTER-14")
+    void sUi4ClosingTheConnectionWithAnOpenRequestDeclinesItAndEndsTheSession() throws Exception {
+        // The owner asks for a tool call; the request is open, as when New chat is pressed in S-UI-4.
+        Inbox inbox = connect(pair());
+        String sessionId = inbox.next().sessionId();
+        inbox.send(new UserMessage(sessionId, "approve: hello"));
+        String messageId = ((AgentMessageStart) inbox.next()).messageId();
+        AgentTool running = (AgentTool) inbox.next();
+        AgentApprovalRequest request = (AgentApprovalRequest) inbox.next();
+
+        // New chat loads the page again: the browser closes the WebSocket as going away.
+        inbox.session.close(StatusCode.SHUTDOWN, "page reloaded", Callback.NOOP);
+
+        // The session ends, and the agent closes the request, declines the call and stops the answer.
+        List<AgentEvent> events = new ArrayList<>();
+        do {
+            AgentEvent event = adapter.events.poll(5, TimeUnit.SECONDS);
+            assertThat(event).as("an event of the agent within 5 s").isNotNull();
+            events.add(event);
+        } while (!(events.getLast() instanceof AgentEvent.Stopped));
+        assertThat(events.subList(3, events.size())).containsExactly(
+                new AgentEvent.ApprovalClosed(messageId, request.requestId()),
+                new AgentEvent.ToolCall(messageId, running.toolId(), ToolKind.EXECUTE, "echo hello",
+                        ToolStatus.DECLINED),
+                new AgentEvent.Stopped(messageId));
+        assertThat(adapter.ended).containsExactly(sessionId);
     }
 
     @Test
@@ -395,11 +428,15 @@ class WalkingSkeletonTest {
 
         @Override
         public void endSession(String sessionId) {
+            ended.add(sessionId);
             delegate.endSession(sessionId);
         }
 
         private final AgentAdapter delegate;
         final AtomicInteger calls = new AtomicInteger();
+        final List<String> ended = new CopyOnWriteArrayList<>();
+        /** Every event the agent sent, also those the service no longer passes to a closed connection. */
+        final BlockingQueue<AgentEvent> events = new LinkedBlockingQueue<>();
 
         CountingAdapter(AgentAdapter delegate) {
             this.delegate = delegate;
@@ -414,7 +451,10 @@ class WalkingSkeletonTest {
         @Override
         public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
             calls.incrementAndGet();
-            delegate.sendMessage(sessionId, text, listener);
+            delegate.sendMessage(sessionId, text, event -> {
+                events.add(event);
+                listener.accept(event);
+            });
         }
     }
 }
