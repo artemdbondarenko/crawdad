@@ -65,7 +65,8 @@ the same pull request.
 
 - [Conversation with the service](conversation.md) — sending a text and receiving the streamed
   answer; the agent's tool calls; the owner's answers to its requests for approval; stopping an
-  answer; the messages between the service and its clients; the WebSocket handshake.
+  answer; starting a new chat; how the client shows the conversation and a request; the messages
+  between the service and its clients; the WebSocket handshake.
 - [Addresses and TLS](network.md) — where the service listens; the network address, served only
   over TLS; certificates from files and the service's own root certificate.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; the device
