@@ -1,6 +1,7 @@
 # ADR-0002: Architecture: a service and thin clients
 
-- **Status:** Accepted; decision 5 refined by [ADR-0006](0006-tls-on-private-network-addresses.md)
+- **Status:** Accepted; decision 5 refined by [ADR-0006](0006-tls-on-private-network-addresses.md),
+  decision 3 by [ADR-0010](0010-client-ui-widgets-layouts-styles.md)
 - **Date:** 2026-10-26
 
 ## Context

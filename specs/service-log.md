@@ -125,11 +125,16 @@ Covers: `LOG-3`.
 | The agent declines a tool call without asking | INFO | session, kind of the call | — | `MSG-21`, `LOG-8` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
+| The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
 | `POST /pair` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `PAIR-7` |
 | A wrong pairing attempt | WARNING | address | yes | `PAIR-8` |
 | `GET /device` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `KEY-6` |
 | A WebSocket handshake is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `WS-4` |
 | A WebSocket handshake is refused for its key | WARNING | address | yes | `WS-5` |
+| A `GET` is refused for `Origin` or `Host` | WARNING | address, path, `Origin`, `Host` | yes | `HTTP-5` |
+| Several UI packages and no `current` | WARNING | the folder of packages | — | `UIPKG-2` |
+| A file of the UI package is a link or too large | WARNING | package, path, why | yes | `UIPKG-5` |
+| The layout of the UI package is not valid | WARNING | package, file, reason | yes | `UIPKG-8` |
 | A control socket connection of another OS user | WARNING | that user | yes | `CMD-5` |
 | The last connection of a device cannot be recorded | WARNING | device name, address, cause | — | `LOG-7` |
 | The agent fails to answer | WARNING | session, cause | — | `MSG-9` |
@@ -145,3 +150,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `LOG-2` | The events of `HTTP-5` and `UIPKG-2`, `UIPKG-3`, `UIPKG-5`, `UIPKG-8` are not written. | #92 |

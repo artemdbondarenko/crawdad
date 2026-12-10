@@ -310,6 +310,7 @@ Covers: `HTTP-3`.
   |---|---|
   | `GET /`, `GET /index.html` | the client page |
   | `GET /assets/<file>` | a file of the client, such as the CSS file of the page (`HTTP-4`) |
+  | `GET /ui/<path>` | a file of the active UI package, see [`UIPKG-4`](client-ui.md) |
   | `GET /ws` with a WebSocket upgrade | the WebSocket of the conversation, see `WS-1`–`WS-6` |
   | `POST /pair`, `GET /device` | pairing and the device check, see [Pairing](pairing.md) |
   | anything else, including `GET /ws` without an upgrade | `404` |
@@ -328,7 +329,12 @@ Covers: `HTTP-3`.
 
 - **HTTP-4.** The client page MUST work under that policy: it MUST have no inline script, inline
   style or event handler attribute, and MUST load nothing from another origin. Its styles MUST come
-  in a CSS file of the client under `/assets/`, served with `Content-Type: text/css`.
+  in CSS files of the client under `/assets/` and of the UI package under `/ui/`
+  ([Client page](client-ui.md)), served with `Content-Type: text/css`.
+- **HTTP-5.** Every `GET` — the page, `/assets/`, `/ui/` and `/device` — MUST be answered with `403`
+  when its `Host` does not match the site of the address as `WS-1` and `WS-3` say, or when it has an
+  `Origin` that does not match as `WS-2` says; a request without `Origin` is not refused for that.
+  The refusal MUST be written as a WARNING ([`LOG-5`](service-log.md)).
 
 ### Handshake
 
@@ -435,6 +441,10 @@ Covers: `HTTP-3`.
   ([`LOG-8`](service-log.md)).
 
 ### Client
+
+How the page is put together from widgets, and what a UI package may change, is in
+[The client page](client-ui.md). The rules below about the look of the page — `UI-12`, `UI-17` and
+`UI-19` — hold with the built-in package `default`; a package of the owner may change them.
 
 - **UI-1.** The client MUST connect to the service that served the page, over WebSocket, and show
   whether it is connected. Before it connects, it MUST ask `GET /device`: on `200` it connects; on
@@ -566,3 +576,5 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `HTTP-1` | `GET /ui/<path>` is `404`. | #92 |
+| `HTTP-5` | Only `GET /device` checks `Host` and `Origin`; the page and its files are served to any `Host`. | #92 |
