@@ -55,7 +55,9 @@ Facts that shape the answer:
 4. **A style is any CSS.** It sets the values of the shared tokens (`--cd-*`) and may restyle every
    documented hook and every element of rendered content. Rendered Markdown is plain semantic
    elements (`strong`, `em`, `code`, `pre`, lists, headings, …) with no classes or style attributes
-   of their own, so what "bold" looks like is decided by the style alone.
+   of their own, so what "bold" looks like is decided by the style alone. The client renders one
+   common dialect of Markdown for every agent; each agent's adapter converts the forms only that
+   agent uses into it. The dialect itself is defined later, with the rendering of Markdown (#85).
 
 5. **The cascade is ordered by layers:** `base`, then `widgets`, then `layout`, then `theme`. The
    files of a package are imported into `layout` and `theme`, so a style is laid over the layout and
