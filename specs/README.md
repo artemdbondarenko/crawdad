@@ -69,6 +69,9 @@ the same pull request.
   between the service and its clients; the WebSocket handshake.
 - [Addresses and TLS](network.md) — where the service listens; the network address, served only
   over TLS; certificates from files and the service's own root certificate.
+- [The client page](client-ui.md) — the page built from widgets by a layout and dressed by a
+  style; UI packages kept by the owner and served by the service; the hooks and tokens a style uses;
+  the format of a layout.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; the device
   key in a cookie; the device check; the pairing screen of the client.
 - [Owner's commands](owner-commands.md) — how the owner's commands reach the service and who may use

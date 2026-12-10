@@ -1,0 +1,322 @@
+# The client page: widgets, layouts and styles
+
+The client page is put together from **widgets** — the title, the connection status, **New chat**,
+the pairing form, the conversation, the message field — placed by a **layout** and dressed by a
+**style**. A layout and a style come together in a **UI package**, a folder of files that the
+service serves to the page. The service has a built-in package, `default`; the owner can put a
+package of their own next to the service's data and change the arrangement and the look of the page
+without building anything ([ADR-0010](../docs/adr/0010-client-ui-widgets-layouts-styles.md)).
+
+This file is the contract between the parts: what the page is made of, what a layout may say, what
+a style may change, which hooks a widget exposes, and how the service finds and serves a package. It
+is also the reference for whoever writes a layout, a style or a new widget.
+
+Areas of this file: `PAGE` (the page and its widgets), `LAYOUT` (the layout file), `STYLE` (the
+cascade, the hooks and the tokens a style uses), `UIPKG` (packages on the service).
+
+## What this protects against
+
+- **Files of the service read through a package.** The data directory also holds the device
+  registry and the private key of the service's own root certificate. A package cannot reach them:
+  no path leaves the folder of the package and no symbolic link is followed (`UIPKG-5`).
+- **A package read by someone who has not paired.** The owner's package is served only to a device
+  paired on that address; everyone else, including the pairing screen of a new device, gets the
+  built-in package (`UIPKG-4`). A foreign page that points its own host name at the service's
+  address cannot read anything the service serves, because every `GET` checks `Host`
+  ([`HTTP-5`](conversation.md)).
+- **A file of a package that runs.** A file the service does not know the type of is served as
+  plain bytes, so a stray `.html` or `.js` file in a package never runs as a page or a script with the
+  page's rights (`UIPKG-7`).
+- **Markup or script from a layout.** A layout is data: names of known widgets and slots, checked
+  against a schema. It holds no markup, no address and no style, and its names never become part of
+  a selector or of the markup (`LAYOUT-2`, `LAYOUT-6`).
+- **Styles written by scripts.** Scripts of the page set state only, never a style (`PAGE-5`), so
+  the look always comes from the CSS files of the package.
+
+Not protected against:
+
+- **A package itself.** A package is the owner's and is trusted like the owner's code. A style or a
+  layout of the owner can hide or disguise anything on the page, including a request of the agent
+  and its buttons; the rules about the look of the page in [Conversation](conversation.md)
+  (`UI-12`, `UI-17`, `UI-19`) hold with the built-in package. Loading packages from anyone else
+  needs a new security review first.
+
+## Scenarios
+
+### S-UIPKG-1. The owner puts a package of their own
+
+Covers: `UIPKG-1`, `UIPKG-2`, `UIPKG-3`, `UIPKG-4`, `LAYOUT-1`, `STYLE-1`.
+
+1. The service runs with the default data directory and the owner's laptop is paired. The owner
+   creates `~/.local/share/crawdad/ui/current/` with `layout.json`, `layout.css` and `style.css`:
+   the layout puts the conversation and the message field side by side with the title above them,
+   and the style gives the page a dark background and another font.
+2. The owner restarts the service. The service writes an INFO entry that the UI package `current`
+   is active.
+3. The owner reloads the page on the laptop. The page shows the new arrangement and the new look;
+   the conversation works as before.
+4. The owner changes a colour in `style.css` and reloads the page. The new colour is shown without
+   restarting the service.
+
+### S-UIPKG-2. A device that has not paired
+
+Covers: `UIPKG-4`, `PAGE-1`.
+
+1. The owner's package from `S-UIPKG-1` is active.
+2. A new phone opens the address of the service. It has no device key, so the service serves it
+   the files of the built-in package: the pairing screen has the look of `default`.
+3. The owner pairs the phone. After pairing, the page loads again and shows the owner's package.
+
+### S-UIPKG-3. A layout with a mistake
+
+Covers: `LAYOUT-3`, `UIPKG-8`.
+
+1. The owner's `layout.json` names a widget `chat-lst` that the client does not have.
+2. On the next request for a file of the package, the service writes a WARNING that the layout of
+   the package `current` is not valid and why, without its content, and serves the whole built-in
+   package instead.
+3. The page shows the layout and the style of `default`. The owner fixes the name and reloads the
+   page; the package is used again.
+
+### S-UIPKG-4. A link out of the package
+
+Covers: `UIPKG-5`, `UIPKG-6`.
+
+1. The owner's package holds `style.css` as a symbolic link to `../../devices.json`.
+2. The page asks `GET /ui/style.css`. The service answers `404` and writes a WARNING; nothing of the
+   device registry is sent.
+3. A request for `GET /ui/..%2f..%2fdevices.json` is answered `404` as well.
+
+### S-UIPKG-5. A layout without the conversation
+
+Covers: `PAGE-3`.
+
+1. The owner's layout places only the title and the status.
+2. The page shows them. The agent's answers and its requests are not shown anywhere until the owner
+   changes the layout; a request stays open as long as the connection is open
+   ([`MSG-19`](conversation.md)).
+
+## Requirements
+
+### The page
+
+- **PAGE-1.** The service MUST serve one page for every shell: a browser tab, a window of a desktop
+  application and a webview load the same page. A different arrangement for a phone is a variant of
+  the layout (`LAYOUT-4`), not another page. The page MUST NOT depend on anything a particular shell
+  offers.
+- **PAGE-2.** The page MUST consist of widgets. A widget is a custom element `cd-<id>` in the light
+  DOM, without a shadow root, with the attribute `data-widget="<id>"`. The client knows these
+  widgets:
+
+  | id | What it shows | Hooks inside it |
+  |---|---|---|
+  | `title` | the name of the page | — |
+  | `status` | the state of the connection (`UI-1`, `UI-5`) | `data-state` |
+  | `new-chat` | **New chat** (`UI-16`) | — |
+  | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
+  | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
+  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`) | `data-role="chat"`, `data-role="stop"` |
+
+  A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
+  What a widget builds inside itself is its own business, except for the hooks it lists.
+- **PAGE-3.** No widget is mandatory. A widget the layout does not place MUST NOT be created. When
+  the layout has no `conversation`, answers and requests of the agent are not shown; the client MUST
+  NOT add the conversation by itself.
+- **PAGE-4.** A widget MUST be created at most once per page. When the layout switches a variant
+  (`LAYOUT-4`) or a sub-screen (`LAYOUT-5`), the client MUST move the widget, not create it again,
+  so that typed text and the state of the widget are kept.
+- **PAGE-5.** Scripts of the page MUST set state only — attributes, `hidden`, text and elements — and
+  MUST NOT write a style: no `style` property or attribute, no `cssText`, `setProperty`,
+  `insertRule`, constructed style sheets or `adoptedStyleSheets`. The policy of
+  [`HTTP-3`](conversation.md) does not forbid all of these, so this rule stands on its own.
+- **PAGE-6.** The client MUST take the layout from `GET /ui/layout.json` before it puts the page
+  together. When the request fails, or the file does not pass `LAYOUT-2` and `LAYOUT-3`, the client
+  MUST use the layout built into it, which is the layout of `default`, and MUST NOT tell the service.
+
+### The layout
+
+- **LAYOUT-1.** A layout is two files of a package: `layout.json` says which widgets the page has and
+  in which slots, `layout.css` places the slots on the page. A slot is a container
+  `data-slot="<name>"` inside a region `data-region="<name>"`.
+- **LAYOUT-2.** `layout.json` MUST have the format of [Layout format 1](#layout-format-1). It holds
+  only names: no markup, no address and no style.
+- **LAYOUT-3.** A layout MUST be refused when it has a key the format does not have, a `format` the
+  reader does not know, a name that does not match `^[a-z][a-z0-9-]{0,31}$`, the id of a widget the
+  client does not have, the same widget twice in one variant and sub-screen, more than 4 levels of
+  regions, more than 64 regions and slots in all, or a last variant with `media`.
+- **LAYOUT-4.** The client MUST use the first variant whose `media` matches, or the last variant,
+  which has no `media`, and MUST switch variants when the match changes.
+- **LAYOUT-5.** A slot MAY hold sub-screens instead of widgets: `pairing`, shown while the client
+  shows the pairing screen, and `chat`, shown otherwise. The client MUST mark the sub-screen not
+  shown with `hidden` and every sub-screen with `data-screen="<name>"`.
+- **LAYOUT-6.** Names from `layout.json` MUST reach the page only as values of `data-region`,
+  `data-slot` and `data-widget`. The client MUST NOT put them into a selector, markup or a URL.
+
+### The style
+
+- **STYLE-1.** A style is `style.css` of a package: any CSS. It MAY change every value, every hook of
+  `STYLE-4` and every element of rendered content (`STYLE-5`).
+- **STYLE-2.** The CSS of the page MUST be in cascade layers, declared first in this order:
+  `base`, `widgets`, `layout`, `theme`. The client's own rules are in `base` and `widgets`;
+  `layout.css` of the package is imported into `layout` and `style.css` into `theme`, so a style
+  wins over a layout and both over the widgets. Files of a package MUST be written without `@layer`
+  of their own: the layer is set where they are imported.
+- **STYLE-3.** A widget MUST take every colour, font, size of text, radius, spacing and border from
+  the shared tokens, CSS custom properties named `--cd-<name>`, and MUST NOT write such values
+  itself. `base` gives every token a value; a style MAY give it another. The tokens are:
+
+  | Token | What it is |
+  |---|---|
+  | `--cd-color-bg`, `--cd-color-fg` | background and text of the page |
+  | `--cd-color-muted` | secondary text, such as labels and the status |
+  | `--cd-color-accent` | buttons and focus |
+  | `--cd-color-border` | borders of fields and entries |
+  | `--cd-color-allow`, `--cd-color-reject` | the two kinds of buttons of a request (`UI-12`) |
+  | `--cd-color-user`, `--cd-color-agent`, `--cd-color-notice`, `--cd-color-error` | borders of the kinds of entries (`UI-19`) |
+  | `--cd-font-body`, `--cd-font-mono` | the font of text and of code and details |
+  | `--cd-font-size`, `--cd-line-height` | the base size of text and its line height |
+  | `--cd-radius` | the radius of corners |
+  | `--cd-space` | the base unit of spacing |
+  | `--cd-border-width` | the width of borders |
+
+  A new token MUST be added to this table in the pull request that first uses it.
+- **STYLE-4.** These hooks are part of the contract; a widget MUST keep them and a style MAY use
+  them:
+
+  | Hook | Where | Values |
+  |---|---|---|
+  | `data-widget`, `data-region`, `data-slot`, `data-screen` | widgets and the containers of the layout | names from the layout (`LAYOUT-6`) |
+  | `data-state` | `status` | the state of the connection |
+  | `data-role="messages"` | the list of entries | — |
+  | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
+  | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |
+  | `data-role="tool"`, `data-tool-kind`, `data-status` | the line of a tool call | kind and status of the call |
+  | `data-role="request"`, `data-state`, `data-tool-kind` | a request | its state and kind |
+  | `data-role="request-size"`, `"request-title"`, `"request-details"`, `"request-options"` | parts of a request | — |
+  | `data-option-kind` | a button of a request | `allow_once`, `allow_always`, `reject_once`, `reject_always` |
+  | `data-chosen` | the chosen button of a request | present or absent |
+  | `data-run` | a mark in the details (`UI-12`) | the kind of the run |
+
+  The look of a kind of entry MUST come only from `data-kind`, so that a style can show the owner's
+  texts and the agent's answers differently.
+- **STYLE-5.** Rendered content of an answer — when the client renders Markdown — MUST be plain
+  semantic elements inside the text of the entry: `p`, `strong`, `em`, `code`, `pre`, `ul`, `ol`,
+  `li`, `h1`–`h6`, `a`, `blockquote`, `table` and its parts, `hr`. They MUST carry no class, no
+  `style` and no attribute of their own look, so that what a construct looks like — what "bold" is,
+  how a code block or a list item looks — is decided by the style alone.
+
+### Packages on the service
+
+- **UIPKG-1.** The owner MAY keep UI packages in the folder `ui/` of the data directory
+  ([`FILE-1`](owner-commands.md)), one package in each subfolder. The service MUST NOT create or
+  change that folder or its files.
+- **UIPKG-2.** At start, the service MUST choose the active package: `ui/current/` when it exists,
+  otherwise the only subfolder of `ui/`, otherwise the built-in package `default`. A subfolder that
+  is a symbolic link MUST NOT be chosen. When `ui/` has several subfolders and no `current`, the
+  service MUST use `default` and write a WARNING. A change of the active folder takes effect at the
+  next start; a change of the files of the active package, at the next request for them.
+- **UIPKG-3.** The service MUST write an INFO entry with the name of the active package, or that the
+  built-in package is used, at start.
+- **UIPKG-4.** `GET /ui/<path>` MUST answer with the file `<path>` of the active package when the
+  request carries the key of a device paired on that address ([`KEY-2`](pairing.md)), and with the
+  file `<path>` of `default` otherwise.
+- **UIPKG-5.** The service MUST answer `404` when `<path>`, decoded once, has an empty segment, `.`
+  or `..`, a backslash, an encoded `/` or `\`, or `;`; when any part of the path inside the package
+  is a symbolic link; and when the file is larger than 4 MiB. A symbolic link and a file that is too
+  large MUST be written as a WARNING.
+- **UIPKG-6.** A directory under `/ui/` MUST be answered with `403` and no listing, as `HTTP-2` says
+  for `/assets/`.
+- **UIPKG-7.** The service MUST set `Content-Type` by the extension of the file: `.css`
+  `text/css`, `.json` `application/json`, `.woff2` `font/woff2`, `.woff` `font/woff`, `.ttf`
+  `font/ttf`, `.otf` `font/otf`, `.png` `image/png`, `.jpg` and `.jpeg` `image/jpeg`, `.gif`
+  `image/gif`, `.webp` `image/webp`, `.avif` `image/avif`, `.ico` `image/x-icon`; any other file
+  `application/octet-stream`. Every answer under `/ui/` MUST carry `Cache-Control: no-store` and
+  the headers of [`HTTP-3`](conversation.md).
+- **UIPKG-8.** Whenever it serves a file of the owner's package, the service MUST check
+  `layout.json` of that package against `LAYOUT-2` and `LAYOUT-3`. When the check fails, it MUST
+  serve the file from `default` instead, so that a layout and a style of different packages are
+  never mixed, and write a WARNING with the package, the file and the reason, without the content
+  of the file.
+- **UIPKG-9.** `default` MUST give the page the arrangement and roughly the look the page had
+  before packages: the header with the title, the status and **New chat**, the conversation, the
+  message field under it.
+
+## Messages
+
+### Layout format 1
+
+`layout.json` is one JSON object. The machine-readable schema will be
+`protocol/schema/ui-layout.schema.json`; until it exists, this table is the format.
+
+| Key | Where | Value |
+|---|---|---|
+| `format` | the object | `1` |
+| `variants` | the object | a list of 1 to 8 variants |
+| `media` | a variant | a media query; absent in the last variant |
+| `root` | a variant | a region |
+| `region` | a region | its name |
+| `slots` | a region | a list of slots |
+| `slot` | a slot | its name |
+| `widgets` | a slot | a list of ids of widgets (`PAGE-2`) |
+| `regions` | a slot | a list of regions inside the slot |
+| `screens` | a slot | an object with `pairing` and `chat`, each a list of ids of widgets |
+
+A slot has exactly one of `widgets`, `regions` and `screens`. An example with a wide and a narrow
+variant:
+
+```json
+{
+  "format": 1,
+  "variants": [
+    {
+      "media": "(min-width: 48rem)",
+      "root": {
+        "region": "app",
+        "slots": [
+          { "slot": "head", "widgets": ["title", "status", "new-chat"] },
+          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["conversation", "composer"] } }
+        ]
+      }
+    },
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["status", "conversation", "composer"] } }
+        ]
+      }
+    }
+  ]
+}
+```
+
+And the `layout.css` that places its slots:
+
+```css
+[data-region="app"] {
+  display: grid;
+  grid-template-areas: "head" "main";
+}
+[data-slot="head"] { grid-area: head; display: flex; gap: var(--cd-space); }
+[data-slot="main"] { grid-area: main; }
+```
+
+### Files of a package
+
+| File | What it is | Needed |
+|---|---|---|
+| `layout.json` | the structure of the page | yes; without it the package is not valid |
+| `layout.css` | where the slots are | no |
+| `style.css` | the look | no |
+| any other file | fonts, icons and pictures that the CSS files use by relative URL | no |
+
+## Implementation status
+
+| Requirement | What the code does now | Fixed in |
+|---|---|---|
+| `PAGE-2`–`PAGE-4` | One function builds the whole page from six elements in the root; there are no widgets. | #92 |
+| `PAGE-5` | No test checks that scripts write no styles. | #92 |
+| `PAGE-6`, `LAYOUT-1`–`LAYOUT-6` | The page has no layout; nothing is loaded. | #92 |
+| `STYLE-2`, `STYLE-3` | One `style.css` without layers, with literal values. | #92 |
+| `STYLE-4` | The buttons of a request carry the class `allow` or `reject` instead of `data-option-kind`. | #92 |
+| `UIPKG-1`–`UIPKG-9` | The service serves no `/ui/`; `GET /ui/…` is `404`. | #92 |
