@@ -204,6 +204,11 @@ Covers: `PAGE-3`.
   `li`, `h1`–`h6`, `a`, `blockquote`, `table` and its parts, `hr`. They MUST carry no class, no
   `style` and no attribute of their own look, so that what a construct looks like — what "bold" is,
   how a code block or a list item looks — is decided by the style alone.
+- **STYLE-6.** The client MUST render one dialect of Markdown, the same for every agent, so that
+  a style applies alike to the answers of any agent. Forms that only one agent uses, such as its own
+  way of pointing at a file, are converted to that dialect by the agent's adapter before the text
+  reaches the client. The dialect and the duty of the adapter are specified with the rendering of
+  Markdown (#85).
 
 ### Packages on the service
 
@@ -318,5 +323,6 @@ And the `layout.css` that places its slots:
 | `PAGE-5` | No test checks that scripts write no styles. | #92 |
 | `PAGE-6`, `LAYOUT-1`–`LAYOUT-6` | The page has no layout; nothing is loaded. | #92 |
 | `STYLE-2`, `STYLE-3` | One `style.css` without layers, with literal values. | #92 |
+| `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | #85 |
 | `STYLE-4` | The buttons of a request carry the class `allow` or `reject` instead of `data-option-kind`. | #92 |
 | `UIPKG-1`–`UIPKG-9` | The service serves no `/ui/`; `GET /ui/…` is `404`. | #92 |
