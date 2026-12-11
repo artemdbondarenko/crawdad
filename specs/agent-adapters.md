@@ -29,9 +29,9 @@ How to write, build and test an adapter, with a checklist of the rules it follow
   cannot plant or swap an adapter ([ADR-0006](../docs/adr/0006-tls-on-private-network-addresses.md),
   decision 7).
 - **An adapter built for another version of the service.** The service checks the version of the
-  adapter interface before it loads any code of the jar (`ADAPTER-7`), so an adapter built for an
-  older or a newer service is refused with a line that says which one to update, instead of failing
-  later in the middle of a conversation.
+  adapter contract before it loads any code of the jar (`ADAPTER-7`), so an adapter built for a
+  contract the service does not implement is refused with a line that says which one to update,
+  instead of failing later in the middle of a conversation.
 - **An agent working in a folder the owner did not mean.** The working folder is the one the owner
   started the service in or named with `--workdir`, it must exist, and the log says which it is
   (`ADAPTER-10`, `ADAPTER-12`).
@@ -46,6 +46,9 @@ How to write, build and test an adapter, with a checklist of the rules it follow
   ([`MSG-16`](conversation.md)). Why is in [ADR-0009](../docs/adr/0009-approvals-and-tool-events.md).
 - **Work that goes on after the owner has left.** When a connection closes, its session ends in the
   adapter: an open request is declined and the answer stopped (`ADAPTER-14`).
+- **A client that trusts the text of an adapter.** An adapter puts the answer of its agent into the
+  Markdown dialect for its look only (`ADAPTER-19`, `ADAPTER-20`); every rule of safety of the
+  dialect is held by the client on any text ([`MD-16`](markdown.md)).
 
 Not protected against:
 
@@ -78,7 +81,7 @@ Covers: `ADAPTER-1`, `START-3`.
 Covers: `ADAPTER-3`, `ADAPTER-4`, `ADAPTER-8`, `ADAPTER-10`, `ADAPTER-11`.
 
 1. The owner copies `echo-adapter-1.2.jar`, which names its adapter `echo` and is built for version
-   `1` of the adapter interface, into `~/.local/share/crawdad/adapters/`. The folder is `0700` and the
+   `1.0` of the adapter contract, into `~/.local/share/crawdad/adapters/`. The folder is `0700` and the
    jar `0644`, both owned by the owner.
 2. The owner starts the service with `--agent echo`.
 3. The service starts and writes an INFO entry that the adapter is `echo`, from
@@ -114,11 +117,13 @@ Covers: `ADAPTER-6`.
 
 Covers: `ADAPTER-7`.
 
-1. The folder holds `echo-adapter-0.9.jar`, built for version `0` of the adapter interface. The
-   service implements version `1`. The owner starts the service with `--agent echo`.
-2. The service prints one line that the adapter `echo` in that file is built for version `0` of the
-   adapter interface, that the service needs version `1`, and that a build of the adapter for
-   version `1` fixes it; it exits with code `1`. No code of the jar has run.
+1. The folder holds `echo-adapter-0.9.jar`, built for version `0.3` of the adapter contract. The
+   service implements version `1.0`. The owner starts the service with `--agent echo`.
+2. The service prints one line that the adapter `echo` in that file is built for version `0.3` of the
+   adapter contract, that the service implements version `1.0`, and that a build of the adapter for
+   version `1.0` fixes it; it exits with code `1`. No code of the jar has run.
+3. The owner installs `echo-adapter-1.2.jar`, built for version `1.0`, and starts again; the service
+   starts. An adapter built for `1.0` also starts with a later service that implements `1.1`.
 
 ### S-ADAPTER-7. A jar someone else can change
 
@@ -144,6 +149,18 @@ Covers: `ADAPTER-13`, `START-1`.
 1. The owner starts the service with `--agent codex`, and the agent of the adapter is not installed.
 2. The service prints the one line the adapter gave, which says what to install, and exits with
    code `1`. It prints no stack trace and writes no ERROR entry.
+
+### S-ADAPTER-10. An answer the adapter converts
+
+Covers: `ADAPTER-19`, `ADAPTER-21`, `ADAPTER-22`, [`CODEX-16`](codex-adapter.md).
+
+1. The owner talks to Codex through the adapter `codex`. Codex writes a link to a local file, and
+   its answer arrives from Codex in two parts: `See [calc](/home/owner/src/ca` and `lc.py:2) now.`
+2. The adapter holds the first part back from `[` on, until the link closes, and the client gets
+   the answer as `See ` and `calc (`/home/owner/src/calc.py:2`) now.`; joined, the answer is
+   `See calc (`/home/owner/src/calc.py:2`) now.`
+3. `session.started` of the session said `"markdown_version":"1.0"`, the dialect of the contract
+   `1.0` the adapter is built for ([`MSG-3`](conversation.md)).
 
 ## Requirements
 
@@ -174,10 +191,11 @@ Covers: `ADAPTER-13`, `START-1`.
   built-in adapter — the service MUST refuse to start, name the adapter and list where each of them
   comes from. It MUST NOT pick one. Adapters that share a name other than the one chosen are not a
   refusal.
-- **ADAPTER-7.** When the chosen adapter is built for another version of the adapter interface than
-  the one the service implements, the service MUST refuse to start and name the file, both versions,
-  and which of the two — the adapter or the service — is older. The versions match only when they
-  are equal.
+- **ADAPTER-7.** An adapter declares the version of the adapter contract it is built for
+  ([Contract versions](#contract-versions)). The service implements one version of the contract and
+  MUST accept an adapter whose version has the same major number and a minor number no greater than
+  its own. For any other version the service MUST refuse to start and name the file, both versions,
+  and which of the two — the adapter or the service — is older.
 - **ADAPTER-8.** The service MUST read the name and the version of an adapter in the folder from the
   manifest of its jar ([Adapter jar](#adapter-jar)), without loading any class of it. It MUST load
   and run code only from the jar of the chosen adapter, and only after `ADAPTER-4`–`ADAPTER-7` have
@@ -248,14 +266,33 @@ This subsection holds the rules every adapter follows when it forms the text of 
 split in three:
 
 - **The format of the text** — which Markdown the text is in — is not here: it is the dialect
-  specified for the answers of every agent
-  ([#85](https://github.com/artemdbondarenko/crawdad/issues/85)).
+  specified in [The Markdown of answers](markdown.md), in the version of the contract the adapter is
+  built for.
 - **What every adapter does** to put the text of its agent into that form is here, from
   `ADAPTER-19` on.
 - **The specifics of one agent** — which forms of that agent the adapter changes, and into what —
   are in the specification of that adapter, such as [The codex adapter](codex-adapter.md).
 
-There are no rules in this subsection yet: each is added by the change that introduces it.
+- **ADAPTER-19.** An adapter MUST give the text of every answer in the Markdown dialect
+  ([The Markdown of answers](markdown.md)) of the version its contract names
+  ([Contract versions](#contract-versions)). A form its agent writes that the dialect shows as text
+  but that means something else — such as a link to a local file — MUST be converted into a form of
+  the dialect that keeps its meaning readable, as the specification of the adapter says. Everything
+  else MUST be passed on as the agent wrote it.
+- **ADAPTER-20.** The conversion of `ADAPTER-19` is about the look of the answer, not its safety.
+  Every rule of safety of the dialect is held by the client on any text
+  ([`MD-16`](markdown.md), [`MD-18`](markdown.md)); an adapter MUST NOT drop, hide or rewrite the
+  text of its agent for safety, and a conversion MUST keep every character of the agent's text
+  except the syntax of the form it converts.
+- **ADAPTER-21.** When a conversion puts a string into a code span, the adapter MUST write it as
+  [`MD-12`](markdown.md) says. A string that `MD-12` says cannot be written into a code span MUST
+  leave its form unconverted, as the agent wrote it.
+- **ADAPTER-22.** An adapter MAY hold back the end of a part of the answer while a form it converts
+  may still close in a later part. It MUST hold back at most the limit its specification names, and
+  never past the end of a message of its agent: a form that has not closed by then MUST be passed on
+  unconverted. Text held back MUST be sent, in order, before the answer ends or is stopped
+  ([`MSG-4`](conversation.md)); joined, the parts MUST give the whole converted answer
+  ([`MSG-5`](conversation.md)).
 
 ## Messages
 
@@ -273,7 +310,7 @@ An adapter in the folder is one jar with these attributes in the main section of
 | Attribute | Value | Example |
 |---|---|---|
 | `Crawdad-Adapter-Name` | the name the owner gives to `--agent`: 1 to 32 characters, lower-case ASCII letters, digits and `-`, starting with a letter | `echo` |
-| `Crawdad-Adapter-API-Version` | the version of the adapter interface the adapter is built for, a whole number written in decimal without leading zeros | `1` |
+| `Crawdad-Adapter-API-Version` | the version of the adapter contract the adapter is built for ([Contract versions](#contract-versions)): `MAJOR.MINOR`, each a whole number written in decimal without leading zeros | `1.0` |
 
 The jar MUST also name exactly one provider of
 `io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider` in
@@ -289,20 +326,46 @@ The adapter interface is the Maven module `adapter-api` (artifact
 
 | Type | What it is |
 |---|---|
-| `AdapterApi.VERSION` | the version of the interface this module describes, an `int`; this file describes version `1` |
+| `AdapterApi.VERSION` | the version of the adapter contract this module belongs to, a `String` `MAJOR.MINOR` ([Contract versions](#contract-versions)); this file describes `1.0` |
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
 | `AgentAdapter` | starts a session, sends a text to it, takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
 | `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)) |
 
-Any change of these types that an adapter built for the previous version cannot run with raises
-`AdapterApi.VERSION` by one. Until the first release of Crawdad this does not hold: the interface may
-change while the version stays `1`, and an adapter is rebuilt against the `adapter-api` of the
-service it runs with. How the module reaches a build outside this repository is not part of
-the contract; `./mvnw install` puts it into the local Maven repository.
+Any change of these types that an adapter built for the previous version cannot run with is a new
+major version of the contract ([Contract versions](#contract-versions)). Until the first release of
+Crawdad this does not hold: the contract may change while its version stays `1.0`, and an adapter is
+rebuilt against the `adapter-api` of the service it runs with. How the module reaches a build outside
+this repository is not part of the contract; `./mvnw install` puts it into the local Maven
+repository.
+
+### Contract versions
+
+The adapter contract is what an adapter is built for: the adapter interface, the rules of this file
+for adapters and the rules of [Conversation with the service](conversation.md) an adapter touches,
+and one version of the Markdown dialect of answers. An adapter declares only the version of the
+contract, in `Crawdad-Adapter-API-Version`; the parts in the table have no version an adapter
+declares.
+
+| Contract | Adapter interface | Markdown dialect | Rules |
+|---|---|---|---|
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-22`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+
+- A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
+  a new rule that adapters built for the previous minor version already meet. The dialect of a
+  contract is the one in its row, also when a later contract names a later dialect, so an adapter
+  built for `1.0` keeps the dialect `1.0` with a service that implements `1.1` (`ADAPTER-7`,
+  [`MD-20`](markdown.md)).
+- A **major** version means that adapters built for an older one are no longer correct.
+- No rule ties a version of the dialect to a major or a minor version of the contract: which part of
+  the contract version a change raises is decided with the change, by the two rules above.
+- A part of the contract that later needs a version of its own, such as the format of an event, is
+  added to the table as a column. An adapter still declares one number.
 
 ## Implementation status
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `ADAPTER-7`, `ADAPTER-8` | The service reads `Crawdad-Adapter-API-Version` as a whole number and requires it to equal `AdapterApi.VERSION`, the `int` `1`; a manifest with `1.0` is not an adapter. | |
+| `ADAPTER-19`–`ADAPTER-22` | The adapter `codex` passes the text of Codex on as it is; see [`CODEX-16`](codex-adapter.md). | |

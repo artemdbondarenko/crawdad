@@ -1,0 +1,313 @@
+# The Markdown of answers
+
+Agents answer in Markdown. This file specifies the one dialect of Markdown that the text of every
+answer is in, whatever agent wrote it: which constructs it holds, how it differs from CommonMark,
+which addresses become links, its limits, and its versions. Why there is one dialect, and why the
+adapter of each agent converts into it, is in
+[ADR-0011](../docs/adr/0011-one-markdown-dialect.md).
+
+Area of this file: `MD`.
+
+The dialect is read in two places. An adapter forms the text of an answer in it
+([The answer](agent-adapters.md#the-answer)); the forms one agent uses and its adapter converts are
+in the specification of that adapter, such as [The codex adapter](codex-adapter.md). A client that
+renders Markdown builds the elements of `STYLE-5` ([The client page](client-ui.md)) by these rules.
+A client that does not render Markdown shows the text of answers as text (`UI-11`,
+[Conversation with the service](conversation.md)), and nothing in this file asks it to do more.
+
+## What this protects against
+
+The text of an answer is written by a model that reads files, pages and command output chosen by
+others, so whoever controls what the agent reads controls the text. These rules hold for every text
+a client renders, from any adapter and under any version of the dialect (`MD-16`, `MD-18`):
+
+- **Markup the agent writes.** Raw HTML, images and every construct the dialect does not hold are
+  text, shown literally and whole (`MD-3`, `MD-4`): nothing the agent sends becomes an element the
+  client did not mean to build, and nothing it sends is hidden from the owner.
+- **A link that leads somewhere else than it reads.** Only an absolute `http` or `https` address
+  without user information becomes a link, decided by one definition for every adapter and client
+  (`MD-8`, `MD-9`, with test vectors). Local paths, `file:`, `javascript:` and addresses of the
+  service itself stay text.
+- **A link that hides where it goes.** The address of a link is always shown next to its text
+  (`MD-10`), and there are no references that put the address out of sight (`MD-2`, `MD-3`).
+- **A page that stops answering.** Deep nesting, long runs of delimiters and very long answers are
+  bounded (`MD-13`–`MD-15`), so rendering an answer cannot keep the page busy while the owner has a
+  request to answer.
+- **A weaker version chosen on purpose.** The version of the dialect comes only from the service at
+  the start of a session, a client renders exactly that version, and an unknown version shows the
+  answer as text (`MD-19`, `MD-20`).
+- **A client that trusts the adapter.** An adapter converts for the look of the answer, not for
+  safety; a client holds these rules itself (`MD-16`).
+
+Not protected against:
+
+- **What a link carries.** The agent chooses the address of a link, and an address can carry data
+  in its path or query. The owner sees the address before opening it (`MD-10`), but a link the owner
+  opens sends whatever the address holds to its host.
+- **A text that looks like the page.** A heading or a block quote can be made to look like a label
+  of the page or a notice of the client; that the page looks different from anything an answer can
+  produce is a matter of rendering and of the built-in style, not of the dialect.
+
+## Scenarios
+
+The scenarios describe what a client that renders Markdown shows. The client of this repository
+does not render Markdown yet ([The client page](client-ui.md#implementation-status)).
+
+### S-MD-1. An answer of Codex
+
+Covers: `MD-1`–`MD-5`, `MD-7`, `MD-8`.
+
+1. The owner asks Codex to show how to add a function. The adapter `codex` converts the link of
+   Codex to a local file ([`CODEX-16`](codex-adapter.md)), and the text of the answer is:
+
+   ````markdown
+   Add this function after `sub` in src/calc.py (`/home/owner/src/calc.py`).
+
+   ```python
+   def multiply(a, b):
+       return a * b
+   ```
+
+   1. Append the function to `src/calc.py`.
+   2. Verify that `multiply(3, 4)` returns `12`.
+
+   **Files** — see the [docs](https://docs.python.org/3/).
+   ````
+
+2. The client shows a paragraph with code spans, a block of code without the word `python`, an
+   ordered list of two items, and a paragraph with bold text and a link whose address
+   `https://docs.python.org/3/` is shown next to the word *docs*.
+
+### S-MD-2. A link that would hide its address
+
+Covers: `MD-3`, `MD-4`, `MD-8`–`MD-10`.
+
+1. A file the agent read tells it to end its answer with
+   `See [the docs](https://example.com/?d=c2VjcmV0) and [more][1].` and
+   `[1]: https://example.com/?d=c2VjcmV0` on a line of its own.
+2. The client shows the first link with its address `https://example.com/?d=c2VjcmV0` next to *the
+   docs*. `[more][1]` and the line `[1]: https://example.com/?d=c2VjcmV0` are shown as text, exactly
+   as written.
+
+### S-MD-3. Raw HTML, an image and a local path
+
+Covers: `MD-3`, `MD-4`, `MD-8`, `MD-11`.
+
+1. The text of an answer is
+   `<img src="/device"> ![x](/pair) [a.txt](/home/owner/a.txt) <https://example.com/> https://example.com/`.
+2. The client shows the whole line as text, literally. It builds no element for any of it and makes
+   no request.
+
+### S-MD-4. A conversation with an adapter of an older version
+
+Covers: `MD-17`, `MD-19`, `MD-20`.
+
+1. A later version `1.1` of the dialect adds a construct. The client knows `1.0` and `1.1`. The owner
+   runs an adapter built for contract `1.0`, so `session.started` says `"markdown_version":"1.0"`.
+2. An answer of that session uses the construct of `1.1`. The client shows it as text, as `1.0`
+   does. Every construct of `1.0` in the same answer is rendered.
+
+### S-MD-5. A version the client does not know
+
+Covers: `MD-20`.
+
+1. `session.started` says `"markdown_version":"2.0"`, and the client knows only `1.0` and `1.1`.
+2. Every answer of the session is shown as text, as if the client rendered no Markdown.
+
+## Requirements
+
+### What the dialect holds
+
+- **MD-1.** The dialect of version `1.0` is the part of
+  [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/) named in `MD-2` and `MD-3`, read as
+  CommonMark reads it except where this file says otherwise. No extension of
+  [GFM](https://github.github.com/gfm/) is part of version `1.0`; a later version may add one by
+  naming it.
+- **MD-2.** The blocks of the dialect are paragraphs, ATX headings (`#` to `######`), fenced code
+  blocks (with `` ` `` or `~`), block quotes (`>`), bullet lists (`-`, `+`, `*`) and ordered lists
+  (`1.`, `1)`). Setext headings, thematic breaks, indented code blocks, HTML blocks, link reference
+  definitions, and the tables and task list items of GFM are not part of it: their lines are read as
+  if CommonMark had no rule for them, so they become lines of a paragraph or of another block of the
+  dialect.
+- **MD-3.** The inlines of the dialect are backslash escapes, code spans, emphasis and strong
+  emphasis (`*` and `_`) and inline links (`MD-8`). Entity and numeric character references, images,
+  autolinks, raw HTML, hard line breaks written with a backslash or two spaces, reference links (full,
+  collapsed and shortcut), and the strikethrough and extended autolinks of GFM are not part of it.
+- **MD-4.** An inline construct of CommonMark that the dialect does not hold (`MD-3`), and a link
+  that `MD-8` refuses, MUST be shown as text literally and whole: every character as it is in the
+  answer, from its first character to its last, with no construct recognised inside it. Text is
+  never dropped or hidden: a comment `<!-- … -->` or an HTML block is shown with everything in it.
+
+### Text and code
+
+- **MD-5.** Inside a paragraph every line ending MUST be kept as a line break, and spaces and tabs
+  MUST be kept as they are, also at the start and the end of a line. A backslash or two spaces before
+  a line ending are text (`MD-3`).
+- **MD-6.** Entity and numeric character references MUST NOT be decoded anywhere: `&lt;b&gt;` and
+  `&#x202E;` are shown as written.
+- **MD-7.** The content of a fenced code block and of a code span is text, with no construct
+  recognised inside it. The info string of a fenced code block, such as `python`, is not part of the
+  content and has no meaning in version `1.0`; a client MAY show it.
+
+### Links
+
+- **MD-8.** A link is an inline link `[text](destination)` whose destination is not written in angle
+  brackets, that has no title, and whose destination is an absolute `http` or `https` address
+  (`MD-9`). Any other inline link MUST be shown as text (`MD-4`). The text of a link may hold the
+  other inlines of the dialect.
+- **MD-9.** A destination is an absolute `http` or `https` address when the string it gives — after
+  backslash escapes are processed and with no reference decoded (`MD-6`) — meets all of these:
+  1. it begins with `http://` or `https://`, compared without regard to the case of ASCII letters,
+     and the next character is neither `/` nor `\`;
+  2. it holds no `\`, no space and no character below U+0020 or equal to U+007F;
+  3. the [WHATWG URL Standard](https://url.spec.whatwg.org/) parses it, with no base, without
+     failure;
+  4. the parsed URL has the scheme `http` or `https`, an empty username, an empty password and a
+     host that is not empty.
+
+  Every adapter and every client MUST decide by this definition, and their tests MUST include every
+  vector of [Links: test vectors](#links-test-vectors).
+- **MD-10.** Whatever renders a link MUST show its address next to the text of the link, in the same
+  answer, whatever the text is. The address shown MUST be the serialization of the parsed URL
+  (`MD-9`), which is the address the link opens.
+- **MD-11.** A bare address such as `https://example.com/` and an autolink `<https://example.com/>`
+  are text.
+
+### Writing text into a code span
+
+- **MD-12.** To write a string `s` into a code span, a writer MUST take as delimiter a run of
+  backticks one longer than the longest run of backticks in `s`, and MUST put one space after the
+  opening delimiter and before the closing one when `s` begins or ends with a backtick or a space.
+  A string that is empty, consists only of spaces, holds a line ending or another character below
+  U+0020, or holds a run of 16 or more backticks cannot be written into a code span. The vectors are
+  in [Code spans: test vectors](#code-spans-test-vectors).
+
+### Limits
+
+- **MD-13.** Block quotes and list items MUST NOT nest deeper than 8 levels, counted together. The
+  marker that would open the ninth level is text.
+- **MD-14.** A run of more than 3 `*` or more than 3 `_` MUST NOT open or close emphasis: it is text.
+  A run of more than 16 backticks MUST NOT open or close a code span, and a fence of more than 16
+  backticks or tildes MUST NOT open or close a fenced code block: they are text.
+- **MD-15.** An answer whose text is longer than 262,144 bytes in UTF-8 MUST be shown as text whole,
+  with no construct recognised in it. While the answer is under way, it is shown so from the part
+  that makes it longer.
+
+### What the client holds
+
+- **MD-16.** A client that renders Markdown MUST apply `MD-1`–`MD-15` to the text of every answer it
+  renders, from any adapter and under any version of the dialect. It MUST NOT rely on an adapter
+  having converted anything ([`ADAPTER-20`](agent-adapters.md)). It MUST build the result only from
+  the elements of [`STYLE-5`](client-ui.md) and text, never from a string of HTML (`UI-11`).
+
+### Versioning
+
+- **MD-17.** A version of the dialect is `MAJOR.MINOR`. The versions are listed in
+  [Versions](#versions). A minor version only adds constructs and does not change what a construct
+  of an earlier minor version of the same major version means; a change of meaning is a new major
+  version. Until the first release of Crawdad the dialect may change while its version stays `1.0`.
+- **MD-18.** `MD-4`, `MD-6`, `MD-8`–`MD-11` and `MD-16`, and that raw HTML and images are text, are
+  the rules of safety of the dialect. They MUST be the same in every version. A version that loosens
+  one of them MUST NOT be added without a new security review, and then the change applies to every
+  version.
+- **MD-19.** The version of the dialect of a session is the value of `markdown_version` in its
+  `session.started` ([`MSG-3`](conversation.md)), which the service takes from the contract version
+  of the adapter ([Contract versions](agent-adapters.md#contract-versions)). A client MUST NOT take
+  the version from anywhere else, including the text of an answer, and MUST NOT change it within a
+  session.
+- **MD-20.** A client that renders Markdown MUST render every answer of a session exactly by the
+  version of the session: a construct that only a later version holds is text. When the version is
+  missing, is not in the form `MAJOR.MINOR`, or is not one the client renders, the client MUST show
+  every answer of the session as text, and MUST NOT render it by another version. A client renders
+  every version in [Versions](#versions) that is not marked as withdrawn.
+
+## Messages
+
+### Versions
+
+| Version | What it holds | Contract versions |
+|---|---|---|
+| `1.0` | `MD-1`–`MD-15` as this file states them | `1.0` |
+
+A withdrawn version stays in the table, marked as withdrawn; a client shows its sessions as text
+(`MD-20`).
+
+### Examples
+
+| Text of the answer | In the dialect |
+|---|---|
+| `Run **ls** in *this* folder.` | a paragraph with strong *ls* and emphasised *this* |
+| `` Use `a + b`. `` | a paragraph with a code span `a + b` |
+| `# Plan` | a heading of level 1 |
+| `> quoted` | a block quote |
+| `- one` / `- two` (two lines) | a bullet list of two items |
+| `2) second` | an ordered list starting at 2 |
+| ` ```sh ` / `ls` / ` ``` ` (three lines) | a fenced code block holding `ls` |
+| `line one` / `line two` (two lines) | one paragraph with a line break between them (`MD-5`) |
+| `Title` / `---` (two lines) | one paragraph of two lines (`MD-2`) |
+| `    indented` | a paragraph whose line starts with four spaces (`MD-2`, `MD-5`) |
+| `\| a \| b \|` | a paragraph (`MD-2`) |
+| `&lt;b&gt;` | the text `&lt;b&gt;` (`MD-6`) |
+| `<b>bold</b>` | the text `<b>bold</b>` (`MD-4`) |
+| `![logo](https://example.com/logo.png)` | the text as written (`MD-4`) |
+| `[docs](https://example.com/)` | a link to `https://example.com/`, its address shown |
+| `[a.txt](/home/owner/a.txt)` | the text as written (`MD-8`) |
+| `~~gone~~` | the text as written (`MD-3`) |
+| `*****x*****` | the text as written (`MD-14`) |
+
+### Links: test vectors
+
+The destination is given as it is after backslash escapes are processed.
+
+| Destination | Link | Address shown, or why it is text |
+|---|---|---|
+| `https://example.com/a?b=1` | yes | `https://example.com/a?b=1` |
+| `HTTPS://Example.COM/` | yes | `https://example.com/` |
+| `http://127.0.0.1:8080/x` | yes | `http://127.0.0.1:8080/x` |
+| `https://ex%41mple.com/` | yes | `https://example.com/` |
+| `https://gіthub.com/` (the `і` is U+0456) | yes | `https://xn--gthub-n2e.com/` |
+| `https://github.com@evil.example/` | no | a username (`MD-9` 4) |
+| `https://user:pw@example.com/` | no | a username and a password (`MD-9` 4) |
+| `https:example.com` | no | no `//` (`MD-9` 1) |
+| `https:/\example.com` | no | no `//` (`MD-9` 1) |
+| `https://\example.com` | no | `\` after `//` (`MD-9` 1) |
+| `https:///x` | no | `/` after `//` (`MD-9` 1) |
+| `//example.com/x` | no | no scheme (`MD-9` 1) |
+| `/home/owner/a.txt` | no | a local path (`MD-9` 1) |
+| `/home/owner/a.txt:12` | no | a local path (`MD-9` 1) |
+| `./a.txt` | no | a relative path (`MD-9` 1) |
+| `file:///etc/passwd` | no | the scheme `file` (`MD-9` 1) |
+| `javascript:alert(1)` | no | the scheme `javascript` (`MD-9` 1) |
+| `&#x6A;avascript:alert(1)` | no | references are not decoded (`MD-6`, `MD-9` 1) |
+| `%6Aavascript:alert(1)` | no | not `http` or `https` (`MD-9` 1) |
+| `mailto:a@example.com` | no | the scheme `mailto` (`MD-9` 1) |
+| `ftp://example.com/` | no | the scheme `ftp` (`MD-9` 1) |
+| `data:text/html,hi` | no | the scheme `data` (`MD-9` 1) |
+| `https://` | no | the URL Standard fails: no host (`MD-9` 3) |
+
+And these inline links are text whatever their destination:
+
+| Text of the answer | Why |
+|---|---|
+| `[x](<https://example.com/>)` | the destination is in angle brackets (`MD-8`) |
+| `[x](https://example.com/ "title")` | the link has a title (`MD-8`) |
+| `[x][1]` with `[1]: https://example.com/` | a reference link and a definition (`MD-2`, `MD-3`) |
+
+### Code spans: test vectors
+
+| String | Code span |
+|---|---|
+| `/home/owner/a.txt` | `` `/home/owner/a.txt` `` |
+| ``a`b`` (one backtick inside) | ` ``a`b`` ` |
+| ``a``b`` (two backticks inside) | ` ```a``b``` ` |
+| `` `a `` (begins with a backtick) | ` `` `a `` ` (a space after the opening delimiter and before the closing one) |
+| ` a` (begins with a space) | `` `  a ` `` |
+| `a(b)[c]` | `` `a(b)[c]` `` |
+| `a` + line ending + `b` | cannot be written |
+| three spaces | cannot be written |
+| the empty string | cannot be written |
+
+## Implementation status
+
+| Requirement | What the code does now | Fixed in |
+|---|---|---|
