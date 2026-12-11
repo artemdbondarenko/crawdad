@@ -1,0 +1,9 @@
+/*
+ * The layout and the style of the active UI package, served by the service under /ui/ (STYLE-2,
+ * UIPKG-4). The order of the layers is repeated here, so it holds whichever sheet the browser reads
+ * first.
+ */
+@layer base, widgets, layout, theme;
+
+@import url("/ui/layout.css") layer(layout);
+@import url("/ui/style.css") layer(theme);

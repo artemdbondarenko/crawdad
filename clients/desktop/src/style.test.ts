@@ -2,11 +2,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
-import { allRules, layerOf, loadSheets, parseImport, ruleFor } from "./css.test-helper";
+import { allRules, layerOf, loadPage, parseImport, PUBLIC, ruleFor } from "./css.test-helper";
 
 const src = import.meta.dirname;
 const entry = join(src, "css", "page.css");
-const sheets = loadSheets(entry);
+const sheets = loadPage();
+const uiCss = join(PUBLIC, "assets", "ui.css");
 
 /** The tokens of the table in `STYLE-3` of the spec, so the CSS and the spec cannot drift apart. */
 const specTokens = (() => {
@@ -47,34 +48,55 @@ function literalsIn(value: string): string[] {
   return literals;
 }
 
-const ui = (name: string): string => join(src, "ui-default", name);
+const ui = (name: string): string => join(PUBLIC, "ui", name);
+
+/** The `@import`s of a file, in order. */
+const importsOf = (file: string) =>
+  postcss
+    .parse(readFileSync(file, "utf8"))
+    .nodes.filter((node) => node.type === "atrule" && node.name === "import")
+    .map((node) => parseImport(node.type === "atrule" ? node.params : ""));
 
 describe("the page CSS", () => {
-  it("STYLE-2: declares the layers base, widgets, layout, theme first, in this order", () => {
-    const first = postcss
-      .parse(readFileSync(entry, "utf8"))
-      .nodes.find((node) => node.type !== "comment");
+  it.each([entry, uiCss])(
+    "STYLE-2: %s declares the layers base, widgets, layout, theme first, in this order",
+    (file) => {
+      const first = postcss
+        .parse(readFileSync(file, "utf8"))
+        .nodes.find((node) => node.type !== "comment");
 
-    expect(first?.type).toBe("atrule");
-    expect(first?.toString().replace(/\s+/g, " ")).toBe("@layer base, widgets, layout, theme");
+      expect(first?.type).toBe("atrule");
+      expect(first?.toString().replace(/\s+/g, " ")).toBe("@layer base, widgets, layout, theme");
+    },
+  );
+
+  it("STYLE-2: the built entry imports only the client's own CSS, by relative paths", () => {
+    const imports = importsOf(entry);
+
+    expect(imports.map((target) => target.layer)).toEqual(["base", "widgets"]);
+    expect(imports.every((target) => !target.url.startsWith("/"))).toBe(true);
   });
 
-  it("STYLE-2: imports the layout and the style of default into layout and theme, from the build", () => {
-    const imports = postcss
-      .parse(readFileSync(entry, "utf8"))
-      .nodes.filter((node) => node.type === "atrule" && node.name === "import")
-      .map((node) => parseImport(node.type === "atrule" ? node.params : ""));
+  it("STYLE-2, UIPKG-4: /assets/ui.css is exactly the layout and the style of /ui/ in their layers", () => {
+    const root = postcss.parse(readFileSync(uiCss, "utf8"));
+    const kinds = root.nodes
+      .filter((node) => node.type !== "comment")
+      .map((node) => (node.type === "atrule" ? node.name : node.type));
 
-    expect(imports).toContainEqual({ url: "../ui-default/layout.css", layer: "layout" });
-    expect(imports).toContainEqual({ url: "../ui-default/style.css", layer: "theme" });
-    expect(imports.every((target) => !target.url.startsWith("/"))).toBe(true);
+    expect(kinds).toEqual(["layer", "import", "import"]);
+    expect(importsOf(uiCss)).toEqual([
+      { url: "/ui/layout.css", layer: "layout" },
+      { url: "/ui/style.css", layer: "theme" },
+    ]);
     expect(sheets.map((sheet) => sheet.file)).toEqual(
       expect.arrayContaining([ui("layout.css"), ui("style.css")]),
     );
   });
 
-  it("STYLE-2: the files of default have no @layer of their own", () => {
-    for (const name of readdirSync(join(src, "ui-default"))) {
+  it("STYLE-2: the CSS files of default have no @layer of their own", () => {
+    const css = readdirSync(join(PUBLIC, "ui")).filter((name) => name.endsWith(".css"));
+    expect(css.sort()).toEqual(["layout.css", "style.css"]);
+    for (const name of css) {
       const root = postcss.parse(readFileSync(ui(name), "utf8"));
       let layers = 0;
       root.walkAtRules("layer", () => {

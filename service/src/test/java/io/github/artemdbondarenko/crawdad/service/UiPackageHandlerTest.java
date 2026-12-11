@@ -124,7 +124,8 @@ class UiPackageHandlerTest {
     @Tag("UIPKG-4")
     void answers404WithoutABuiltInPackage() throws Exception {
         server.stop();
-        server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", new FakeAgentAdapter(),
+        // static/ of the built client now holds default; this root has no ui/.
+        server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static-without-ui/", new FakeAgentAdapter(),
                 Optional.empty(), devices, new ConnectionRegistry(), new PairingCodes(),
                 Optional.of(new OwnPackage("current", own)));
 
