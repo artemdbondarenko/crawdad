@@ -325,5 +325,4 @@ And the `layout.css` that places its slots:
 | `PAGE-6`, `LAYOUT-1`–`LAYOUT-6` | The page has no layout; nothing is loaded. | #92 |
 | `STYLE-2`, `STYLE-3` | One `style.css` without layers, with literal values. | #92 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |
-| `STYLE-4` | The buttons of a request carry the class `allow` or `reject` instead of `data-option-kind`. | #92 |
 | `UIPKG-1`–`UIPKG-9` | The service serves no `/ui/`; `GET /ui/…` is `404`. | #92 |

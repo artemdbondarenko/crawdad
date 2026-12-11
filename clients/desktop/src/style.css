@@ -102,13 +102,13 @@ li[data-kind="error"] {
 }
 
 /* UI-12: allowing buttons look different from declining ones. */
-[data-role="request-options"] button.allow {
+[data-role="request-options"] button[data-option-kind^="allow"] {
   background: #1f7a3a;
   border: 1px solid #1f7a3a;
   color: #fff;
 }
 
-[data-role="request-options"] button.reject {
+[data-role="request-options"] button[data-option-kind^="reject"] {
   background: #fff;
   border: 1px solid #a33;
   color: #a33;
