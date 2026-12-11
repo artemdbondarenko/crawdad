@@ -65,28 +65,8 @@ step: [remote-access.md](remote-access.md).
 ### Agent adapters
 
 An adapter that does not come with the service is one jar in `$XDG_DATA_HOME/crawdad/adapters/`
-(by default `~/.local/share/crawdad/adapters/`), chosen with `--agent <name>`
-([specs/agent-adapters.md](../specs/agent-adapters.md), [ADR-0007](adr/0007-agent-adapter-plugins.md)).
-The service does not create this folder.
-
-- The jar is built against the module `adapter-api`. Outside this repository, get it with
-  `./mvnw install`, which puts `io.github.artemdbondarenko.crawdad:crawdad-adapter-api` into the
-  local Maven repository.
-- Its manifest names the adapter and the version of the interface it is built for:
-  `Crawdad-Adapter-Name: <name>` and `Crawdad-Adapter-API-Version: 1`. Until the first release the
-  interface may change without a new version: rebuild the adapter against the `adapter-api` of the
-  service.
-- `AgentAdapterProvider.create(AdapterContext)` gets the working folder. When the agent cannot run, it
-  throws `AdapterStartException` with one line for the owner, and the service refuses to start with
-  that line.
-- It names one implementation of `AgentAdapterProvider` in
-  `META-INF/services/io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider`.
-- It brings its own libraries inside it: it sees only the Java platform, `adapter-api` and itself.
-- The folder and the jar must be the owner's and not writable by group or others, or the service
-  refuses to start.
-
-At start the service writes the chosen adapter to its log, with its working folder and whether it
-executes configuration found in the repository.
+(by default `~/.local/share/crawdad/adapters/`), chosen with `--agent <name>`. How to write, build
+and test one: [adapters.md](adapters.md).
 
 ### The codex adapter
 
@@ -172,7 +152,7 @@ directory, so a long data directory hits the limit too. The fix is the same: set
 
 | Path | What it is |
 |---|---|
-| `adapter-api/` | what an agent adapter is built against ([ADR-0007](adr/0007-agent-adapter-plugins.md)) |
+| `adapter-api/` | what an agent adapter is built against ([ADR-0007](adr/0007-agent-adapter-plugins.md), [adapters.md](adapters.md)) |
 | `codex-adapter/` | the adapter `codex`, a jar for the folder of adapters ([ADR-0008](adr/0008-codex-cli-adapter.md)) |
 | `service/` | Java service |
 | `protocol/` | JSON Schema of the messages between the service and its clients |
