@@ -150,4 +150,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-2` | The events of `HTTP-5` and `UIPKG-2`, `UIPKG-3`, `UIPKG-5`, `UIPKG-8` are not written. | #92 |
+| `LOG-2` | The events of `UIPKG-2`, `UIPKG-3`, `UIPKG-5`, `UIPKG-8` are not written. | #92 |
