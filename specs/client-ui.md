@@ -320,7 +320,7 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PAGE-6`, `LAYOUT-1` | The layout and its `layout.css` are built in; nothing is loaded. | #92 |
+| `LAYOUT-1` | `layout.css` of `default` is built in; the `layout.css` of a package is not loaded. | #92 |
 | `STYLE-2` | `layout.css` and `style.css` of `default` are inside the build; nothing is imported from `/ui/`. | #92 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |
 | `UIPKG-1`–`UIPKG-9` | The service serves no `/ui/`; `GET /ui/…` is `404`. | #92 |
