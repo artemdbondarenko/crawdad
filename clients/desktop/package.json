@@ -13,5 +13,8 @@
   },
   "dependencies": {
     "@crawdad/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "postcss": "8.5.31"
   }
 }
