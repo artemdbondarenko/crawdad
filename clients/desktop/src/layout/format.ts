@@ -178,10 +178,7 @@ function variant(value: unknown, last: boolean, counter: Counter): Variant {
   const json = object(value, "a variant", ["media", "root"]);
   const root = region(json["root"], 1, counter);
   checkTwice(root);
-  if (!("media" in json)) {
-    if (!last) refuse("a variant other than the last has no media");
-    return { root };
-  }
+  if (!("media" in json)) return { root };
   if (last) refuse("the last variant has media");
   const media = json["media"];
   if (typeof media !== "string" || media.trim() === "")
