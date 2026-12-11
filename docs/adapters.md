@@ -1,0 +1,167 @@
+# Writing an agent adapter
+
+This page is the starting point for someone who writes a new agent adapter: a jar that lets the
+service talk to one coding agent. It says what an adapter is, how it is built and tested, and where
+each rule it must follow is written. It sets no rules of its own: every rule lives in
+[`specs/`](../specs/), and this page only points to it. When the two disagree, the specification
+wins.
+
+## What an adapter is
+
+The service talks to a coding agent through an adapter
+([ADR-0007](adr/0007-agent-adapter-plugins.md)). An adapter is either built into the service, as the
+fake agent `fake` is, or one jar in the folder of adapters, chosen by the owner with `--agent <name>`
+([specs/agent-adapters.md](../specs/agent-adapters.md)). Its code runs inside the service, with the
+rights of the owner's OS user.
+
+The adapter implements the module `adapter-api`
+([Adapter interface](../specs/agent-adapters.md#adapter-interface)): `AgentAdapterProvider` creates
+it, `AgentAdapter` holds its sessions, and `AgentEvent` is what it reports while an answer is under
+way. The service turns these events into the messages of the protocol
+([specs/conversation.md](../specs/conversation.md)); the adapter never sees a client.
+
+The adapter `codex` of this repository is a complete example: its specification is
+[specs/codex-adapter.md](../specs/codex-adapter.md), its code is in `codex-adapter/`.
+
+## Lifecycle
+
+1. **Start.** The service finds the jar, checks it and the folder (`ADAPTER-3`–`ADAPTER-8`), and calls
+   `AgentAdapterProvider.create(AdapterContext)` with the working folder (`ADAPTER-12`). An adapter
+   whose agent cannot run throws `AdapterStartException` with one line for the owner
+   (`ADAPTER-13`). The service then asks `executesRepositoryConfiguration()` (`ADAPTER-9`) and
+   writes the adapter to its log (`ADAPTER-10`).
+2. **Session.** Every connection of a client is one session (`MSG-3`): `startSession()` returns its
+   id. `canStop()` says whether answers can be stopped (`ADAPTER-18`), and the client is told.
+3. **Answer.** `sendMessage(sessionId, text, listener)` starts an answer; the adapter reports it
+   through the listener as `Start`, one or more `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
+   (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`).
+4. **Request for approval.** Whatever the agent asks to do goes to the owner as an
+   `ApprovalRequest` with the agent's options (`ADAPTER-15`, `ADAPTER-16`, `MSG-16`). The owner's
+   choice comes back through `answer(sessionId, requestId, optionId)` while the answer is under way
+   (`ADAPTER-17`, `MSG-17`); a request the adapter closes by itself ends with `ApprovalClosed`
+   (`MSG-19`).
+5. **Stopping an answer.** `stop(sessionId)` stops the answer under way when the owner presses
+   **Stop**; the answer ends with `Stopped` (`ADAPTER-17`, `ADAPTER-18`, `MSG-18`).
+6. **End of session.** When the connection closes, the service calls `endSession(sessionId)`; the
+   adapter declines open requests, stops the answer and frees what the session holds
+   (`ADAPTER-14`).
+
+The adapter interface has no call for when the service itself stops.
+
+## Building the jar
+
+- Build against the module `adapter-api`. Outside this repository, get it with `./mvnw install`,
+  which puts `io.github.artemdbondarenko.crawdad:crawdad-adapter-api` into the local Maven
+  repository.
+- The manifest names the adapter and the version of the interface it is built for:
+  `Crawdad-Adapter-Name: <name>` and `Crawdad-Adapter-API-Version: 1`
+  ([Adapter jar](../specs/agent-adapters.md#adapter-jar), `ADAPTER-7`, `ADAPTER-8`). Until the first
+  release the interface may change without a new version: rebuild the adapter against the
+  `adapter-api` of the service it runs with.
+- Name one implementation of `AgentAdapterProvider` in
+  `META-INF/services/io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider`
+  (`ADAPTER-8`).
+- Put the libraries the adapter needs inside its jar: it sees only the Java platform, `adapter-api`
+  and itself (`ADAPTER-11`). Their licences follow
+  [ADR-0005](adr/0005-license-policy.md).
+- Install the jar into `$XDG_DATA_HOME/crawdad/adapters/` (by default
+  `~/.local/share/crawdad/adapters/`). The service does not create this folder (`ADAPTER-3`). The
+  folder and the jar must be the owner's and not writable by group or others (`ADAPTER-4`).
+
+How the adapter `codex` is built and installed:
+[development.md](development.md#the-codex-adapter).
+
+## Versions
+
+An adapter declares one version, in its manifest: today the version of the adapter interface
+(`Crawdad-Adapter-API-Version`, `ADAPTER-7`). [#85](https://github.com/artemdbondarenko/crawdad/issues/85)
+makes it the version of the adapter contract: one number that covers the interface, the Markdown
+dialect of the answer and anything else of the contract that later needs a version. An adapter
+declares no other version.
+
+## Checklist
+
+Every rule an adapter has to meet, with the file it is written in. The gist is a reminder, not the
+rule: read the rule itself before relying on it. A change of a rule updates its row here.
+
+| Rule | Gist (not normative) | File |
+|---|---|---|
+| `ADAPTER-1` | the owner names the adapter with `--agent`; there is no default | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-2` | built-in adapters need no jar | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-3` | one jar in `adapters/` of the data directory ([`FILE-1`](../specs/owner-commands.md)) is one adapter; the service never changes the folder | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-4` | the folder and the chosen jar belong to the owner and are not writable by others | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-5` | an unknown name is refused | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-6` | two adapters with the chosen name are refused | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-7` | the interface version in the manifest equals the service's | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-8` | name and version come from the manifest; exactly one provider; a failing provider is a failure of [`START-8`](../specs/service-start.md) | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-9` | the adapter reports whether it executes repository configuration | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-10` | the service logs the adapter, where it comes from and its working folder | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-11` | the adapter sees only the platform, `adapter-api` and its own jar | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-12` | the working folder is given to the adapter at creation | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-13` | `AdapterStartException` carries one line that says what fixes it ([`START-1`](../specs/service-start.md)) | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-14` | ending a session declines open requests, stops the answer and frees the session | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-15` | the adapter never allows a tool call by itself; every request goes to the owner | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-16` | the options of a request are the adapter's; `allow_always` does not outlive the session | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-17` | the owner's answer and a stop are taken while the answer is under way | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-18` | the adapter says whether it can stop an answer; a stopped answer is not a failure | [agent-adapters.md](../specs/agent-adapters.md) |
+| `MSG-3` | `can_stop` of a session comes from the adapter | [conversation.md](../specs/conversation.md) |
+| `MSG-4` | an answer is start, one or more parts and end, or stopped | [conversation.md](../specs/conversation.md) |
+| `MSG-5` | the parts joined in order are the whole answer | [conversation.md](../specs/conversation.md) |
+| `MSG-9` | a failed answer reaches the client as `error`; the cause stays in the log | [conversation.md](../specs/conversation.md) |
+| `MSG-15` | tool calls: their kinds and statuses | [conversation.md](../specs/conversation.md) |
+| `MSG-16` | a request for approval: title, details, the agent's options | [conversation.md](../specs/conversation.md) |
+| `MSG-17` | a request is open until answered, closed or its answer ends | [conversation.md](../specs/conversation.md) |
+| `MSG-18` | stopping an answer | [conversation.md](../specs/conversation.md) |
+| `MSG-19` | no time limit on the owner; the agent may close a request after its own | [conversation.md](../specs/conversation.md) |
+| `MSG-20` | answers and stops arrive while the answer is under way | [conversation.md](../specs/conversation.md) |
+| `MSG-21` | a call the agent declines by itself is reported as declined ([`LOG-8`](../specs/service-log.md)) | [conversation.md](../specs/conversation.md) |
+
+## Requirements on the answer
+
+The text of an answer is governed in three places:
+
+- **The format of the text** — one Markdown dialect for the answers of every agent, specified in
+  [#85](https://github.com/artemdbondarenko/crawdad/issues/85).
+- **What every adapter does when it forms the text of an answer** —
+  [The answer](../specs/agent-adapters.md#the-answer) in `specs/agent-adapters.md`.
+- **The specifics of one agent** — which forms of that agent its adapter changes, and into what — in
+  the specification of that adapter, such as [specs/codex-adapter.md](../specs/codex-adapter.md).
+
+## Testing
+
+- **A stand-in for the agent.** Test the adapter against a program that speaks the agent's protocol,
+  so that the tests need neither the agent nor a key. The adapter `codex` is tested against
+  `StandInCodex`, which speaks the protocol of `codex app-server`.
+- **Requirement tags.** A test names the requirements it checks, `@Tag("ADAPTER-15")`, so that a
+  requirement can be followed to its tests and back
+  ([development.md](development.md#tests-and-requirements)).
+- **The real agent, optionally.** One test may run against the real agent, only when an environment
+  variable asks for it, as `RealCodexTest` does with `CRAWDAD_REAL_CODEX=1`. It is not part of the
+  usual build: it needs the agent installed and signed in, and may cost money.
+
+## Template for the spec of one agent
+
+An adapter of this repository has its own specification, `specs/<agent>-adapter.md`, modelled on
+[specs/codex-adapter.md](../specs/codex-adapter.md) and laid out as every specification is
+([specs/README.md](../specs/README.md#structure-of-a-specification-file)). Its requirements cover at
+least:
+
+- **Starting and stopping the agent** — what the adapter starts, how it finds the agent, and when it
+  refuses to start (`ADAPTER-13`).
+- **Sessions and texts** — what a session and a text are in the agent's terms, and when an answer
+  fails.
+- **What the agent asks** — how the agent's requests become requests for approval and their
+  options, and which tool calls are reported (`ADAPTER-15`, `ADAPTER-16`).
+- **The answer of `<agent>`** — which forms of the agent's answers the adapter changes, and into
+  what, under the rules of [The answer](../specs/agent-adapters.md#the-answer).
+- **What the adapter tells the service** — whether it executes repository configuration
+  (`ADAPTER-9`) and whether it can stop an answer (`ADAPTER-18`).
+
+## Decisions behind adapters
+
+- [ADR-0002](adr/0002-service-and-thin-clients.md), decision 5 — trusting the configuration of a
+  repository (`ADAPTER-9`).
+- [ADR-0005](adr/0005-license-policy.md) — the licences of libraries.
+- [ADR-0007](adr/0007-agent-adapter-plugins.md) — adapters as plugins.
+- [ADR-0008](adr/0008-codex-cli-adapter.md) — the adapter `codex`, an example of one agent.
+- [ADR-0009](adr/0009-approvals-and-tool-events.md) — requests for approval and tool calls.

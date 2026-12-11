@@ -14,6 +14,9 @@ service is the fake agent there (`FAKE-*`). The adapter this repository builds a
 codex adapter](codex-adapter.md). How a refused start looks is in [Starting the
 service](service-start.md).
 
+How to write, build and test an adapter, with a checklist of the rules it follows, is in the guide
+[Writing an agent adapter](../docs/adapters.md); the guide sets no rules of its own.
+
 ## What this protects against
 
 - **Talking to an agent the owner did not choose.** There is no default adapter: the owner names one
@@ -237,6 +240,22 @@ Covers: `ADAPTER-13`, `START-1`.
   message of that report as its line ([`START-1`](service-start.md)). This is a refusal the adapter
   explains, not a failure of `START-8`: the service writes no ERROR entry for it. The message MUST be
   one line that says what fixes it.
+
+### The answer
+
+This subsection holds the rules every adapter follows when it forms the text of an answer
+(`agent.message.delta`, [`MSG-4`](conversation.md)), whatever its agent. The rules of the answer are
+split in three:
+
+- **The format of the text** — which Markdown the text is in — is not here: it is the dialect
+  specified for the answers of every agent
+  ([#85](https://github.com/artemdbondarenko/crawdad/issues/85)).
+- **What every adapter does** to put the text of its agent into that form is here, from
+  `ADAPTER-19` on.
+- **The specifics of one agent** — which forms of that agent the adapter changes, and into what —
+  are in the specification of that adapter, such as [The codex adapter](codex-adapter.md).
+
+There are no rules in this subsection yet: each is added by the change that introduces it.
 
 ## Messages
 

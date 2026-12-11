@@ -83,7 +83,10 @@ the same pull request.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars
   in a folder of the data directory; what an adapter tells the service about itself; when the
   service refuses to start with one; the folder the agent works in; ending a session, passing
-  requests for approval on and stopping an answer.
+  requests for approval on and stopping an answer. The rules of the text of an answer are split in
+  three: its format (the Markdown dialect), what every adapter does to form it (The answer, here),
+  and the specifics of one agent (the spec of its adapter). How to write an adapter, with a
+  checklist of its rules: [Writing an agent adapter](../docs/adapters.md).
 - [The codex adapter](codex-adapter.md) — the adapter `codex` this repository builds: running the
   owner's Codex CLI as `codex app-server`, a session as a thread, a text as a turn; Codex's requests
   for approval passed to the owner, its commands and changes of files shown as tool calls.
