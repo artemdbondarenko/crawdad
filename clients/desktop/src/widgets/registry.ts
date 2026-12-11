@@ -1,0 +1,25 @@
+import type { WidgetId } from "../layout/format";
+import { ComposerWidget } from "./composer";
+import { ConversationWidget } from "./conversation";
+import { NewChatWidget } from "./new-chat";
+import { PairingWidget } from "./pairing";
+import { StatusWidget } from "./status";
+import { TitleWidget } from "./title";
+import type { Widget } from "./widget";
+
+/** Every widget of the client by its id (`PAGE-2`); a new widget is added here and to the spec. */
+export const WIDGETS: Readonly<Record<WidgetId, { tag: string; type: new () => Widget }>> = {
+  title: { tag: "cd-title", type: TitleWidget },
+  status: { tag: "cd-status", type: StatusWidget },
+  "new-chat": { tag: "cd-new-chat", type: NewChatWidget },
+  pairing: { tag: "cd-pairing", type: PairingWidget },
+  conversation: { tag: "cd-conversation", type: ConversationWidget },
+  composer: { tag: "cd-composer", type: ComposerWidget },
+};
+
+/** Defines the custom elements of all widgets in `registry`, once. */
+export function defineWidgets(registry: CustomElementRegistry): void {
+  for (const { tag, type } of Object.values(WIDGETS)) {
+    if (!registry.get(tag)) registry.define(tag, type);
+  }
+}

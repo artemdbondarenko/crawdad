@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "root": {
+        "region": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "slots": [
+          {
+            "slot": "head",
+            "widgets": [
+              "title"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

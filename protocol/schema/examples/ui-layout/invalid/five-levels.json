@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "root": {
+        "region": "r1",
+        "slots": [
+          {
+            "slot": "s",
+            "regions": [
+              {
+                "region": "r2",
+                "slots": [
+                  {
+                    "slot": "s",
+                    "regions": [
+                      {
+                        "region": "r3",
+                        "slots": [
+                          {
+                            "slot": "s",
+                            "regions": [
+                              {
+                                "region": "r4",
+                                "slots": [
+                                  {
+                                    "slot": "s",
+                                    "regions": [
+                                      {
+                                        "region": "r5",
+                                        "slots": [
+                                          {
+                                            "slot": "s",
+                                            "widgets": [
+                                              "title"
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

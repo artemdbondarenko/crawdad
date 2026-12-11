@@ -8,7 +8,9 @@ import {
   type PairResponse,
   type RequestItem,
 } from "@crawdad/shared";
-import { render, type ChatConnection } from "./main";
+import { BUILTIN_LAYOUT } from "./layout/builtin";
+import { mountPage } from "./layout/mount";
+import type { ChatConnection } from "./widgets/widget";
 
 /** Plays the connection: the test decides what the conversation looks like and when it changes. */
 class FakeConnection implements ChatConnection {
@@ -18,13 +20,11 @@ class FakeConnection implements ChatConnection {
   stops = 0;
   accepts = true;
   started = 0;
-  private listener: ((conversation: Conversation) => void) | undefined;
+  private readonly listeners = new Set<(conversation: Conversation) => void>();
 
   subscribe(listener: (conversation: Conversation) => void): () => void {
-    this.listener = listener;
-    return () => {
-      this.listener = undefined;
-    };
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   send(text: string): boolean {
@@ -48,7 +48,7 @@ class FakeConnection implements ChatConnection {
 
   change(update: Partial<Conversation>): void {
     this.conversation = { ...this.conversation, ...update };
-    this.listener?.(this.conversation);
+    for (const listener of [...this.listeners]) listener(this.conversation);
   }
 }
 
@@ -142,7 +142,8 @@ function mount(): void {
   connection = new FakeConnection();
   pairing = new FakePairing();
   reloads = 0;
-  render(root, document, connection, {
+  mountPage(root, BUILTIN_LAYOUT, {
+    connection,
     fetch: pairing.fetch,
     reload: () => {
       reloads++;
@@ -171,7 +172,7 @@ afterEach(() => {
   history.replaceState(null, "", "/");
 });
 
-describe("render", () => {
+describe("the page with the built-in layout", () => {
   it("shows the client title in the page and in the window title", () => {
     expect(root.querySelector("h1")?.textContent).toBe("Crawdad (desktop)");
     expect(document.title).toBe("Crawdad (desktop)");
