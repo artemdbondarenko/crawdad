@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "head",
+            "widgets": [
+              "title",
+              "status"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

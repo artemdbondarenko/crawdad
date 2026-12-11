@@ -1,0 +1,73 @@
+import { pairDevice, pairingCodeFromHash, type Conversation } from "@crawdad/shared";
+import { PAIRING_STATES, Widget, type WidgetContext } from "./widget";
+
+/**
+ * `pairing`: the code field, the button and the error line (`SCREEN-1`). A `#pair=<code>` link only
+ * fills the code field and is removed from the address; the code is sent when the owner presses the
+ * button.
+ */
+export class PairingWidget extends Widget {
+  private readonly form = this.ownerDocument.createElement("form");
+
+  protected build({ connection, fetch }: WidgetContext): void {
+    const doc = this.ownerDocument;
+    const form = this.form;
+    form.dataset["role"] = "pairing";
+
+    const hint = doc.createElement("p");
+    hint.textContent = "Run crawdad pair on the computer with Crawdad and enter the code it shows.";
+
+    const code = doc.createElement("input");
+    code.name = "code";
+    code.inputMode = "numeric";
+    code.autocomplete = "one-time-code";
+    code.maxLength = 6;
+    code.placeholder = "6-digit code";
+    code.setAttribute("aria-label", "Pairing code");
+
+    const button = doc.createElement("button");
+    button.type = "submit";
+    button.textContent = "Pair this device";
+
+    const error = doc.createElement("p");
+    error.dataset["role"] = "pairing-error";
+    error.setAttribute("role", "alert");
+
+    form.append(hint, code, button, error);
+
+    const view = doc.defaultView;
+    const linked = view ? pairingCodeFromHash(view.location.hash) : undefined;
+    if (view && linked !== undefined) {
+      code.value = linked;
+      // Keeps the code out of bookmarks and the address bar; path and query stay.
+      const { pathname, search } = view.location;
+      view.history.replaceState(view.history.state, "", pathname + search);
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const entered = code.value.trim();
+      if (entered === "") {
+        error.textContent = "Enter the 6-digit code";
+        return;
+      }
+      error.textContent = "";
+      button.disabled = true;
+      void pairDevice(entered, fetch).then((result) => {
+        button.disabled = false;
+        if (result.paired) {
+          code.value = "";
+          connection.start();
+        } else {
+          error.textContent = result.error;
+        }
+      });
+    });
+
+    this.append(form);
+  }
+
+  protected override show(conversation: Conversation): void {
+    this.form.hidden = !PAIRING_STATES.has(conversation.state);
+  }
+}

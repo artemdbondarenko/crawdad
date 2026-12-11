@@ -320,9 +320,7 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PAGE-2`–`PAGE-4` | One function builds the whole page from six elements in the root; there are no widgets. | #92 |
-| `PAGE-5` | No test checks that scripts write no styles. | #92 |
-| `PAGE-6`, `LAYOUT-1`–`LAYOUT-6` | The page has no layout; nothing is loaded. | #92 |
+| `PAGE-6`, `LAYOUT-1` | The layout is built in; nothing is loaded, and there is no `layout.css`. | #92 |
 | `STYLE-2`, `STYLE-3` | One `style.css` without layers, with literal values. | #92 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |
 | `UIPKG-1`–`UIPKG-9` | The service serves no `/ui/`; `GET /ui/…` is `404`. | #92 |

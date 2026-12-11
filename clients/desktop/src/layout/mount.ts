@@ -1,0 +1,139 @@
+import { appTitle, type PairFetch } from "@crawdad/shared";
+import { defineWidgets, WIDGETS } from "../widgets/registry";
+import {
+  PAIRING_STATES,
+  type ChatConnection,
+  type Widget,
+  type WidgetContext,
+} from "../widgets/widget";
+import type { Layout, Region, WidgetId } from "./format";
+
+/** What the page needs; everything but the connection defaults to the browser's own. */
+export interface PageOptions {
+  readonly connection: ChatConnection;
+  readonly fetch?: PairFetch;
+  /** Loads the page again for New chat (`UI-16`); `location.reload()` by default. */
+  readonly reload?: () => void;
+  /** Evaluates the media of a variant (`LAYOUT-4`); `window.matchMedia` by default. */
+  readonly matchMedia?: (query: string) => MediaQueryList;
+}
+
+/** The containers of one slot with sub-screens, and the widgets of each (`LAYOUT-5`). */
+interface ScreenSlot {
+  readonly pairing: HTMLElement;
+  readonly chat: HTMLElement;
+  readonly pairingWidgets: readonly WidgetId[];
+  readonly chatWidgets: readonly WidgetId[];
+}
+
+/**
+ * Puts the page together in `root` by `layout`: regions and slots as containers with `data-region` and
+ * `data-slot`, the widgets the layout places and no other (`PAGE-3`), each created once and moved when
+ * the variant or the sub-screen changes (`PAGE-4`, `LAYOUT-4`, `LAYOUT-5`). Names of the layout reach
+ * the page only as values of `data-region`, `data-slot` and `data-widget` (`LAYOUT-6`).
+ */
+export function mountPage(root: HTMLElement, layout: Layout, options: PageOptions): void {
+  const doc = root.ownerDocument;
+  const view = doc.defaultView;
+  if (view) defineWidgets(view.customElements);
+  doc.title = appTitle("desktop");
+
+  const { connection } = options;
+  const context: WidgetContext = {
+    connection,
+    fetch: options.fetch,
+    reload: options.reload ?? (() => view?.location.reload()),
+  };
+
+  const made = new Map<WidgetId, Widget>();
+  const widget = (id: WidgetId): Widget => {
+    let element = made.get(id);
+    if (!element) {
+      element = doc.createElement(WIDGETS[id].tag) as Widget;
+      element.context = context;
+      element.dataset["widget"] = id;
+      made.set(id, element);
+    }
+    return element;
+  };
+
+  const matchMedia =
+    options.matchMedia ??
+    (view && typeof view.matchMedia === "function"
+      ? (query: string) => view.matchMedia(query)
+      : undefined);
+  const queries = layout.variants.map((variant) =>
+    variant.media === undefined ? undefined : matchMedia?.(variant.media),
+  );
+  // The last variant has no media, so one always matches.
+  const pick = (): number =>
+    layout.variants.findIndex(
+      (variant, index) => variant.media === undefined || queries[index]?.matches === true,
+    );
+
+  let pairingShown = PAIRING_STATES.has(connection.conversation.state);
+  let screenSlots: ScreenSlot[] = [];
+
+  const showScreens = (): void => {
+    for (const screens of screenSlots) {
+      screens.pairing.hidden = !pairingShown;
+      screens.chat.hidden = pairingShown;
+      // A widget on both sub-screens is one element: it goes to the one shown.
+      const [shown, ids] = pairingShown
+        ? [screens.pairing, screens.pairingWidgets]
+        : [screens.chat, screens.chatWidgets];
+      shown.append(...ids.map(widget));
+    }
+  };
+
+  const container = (key: "region" | "slot" | "screen", name: string): HTMLDivElement => {
+    const element = doc.createElement("div");
+    element.dataset[key] = name;
+    return element;
+  };
+
+  const region = (item: Region): HTMLElement => {
+    const element = container("region", item.region);
+    for (const held of item.slots) {
+      const slot = container("slot", held.slot);
+      if ("widgets" in held) slot.append(...held.widgets.map(widget));
+      else if ("regions" in held) slot.append(...held.regions.map(region));
+      else {
+        const pairing = container("screen", "pairing");
+        const chat = container("screen", "chat");
+        pairing.append(...held.screens.pairing.map(widget));
+        chat.append(...held.screens.chat.map(widget));
+        slot.append(pairing, chat);
+        screenSlots.push({
+          pairing,
+          chat,
+          pairingWidgets: held.screens.pairing,
+          chatWidgets: held.screens.chat,
+        });
+      }
+      element.append(slot);
+    }
+    return element;
+  };
+
+  let current = -1;
+  const build = (): void => {
+    const index = pick();
+    const variant = layout.variants[index];
+    if (index === current || !variant) return;
+    current = index;
+    screenSlots = [];
+    const tree = region(variant.root);
+    showScreens();
+    root.replaceChildren(tree);
+  };
+
+  build();
+  for (const query of queries) query?.addEventListener("change", build);
+  connection.subscribe((conversation) => {
+    const shown = PAIRING_STATES.has(conversation.state);
+    if (shown === pairingShown) return;
+    pairingShown = shown;
+    showScreens();
+  });
+}
