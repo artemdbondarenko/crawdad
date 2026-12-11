@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -8,6 +7,7 @@ import {
   type PairResponse,
   type RequestItem,
 } from "@crawdad/shared";
+import { declarationsOf, loadSheets, ruleFor as findRule } from "./css.test-helper";
 import { BUILTIN_LAYOUT } from "./layout/builtin";
 import { mountPage } from "./layout/mount";
 import type { ChatConnection } from "./widgets/widget";
@@ -117,18 +117,13 @@ function messages(): Array<{ kind: string | undefined; text: string }> {
 }
 
 /**
- * The declarations of the rule of `style.css` whose selector list contains `selector` exactly. The page
- * loads the sheet as a file (`HTTP-4`) and jsdom does not apply it, so tests read its text.
+ * The declarations of the rule of the page CSS whose selector list contains `selector` exactly, in any
+ * layer. The page loads its sheets as files (`HTTP-4`) and jsdom does not apply them, so tests parse them.
  */
-const styleSheet = readFileSync(join(import.meta.dirname, "style.css"), "utf8");
+const pageSheets = loadSheets(join(import.meta.dirname, "style.css"));
 
 function ruleFor(selector: string): string {
-  const rules = styleSheet.replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const match of rules.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    const selectors = (match[1] ?? "").split(",").map((part) => part.trim());
-    if (selectors.includes(selector)) return match[2] ?? "";
-  }
-  throw new Error(`style.css has no rule for ${selector}`);
+  return declarationsOf(findRule(pageSheets, selector));
 }
 
 function submit(text: string): void {
