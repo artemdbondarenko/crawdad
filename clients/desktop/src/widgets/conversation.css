@@ -1,38 +1,42 @@
-/* Loaded as a file: the service's Content-Security-Policy allows no inline style. */
+/*
+ * The conversation widget: entries, tool calls and requests. Every colour, font, size of text, radius,
+ * spacing and border comes from a token of base (STYLE-3); the page puts this file into the widgets layer.
+ */
 
 /* UI-17: texts keep their line breaks and spaces; long lines wrap instead of scrolling sideways. */
 li[data-kind] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 0.5em 0;
-  padding: 0.25em 0.5em;
+  margin: var(--cd-space) 0;
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
 }
 
 /* UI-19: the label of the kind stands on its own line, and every kind has a border of its own. */
 [data-role="kind-label"] {
   display: block;
-  font-size: 0.8em;
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.8);
   font-weight: bold;
 }
 
 li[data-kind="user"] {
-  border-left: 4px solid #2563eb;
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-user);
 }
 
 li[data-kind="agent"] {
-  border-left: 4px solid #6b7280;
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-agent);
 }
 
 li[data-kind="notice"] {
-  border-left: 4px dashed #b45309;
+  border-left: calc(var(--cd-border-width) * 4) dashed var(--cd-color-notice);
 }
 
 li[data-kind="error"] {
-  border-left: 4px double #b91c1c;
+  border-left: calc(var(--cd-border-width) * 4) double var(--cd-color-error);
 }
 
 [data-role="tool"] {
-  font-family: monospace;
+  font-family: var(--cd-font-mono);
   opacity: 0.8;
 }
 
@@ -43,27 +47,27 @@ li[data-kind="error"] {
 
 /* UI-12: nothing drawn in a request may cover what is around it. */
 [data-role="request"] {
-  border: 1px solid #888;
-  border-radius: 4px;
-  margin: 0.5em 0;
-  padding: 0.5em;
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  margin: var(--cd-space) 0;
+  padding: var(--cd-space);
   contain: paint;
 }
 
 [data-role="request-size"] {
-  font-size: 0.85em;
-  margin: 0 0 0.25em;
+  font-size: calc(var(--cd-font-size) * 0.85);
+  margin: 0 0 calc(var(--cd-space) / 2);
 }
 
 /* The size of details the service cut stands out, so the owner knows they do not see everything. */
 [data-role="request-size"][data-cut] {
-  color: #a33;
+  color: var(--cd-color-error);
   font-weight: bold;
 }
 
 [data-role="request-title"] {
   font-weight: bold;
-  margin: 0 0 0.5em;
+  margin: 0 0 var(--cd-space);
 }
 
 /* UI-12: all of the details, with no limit of height, before the buttons. */
@@ -76,13 +80,12 @@ li[data-kind="error"] {
 [data-role="collapsed"],
 [data-role="direction"],
 [data-role="cut"] {
-  background: #eee;
-  border: 1px dashed #888;
-  border-radius: 3px;
-  color: #555;
-  font-family: sans-serif;
-  font-size: 0.85em;
-  padding: 0 0.25em;
+  border: var(--cd-border-width) dashed var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  color: var(--cd-color-muted);
+  font-family: var(--cd-font-body);
+  font-size: calc(var(--cd-font-size) * 0.85);
+  padding: 0 calc(var(--cd-space) / 2);
 }
 
 /* A run of line breaks and the line about the cut each stand as a line of their own. */
@@ -90,33 +93,33 @@ li[data-kind="error"] {
 [data-role="cut"] {
   display: block;
   width: fit-content;
-  margin: 0.1em 0;
+  margin: calc(var(--cd-space) / 5) 0;
 }
 
 [data-role="cut"] {
-  color: #a33;
+  color: var(--cd-color-error);
 }
 
 [data-role="request-options"] button {
-  margin-right: 0.5em;
+  margin-right: var(--cd-space);
 }
 
 /* UI-12: allowing buttons look different from declining ones. */
 [data-role="request-options"] button[data-option-kind^="allow"] {
-  background: #1f7a3a;
-  border: 1px solid #1f7a3a;
-  color: #fff;
+  background: var(--cd-color-allow);
+  border: var(--cd-border-width) solid var(--cd-color-allow);
+  color: var(--cd-color-bg);
 }
 
 [data-role="request-options"] button[data-option-kind^="reject"] {
-  background: #fff;
-  border: 1px solid #a33;
-  color: #a33;
+  background: var(--cd-color-bg);
+  border: var(--cd-border-width) solid var(--cd-color-reject);
+  color: var(--cd-color-reject);
 }
 
 /* UI-13: the chosen option stays marked once the buttons are disabled. */
 [data-role="request-options"] button[data-chosen] {
-  outline: 3px solid #333;
+  outline: calc(var(--cd-border-width) * 3) solid var(--cd-color-fg);
 }
 
 [data-role="request-options"] button:disabled:not([data-chosen]) {

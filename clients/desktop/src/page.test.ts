@@ -120,7 +120,7 @@ function messages(): Array<{ kind: string | undefined; text: string }> {
  * The declarations of the rule of the page CSS whose selector list contains `selector` exactly, in any
  * layer. The page loads its sheets as files (`HTTP-4`) and jsdom does not apply them, so tests parse them.
  */
-const pageSheets = loadSheets(join(import.meta.dirname, "style.css"));
+const pageSheets = loadSheets(join(import.meta.dirname, "css", "page.css"));
 
 function ruleFor(selector: string): string {
   return declarationsOf(findRule(pageSheets, selector));
