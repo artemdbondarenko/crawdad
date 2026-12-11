@@ -1,13 +1,10 @@
 /*
  * The entry CSS of the page (STYLE-2). It is loaded as a file: the service's Content-Security-Policy
  * allows no inline style. The layers are declared first, so a later layer wins whatever the order of
- * the rules: the client's own rules in base and widgets, then the layout, then the style.
+ * the rules: the client's own rules in base and widgets, then the layout, then the style, which
+ * /assets/ui.css imports from the active UI package.
  */
 @layer base, widgets, layout, theme;
 
 @import "./base.css" layer(base);
 @import "../widgets/conversation.css" layer(widgets);
-
-/* The layout and the style of the package default, built into the client for now. */
-@import "../ui-default/layout.css" layer(layout);
-@import "../ui-default/style.css" layer(theme);

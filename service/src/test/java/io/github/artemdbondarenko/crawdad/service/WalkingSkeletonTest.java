@@ -109,6 +109,39 @@ class WalkingSkeletonTest {
     }
 
     @Test
+    @Tag("UIPKG-4")
+    @Tag("UIPKG-7")
+    @Tag("UIPKG-9")
+    @Tag("STYLE-2")
+    void sUipkg2ADeviceThatHasNotPairedGetsTheBuiltInPackage() throws Exception {
+        // No device key: the service serves the files of default from the built client (S-UIPKG-2).
+        HttpResponse<String> layout = get("/ui/layout.json");
+        assertThat(layout.statusCode()).isEqualTo(200);
+        assertThat(layout.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("application/json"));
+        assertThat(layout.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(layout.body()).contains("\"format\": 1").contains("\"conversation\"");
+
+        HttpResponse<String> style = get("/ui/style.css");
+        assertThat(style.statusCode()).isEqualTo(200);
+        assertThat(style.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("text/css"));
+
+        // The page imports the package into its layers from a file of its own (STYLE-2).
+        HttpResponse<String> imports = get("/assets/ui.css");
+        assertThat(imports.statusCode()).isEqualTo(200);
+        assertThat(imports.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).startsWith("text/css"));
+        assertThat(imports.body()).contains("@import url(\"/ui/layout.css\") layer(layout);")
+                .contains("@import url(\"/ui/style.css\") layer(theme);");
+    }
+
+    private HttpResponse<String> get(String path) throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(server.address().resolve(path)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     @Tag("MSG-15")
     @Tag("MSG-16")
     @Tag("MSG-17")

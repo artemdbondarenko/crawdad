@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   NEW_SESSION_NOTICE,
@@ -7,7 +6,7 @@ import {
   type PairResponse,
   type RequestItem,
 } from "@crawdad/shared";
-import { declarationsOf, loadSheets, ruleFor as findRule } from "./css.test-helper";
+import { declarationsOf, loadPage, ruleFor as findRule } from "./css.test-helper";
 import { BUILTIN_LAYOUT } from "./layout/builtin";
 import { mountPage } from "./layout/mount";
 import type { ChatConnection } from "./widgets/widget";
@@ -120,7 +119,7 @@ function messages(): Array<{ kind: string | undefined; text: string }> {
  * The declarations of the rule of the page CSS whose selector list contains `selector` exactly, in any
  * layer. The page loads its sheets as files (`HTTP-4`) and jsdom does not apply them, so tests parse them.
  */
-const pageSheets = loadSheets(join(import.meta.dirname, "css", "page.css"));
+const pageSheets = loadPage();
 
 function ruleFor(selector: string): string {
   return declarationsOf(findRule(pageSheets, selector));

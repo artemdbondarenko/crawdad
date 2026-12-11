@@ -321,7 +321,4 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LAYOUT-1` | `layout.css` of `default` is built in; the `layout.css` of a package is not loaded. | #92 |
-| `STYLE-2` | `layout.css` and `style.css` of `default` are inside the build; nothing is imported from `/ui/`. | #92 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |
-| `UIPKG-4`, `UIPKG-9` | The jar has no `default` package yet: `GET /ui/…` without the key of a paired device, or while the owner's layout is not valid, is `404`. | #92 |

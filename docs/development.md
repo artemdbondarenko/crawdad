@@ -148,6 +148,18 @@ directory, so a long data directory hits the limit too. The fix is the same: set
 **One service per OS user.** A second service of the same user does not start
 ("Crawdad is already running"). Services of two OS users on one machine are not supported.
 
+### The look of the page
+
+The page is put together from widgets placed by a layout and dressed by a style, which come in a
+UI package ([ADR-0010](adr/0010-client-ui-widgets-layouts-styles.md)). The built-in package
+`default` is in `clients/desktop/public/ui/`. To change the page without building anything, put a
+package of your own in `ui/<name>/` of the data directory (by default
+`~/.local/share/crawdad/ui/<name>/`): `layout.json`, and optionally `layout.css`, `style.css` and
+the fonts and pictures they use. The service uses `ui/current/`, or the only subfolder of `ui/`,
+and says at start which package is active. A paired device gets it under `/ui/`; changes to its
+files show on the next reload of the page, a change of the folder at the next start. The format
+and the rules are in [The client page](../specs/client-ui.md).
+
 ## Repository layout
 
 | Path | What it is |

@@ -1,7 +1,7 @@
 // Reads the CSS of the page for tests. The page loads its sheets as files (HTTP-4) and jsdom does not
 // apply them, so tests parse the text with postcss and look rules up by selector, inside any @layer.
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import postcss, { type AtRule, type Root, type Rule } from "postcss";
 
 /** One parsed file and the layer its `@import` put it in, if any. */
@@ -26,19 +26,37 @@ export function parseImport(params: string): { url: string; layer: string | unde
  * The file `entry` and, depth-first in the order of the cascade, every file it imports by a relative
  * URL. A file imported with `layer(name)` gets that layer, nested in the layer of the importing file.
  */
-export function loadSheets(entry: string, layer?: string): Sheet[] {
+export function loadSheets(entry: string, layer?: string, site?: string): Sheet[] {
   const root = postcss.parse(readFileSync(entry, "utf8"), { from: entry });
   if (layer !== undefined) importLayers.set(root, layer);
   const sheets: Sheet[] = [{ file: entry, root, layer }];
   root.walkAtRules("import", (rule) => {
     const target = parseImport(rule.params);
-    if (/^[a-z]+:|^\//i.test(target.url)) {
+    const fromSite = site !== undefined && /^\/[^/]/.test(target.url);
+    if (/^[a-z]+:|^\//i.test(target.url) && !fromSite) {
       throw new Error(`${entry} imports ${target.url}, which is not a relative path`);
     }
     const nested = joinLayers(layer, target.layer);
-    sheets.push(...loadSheets(resolve(dirname(entry), target.url), nested));
+    const file = fromSite ? join(site, target.url) : resolve(dirname(entry), target.url);
+    sheets.push(...loadSheets(file, nested, site));
   });
   return sheets;
+}
+
+const desktop = resolve(import.meta.dirname, "..");
+
+/** The folder whose files the page gets at `/` as they are, such as `/ui/` and `/assets/ui.css`. */
+export const PUBLIC = join(desktop, "public");
+
+/**
+ * Every sheet of the page in the order of its `<link>`s: the built entry `src/css/page.css`, then
+ * `/assets/ui.css` with the package `default` it imports from `/ui/`.
+ */
+export function loadPage(): Sheet[] {
+  return [
+    ...loadSheets(join(desktop, "src", "css", "page.css")),
+    ...loadSheets(join(PUBLIC, "assets", "ui.css"), undefined, PUBLIC),
+  ];
 }
 
 /** The rule whose selector list contains `selector` exactly; the last one when there are several. */
