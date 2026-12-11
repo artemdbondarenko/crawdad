@@ -23,6 +23,8 @@ import io.github.artemdbondarenko.crawdad.service.tls.CertificateWatcher;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.UnusableRootException;
 import io.github.artemdbondarenko.crawdad.service.tls.TlsMaterial.UnusableFileException;
+import io.github.artemdbondarenko.crawdad.service.ui.UiPackages;
+import io.github.artemdbondarenko.crawdad.service.ui.UiPackages.OwnPackage;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.System.Logger;
@@ -238,12 +240,13 @@ public final class CrawdadService {
             certificate = certificateSource.get();
             DeviceRegistry devices = DeviceRegistry.open(data, Clock.systemUTC());
             AgentAdapters.Chosen agent = chooseAgent(config, data);
+            Optional<OwnPackage> ui = UiPackages.choose(data.ui());
             ConnectionRegistry connections = new ConnectionRegistry();
             PairingCodes codes = new PairingCodes();
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
-                        connections, codes);
+                        connections, codes, ui);
             } catch (Exception e) {
                 control.close();
                 throw e;

@@ -4,14 +4,7 @@
     {
       "root": {
         "region": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "slots": [
-          {
-            "slot": "head",
-            "widgets": [
-              "title"
-            ]
-          }
-        ]
+        "slots": []
       }
     }
   ]

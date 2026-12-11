@@ -6,7 +6,7 @@
         "region": "app",
         "slots": [
           {
-            "slot": "s",
+            "slot": "main",
             "screens": {
               "pairing": [
                 "pairing"

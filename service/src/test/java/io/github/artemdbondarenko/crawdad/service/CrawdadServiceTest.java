@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.NetworkCertificate;
 import io.github.artemdbondarenko.crawdad.service.control.ControlSocket;
+import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
+import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectoryFixture;
 import io.github.artemdbondarenko.crawdad.service.storage.InstanceLock;
@@ -37,6 +39,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
@@ -118,6 +121,24 @@ class CrawdadServiceTest {
         try (SocketChannel devices = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
             assertThat(line(send(devices, "{\"op\":\"devices\"}"))).startsWith("{\"devices\":[{\"name\":\"laptop\",");
         }
+    }
+
+    @Test
+    @Tag("UIPKG-2")
+    @Tag("UIPKG-4")
+    void theServiceServesTheOwnersPackageItChoseAtStart() throws Exception {
+        Path current = Files.createDirectories(data().ui().resolve("current"));
+        Files.copy(Path.of("../protocol/schema/examples/ui-layout/valid/default.json"), current.resolve("layout.json"));
+        Files.writeString(current.resolve("style.css"), "body { color: white; }");
+        String key = DeviceRegistry.open(data(), Clock.systemUTC()).add("laptop", Listener.LOOPBACK).key();
+
+        server = run("--port", "0");
+
+        HttpResponse<String> style = HTTP.send(HttpRequest.newBuilder(server.address().resolve("/ui/style.css"))
+                .header("Cookie", "crawdad_device_" + server.address().getPort() + "=" + key).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(style.statusCode()).isEqualTo(200);
+        assertThat(style.body()).isEqualTo("body { color: white; }");
     }
 
     @Test

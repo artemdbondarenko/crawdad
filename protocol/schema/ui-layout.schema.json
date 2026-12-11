@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Crawdad layout format 1",
+  "description": "layout.json of a UI package (specs/client-ui.md, LAYOUT-2). It holds only names: no markup, no address and no style. A reader also refuses what this schema cannot express (LAYOUT-3): the same widget twice in one variant and sub-screen, more than 4 levels of regions, more than 64 regions and slots in the whole file, and media in the last variant.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "variants"],
+  "properties": {
+    "format": { "const": 1 },
+    "variants": {
+      "description": "The first variant whose media matches is used, or the last one, which has no media (LAYOUT-4).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/Variant" }
+    }
+  },
+  "$defs": {
+    "Name": {
+      "description": "The name of a region or a slot; it reaches the page only as a value of data-region or data-slot (LAYOUT-6).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "WidgetId": {
+      "description": "A widget the client has (PAGE-2).",
+      "enum": ["title", "status", "new-chat", "pairing", "conversation", "composer"]
+    },
+    "Widgets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/WidgetId" }
+    },
+    "Variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root"],
+      "properties": {
+        "media": { "description": "A media query; absent in the last variant.", "type": "string" },
+        "root": { "$ref": "#/$defs/Region" }
+      }
+    },
+    "Region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "slots"],
+      "properties": {
+        "region": { "$ref": "#/$defs/Name" },
+        "slots": { "type": "array", "items": { "$ref": "#/$defs/Slot" } }
+      }
+    },
+    "Slot": {
+      "description": "A slot has exactly one of widgets, regions and screens.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot"],
+      "properties": {
+        "slot": { "$ref": "#/$defs/Name" },
+        "widgets": { "$ref": "#/$defs/Widgets" },
+        "regions": { "type": "array", "items": { "$ref": "#/$defs/Region" } },
+        "screens": { "$ref": "#/$defs/Screens" }
+      },
+      "oneOf": [
+        { "required": ["widgets"] },
+        { "required": ["regions"] },
+        { "required": ["screens"] }
+      ]
+    },
+    "Screens": {
+      "description": "The widgets of the pairing screen and of the chat (LAYOUT-5).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pairing", "chat"],
+      "properties": {
+        "pairing": { "$ref": "#/$defs/Widgets" },
+        "chat": { "$ref": "#/$defs/Widgets" }
+      }
+    }
+  }
+}

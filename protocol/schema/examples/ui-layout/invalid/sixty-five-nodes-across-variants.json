@@ -1,0 +1,272 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "media": "(min-width: 48rem)",
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "s0",
+            "widgets": []
+          },
+          {
+            "slot": "s1",
+            "widgets": []
+          },
+          {
+            "slot": "s2",
+            "widgets": []
+          },
+          {
+            "slot": "s3",
+            "widgets": []
+          },
+          {
+            "slot": "s4",
+            "widgets": []
+          },
+          {
+            "slot": "s5",
+            "widgets": []
+          },
+          {
+            "slot": "s6",
+            "widgets": []
+          },
+          {
+            "slot": "s7",
+            "widgets": []
+          },
+          {
+            "slot": "s8",
+            "widgets": []
+          },
+          {
+            "slot": "s9",
+            "widgets": []
+          },
+          {
+            "slot": "s10",
+            "widgets": []
+          },
+          {
+            "slot": "s11",
+            "widgets": []
+          },
+          {
+            "slot": "s12",
+            "widgets": []
+          },
+          {
+            "slot": "s13",
+            "widgets": []
+          },
+          {
+            "slot": "s14",
+            "widgets": []
+          },
+          {
+            "slot": "s15",
+            "widgets": []
+          },
+          {
+            "slot": "s16",
+            "widgets": []
+          },
+          {
+            "slot": "s17",
+            "widgets": []
+          },
+          {
+            "slot": "s18",
+            "widgets": []
+          },
+          {
+            "slot": "s19",
+            "widgets": []
+          },
+          {
+            "slot": "s20",
+            "widgets": []
+          },
+          {
+            "slot": "s21",
+            "widgets": []
+          },
+          {
+            "slot": "s22",
+            "widgets": []
+          },
+          {
+            "slot": "s23",
+            "widgets": []
+          },
+          {
+            "slot": "s24",
+            "widgets": []
+          },
+          {
+            "slot": "s25",
+            "widgets": []
+          },
+          {
+            "slot": "s26",
+            "widgets": []
+          },
+          {
+            "slot": "s27",
+            "widgets": []
+          },
+          {
+            "slot": "s28",
+            "widgets": []
+          },
+          {
+            "slot": "s29",
+            "widgets": []
+          },
+          {
+            "slot": "s30",
+            "widgets": []
+          }
+        ]
+      }
+    },
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "s0",
+            "widgets": []
+          },
+          {
+            "slot": "s1",
+            "widgets": []
+          },
+          {
+            "slot": "s2",
+            "widgets": []
+          },
+          {
+            "slot": "s3",
+            "widgets": []
+          },
+          {
+            "slot": "s4",
+            "widgets": []
+          },
+          {
+            "slot": "s5",
+            "widgets": []
+          },
+          {
+            "slot": "s6",
+            "widgets": []
+          },
+          {
+            "slot": "s7",
+            "widgets": []
+          },
+          {
+            "slot": "s8",
+            "widgets": []
+          },
+          {
+            "slot": "s9",
+            "widgets": []
+          },
+          {
+            "slot": "s10",
+            "widgets": []
+          },
+          {
+            "slot": "s11",
+            "widgets": []
+          },
+          {
+            "slot": "s12",
+            "widgets": []
+          },
+          {
+            "slot": "s13",
+            "widgets": []
+          },
+          {
+            "slot": "s14",
+            "widgets": []
+          },
+          {
+            "slot": "s15",
+            "widgets": []
+          },
+          {
+            "slot": "s16",
+            "widgets": []
+          },
+          {
+            "slot": "s17",
+            "widgets": []
+          },
+          {
+            "slot": "s18",
+            "widgets": []
+          },
+          {
+            "slot": "s19",
+            "widgets": []
+          },
+          {
+            "slot": "s20",
+            "widgets": []
+          },
+          {
+            "slot": "s21",
+            "widgets": []
+          },
+          {
+            "slot": "s22",
+            "widgets": []
+          },
+          {
+            "slot": "s23",
+            "widgets": []
+          },
+          {
+            "slot": "s24",
+            "widgets": []
+          },
+          {
+            "slot": "s25",
+            "widgets": []
+          },
+          {
+            "slot": "s26",
+            "widgets": []
+          },
+          {
+            "slot": "s27",
+            "widgets": []
+          },
+          {
+            "slot": "s28",
+            "widgets": []
+          },
+          {
+            "slot": "s29",
+            "widgets": []
+          },
+          {
+            "slot": "s30",
+            "widgets": []
+          },
+          {
+            "slot": "s31",
+            "widgets": []
+          }
+        ]
+      }
+    }
+  ]
+}
