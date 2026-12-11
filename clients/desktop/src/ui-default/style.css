@@ -1,0 +1,23 @@
+/* The style of default: the simplest look, close to the page before layers. No @layer here (STYLE-2). */
+[data-role="status"] {
+  color: var(--cd-color-muted);
+}
+
+[data-role="messages"] {
+  list-style: none;
+  padding: 0;
+}
+
+[data-role="chat"] textarea {
+  display: block;
+  width: 100%;
+  min-height: 4lh;
+  margin-bottom: var(--cd-space);
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: var(--cd-space);
+}
+
+[data-role="chat"] textarea:focus-visible {
+  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+}

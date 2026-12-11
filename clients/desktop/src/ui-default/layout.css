@@ -1,0 +1,4 @@
+/* The layout of default: one column with some room around it. No @layer here (STYLE-2). */
+[data-region="app"] {
+  padding: var(--cd-space) calc(var(--cd-space) * 2);
+}

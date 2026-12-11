@@ -1,0 +1,59 @@
+/*
+ * The base layer: a small reset and a value for every shared token (STYLE-3). Widgets take their
+ * colours, fonts, sizes, radii, spacing and borders only from these tokens; a style may change them.
+ */
+:root {
+  --cd-color-bg: #fff;
+  --cd-color-fg: #111;
+  --cd-color-muted: #555;
+  --cd-color-accent: #2563eb;
+  --cd-color-border: #888;
+  --cd-color-allow: #1f7a3a;
+  --cd-color-reject: #a33;
+  --cd-color-user: #2563eb;
+  --cd-color-agent: #6b7280;
+  --cd-color-notice: #b45309;
+  --cd-color-error: #b91c1c;
+  --cd-font-body: system-ui, sans-serif;
+  --cd-font-mono: ui-monospace, monospace;
+  --cd-font-size: 1rem;
+  --cd-line-height: 1.4;
+  --cd-radius: 4px;
+  --cd-space: 0.5rem;
+  --cd-border-width: 1px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--cd-color-bg);
+  color: var(--cd-color-fg);
+  font-family: var(--cd-font-body);
+  font-size: var(--cd-font-size);
+  line-height: var(--cd-line-height);
+}
+
+/* Widgets are custom elements, inline unless told otherwise; each one is a block of the page. */
+[data-widget] {
+  display: block;
+}
+
+/* Hidden stays hidden whatever a later layer says: important rules of base win over every layer. */
+[hidden] {
+  display: none !important;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+pre {
+  font-family: var(--cd-font-mono);
+}
