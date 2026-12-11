@@ -46,8 +46,8 @@ Covers: `PAIR-1`, `PAIR-6`, `PAIR-7`, `KEY-1`, `KEY-2`, `KEY-6`, `SCREEN-1`, `SC
 1. The owner opens `http://127.0.0.1:8460/` in a browser that has not been paired. The page asks
    `GET /device`, gets `401` and shows the pairing screen instead of the conversation.
 2. The owner gets a code on the service machine, `123456`, and enters it on the page.
-3. The page sends it; the service answers `204` and sets the key cookie. The page shows the
-   conversation.
+3. The page sends it; the service answers `204` and sets the key cookie. The page loads again and
+   shows the conversation.
 4. The owner reloads the page and restarts the browser. The page asks `GET /device`, gets `200`,
    and goes straight to the conversation; no code is asked again.
 
@@ -221,8 +221,9 @@ Covers: `KEY-2`.
   stay empty.
 - **SCREEN-3.** The client MUST send a code only when the user presses **Pair this device**, never
   by itself.
-- **SCREEN-4.** On `204` the client MUST leave the pairing screen and connect. On `401` it MUST say
-  that the code is not valid and keep the screen.
+- **SCREEN-4.** On `204` the client MUST leave the pairing screen and connect. It does so by loading
+  the page again, so that the page takes the UI package of the owner ([`UIPKG-4`](client-ui.md)). On
+  `401` it MUST say that the code is not valid and keep the screen.
 - **SCREEN-5.** On any other answer of `POST /pair` — `403`, `5xx` or another code — the client MUST
   say that the service refused the pairing; when no answer comes, that the service could not be
   reached. In both cases it MUST keep the screen and MUST NOT send the code again by itself. The

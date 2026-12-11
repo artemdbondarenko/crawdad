@@ -4,12 +4,12 @@ import { PAIRING_STATES, Widget, type WidgetContext } from "./widget";
 /**
  * `pairing`: the code field, the button and the error line (`SCREEN-1`). A `#pair=<code>` link only
  * fills the code field and is removed from the address; the code is sent when the owner presses the
- * button.
+ * button. After pairing, the page loads again.
  */
 export class PairingWidget extends Widget {
   private readonly form = this.ownerDocument.createElement("form");
 
-  protected build({ connection, fetch }: WidgetContext): void {
+  protected build({ fetch, reload }: WidgetContext): void {
     const doc = this.ownerDocument;
     const form = this.form;
     form.dataset["role"] = "pairing";
@@ -56,8 +56,9 @@ export class PairingWidget extends Widget {
       void pairDevice(entered, fetch).then((result) => {
         button.disabled = false;
         if (result.paired) {
-          code.value = "";
-          connection.start();
+          // SCREEN-4, UIPKG-4: the page loads again with the key, takes the owner's UI package and
+          // connects.
+          reload();
         } else {
           error.textContent = result.error;
         }

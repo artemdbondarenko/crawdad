@@ -957,7 +957,7 @@ describe("pairing screen", () => {
     expect(location.hash).toBe("#section");
   });
 
-  it("SCREEN-3, SCREEN-4: pairs on the button and starts the connection, then the chat returns", async () => {
+  it("SCREEN-3, SCREEN-4, S-UIPKG-2: pairs on the button, then loads the page again", async () => {
     history.replaceState(null, "", "/#pair=123456");
     mount();
     connection.change({ state: "unpaired" });
@@ -967,17 +967,12 @@ describe("pairing screen", () => {
     expect(pairing.codes).toEqual(["123456"]);
     expect(pairButton().disabled).toBe(true);
 
-    // The service accepts it: the connection starts again.
+    // The service accepts it: the page loads again, now with the key, so it takes the owner's UI
+    // package and connects as a paired device; it does not connect from the old page.
     await pairing.respond(204);
-    expect(connection.started).toBe(1);
+    expect(reloads).toBe(1);
+    expect(connection.started).toBe(0);
     expect(pairingError().textContent).toBe("");
-    expect(codeField().value).toBe("");
-
-    // The connection reports the new session: the chat is back.
-    connection.change({ state: "connected", canSend: true });
-    expect(pairingForm().hidden).toBe(true);
-    expect(chatForm().hidden).toBe(false);
-    expect(input().disabled).toBe(false);
   });
 
   it("SCREEN-4: says the code is invalid or expired on 401 and lets the owner try again", async () => {
