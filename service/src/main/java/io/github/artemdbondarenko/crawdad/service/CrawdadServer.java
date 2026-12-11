@@ -305,9 +305,10 @@ public final class CrawdadServer {
             container.setIdleTimeout(heartbeat.jettyIdleTimeout());
             container.addMapping(WEBSOCKET_PATH, crawdad::createWebSocket);
         });
-        // Pairing answers carry the security headers of the page too.
-        webSocket.setHandler(new SecurityHeaders(new PairingHandler(new KnownPaths(files, root), codes, devices,
-                crawdad::siteFor)));
+        // Pairing answers carry the security headers of the page too. Every other GET passes the Host check
+        // (HTTP-5) before it reaches the files.
+        webSocket.setHandler(new SecurityHeaders(new PairingHandler(
+                new HostCheck(new KnownPaths(files, root), crawdad::siteFor), codes, devices, crawdad::siteFor)));
         server.setHandler(webSocket);
 
         // Ctrl+C or a stop signal closes the port and open connections cleanly.

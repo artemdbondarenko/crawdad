@@ -577,4 +577,3 @@ The exact format of each message is the JSON Schema
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `HTTP-1` | `GET /ui/<path>` is `404`. | #92 |
-| `HTTP-5` | Only `GET /device` checks `Host` and `Origin`; the page and its files are served to any `Host`. | #92 |
