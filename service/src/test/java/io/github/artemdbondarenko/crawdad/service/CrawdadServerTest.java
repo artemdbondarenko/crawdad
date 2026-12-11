@@ -134,6 +134,12 @@ class CrawdadServerTest {
         // An empty segment is a path like any other the table does not list.
         assertThat(status("GET //")).startsWith("HTTP/1.1 404");
         assertThat(status("GET //index.html")).startsWith("HTTP/1.1 404");
+        // So is an ambiguous path, which names no file of the client (UIPKG-5 says so for /ui/).
+        assertThat(status("GET /assets/x%2fapp.js")).startsWith("HTTP/1.1 404");
+        assertThat(status("GET /assets/%2e/app.js")).startsWith("HTTP/1.1 404");
+        assertThat(status("GET /assets\\app.js")).startsWith("HTTP/1.1 404");
+        assertThat(status("GET /assets/%2e%2e/index.html")).startsWith("HTTP/1.1 404");
+        assertThat(status("GET /pair%2f")).startsWith("HTTP/1.1 404");
         // Only GET serves the page and its files.
         assertThat(status("OPTIONS /")).startsWith("HTTP/1.1 404");
         assertThat(status("OPTIONS /assets/app.js")).startsWith("HTTP/1.1 404");

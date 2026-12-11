@@ -18,6 +18,8 @@ import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.ServerCertificate;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.UnusableRootException;
 import io.github.artemdbondarenko.crawdad.service.tls.TlsMaterial;
 import io.github.artemdbondarenko.crawdad.service.tls.TlsMaterial.UnusableFileException;
+import io.github.artemdbondarenko.crawdad.service.ui.UiPackageHandler;
+import io.github.artemdbondarenko.crawdad.service.ui.UiPackages.OwnPackage;
 import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -271,6 +273,24 @@ public final class CrawdadServer {
     static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
             PairingCodes codes, Heartbeat heartbeat) throws Exception {
+        return start(config, staticRoot, adapter, certificate, devices, connections, codes, heartbeat,
+                Optional.empty());
+    }
+
+    /**
+     * As {@link #start(ServiceConfig, String, AgentAdapter, Optional, DeviceRegistry, ConnectionRegistry,
+     * PairingCodes)}, serving {@code ui}, the owner's UI package, under {@code /ui/} to paired devices and
+     * {@code ui/} of {@code staticRoot}, the built-in {@code default}, to everyone else ({@code UIPKG-4}).
+     */
+    static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
+            Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
+            PairingCodes codes, Optional<OwnPackage> ui) throws Exception {
+        return start(config, staticRoot, adapter, certificate, devices, connections, codes, Heartbeat.DEFAULT, ui);
+    }
+
+    private static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
+            Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
+            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui) throws Exception {
         boolean hasNetworkAddress = !config.host().equals(ServiceConfig.DEFAULT_HOST);
         if (hasNetworkAddress != certificate.isPresent()) {
             throw new IllegalArgumentException(hasNetworkAddress
@@ -305,10 +325,16 @@ public final class CrawdadServer {
             container.setIdleTimeout(heartbeat.jettyIdleTimeout());
             container.addMapping(WEBSOCKET_PATH, crawdad::createWebSocket);
         });
+        // The built-in UI package; the service may have none yet.
+        Resource defaultUi = root.resolve("ui/");
+        UiPackageHandler uiPackages = new UiPackageHandler(new KnownPaths(files, root), ui,
+                defaultUi != null && defaultUi.isDirectory() ? defaultUi : null,
+                request -> PairingHandler.deviceOf(request,
+                        crawdad.siteFor(request.getConnectionMetaData().getConnector()), devices).isPresent());
         // Pairing answers carry the security headers of the page too. Every other GET passes the Host check
-        // (HTTP-5) before it reaches the files.
+        // (HTTP-5) before it reaches the files and the UI packages.
         webSocket.setHandler(new SecurityHeaders(new PairingHandler(
-                new HostCheck(new KnownPaths(files, root), crawdad::siteFor), codes, devices, crawdad::siteFor)));
+                new HostCheck(uiPackages, crawdad::siteFor), codes, devices, crawdad::siteFor)));
         server.setHandler(webSocket);
 
         // Ctrl+C or a stop signal closes the port and open connections cleanly.
@@ -461,12 +487,21 @@ public final class CrawdadServer {
     }
 
     /**
-     * The HTTP settings of both addresses. A path with an empty segment, such as {@code //}, reaches the handlers,
-     * which answer it 404 like any path {@code HTTP-1} does not list, instead of the 400 Jetty writes by default.
+     * The HTTP settings of both addresses. An ambiguous path, such as {@code //}, an encoded {@code /}, {@code \}
+     * or dot segment, or a character a path may not hold, such as a backslash, reaches the handlers, which answer
+     * it 404 like any path {@code HTTP-1} does not list ({@code UIPKG-5}), instead of the 400 Jetty writes by
+     * default. No handler serves a file for it.
      */
     private static HttpConfiguration httpConfiguration() {
         HttpConfiguration http = new HttpConfiguration();
-        http.setUriCompliance(UriCompliance.DEFAULT.with("HTTP-1", UriCompliance.Violation.AMBIGUOUS_EMPTY_SEGMENT));
+        http.setUriCompliance(UriCompliance.DEFAULT.with("HTTP-1",
+                UriCompliance.Violation.AMBIGUOUS_EMPTY_SEGMENT,
+                UriCompliance.Violation.AMBIGUOUS_PATH_SEGMENT,
+                UriCompliance.Violation.AMBIGUOUS_PATH_SEPARATOR,
+                UriCompliance.Violation.AMBIGUOUS_PATH_PARAMETER,
+                UriCompliance.Violation.AMBIGUOUS_PATH_ENCODING,
+                UriCompliance.Violation.SUSPICIOUS_PATH_CHARACTERS,
+                UriCompliance.Violation.ILLEGAL_PATH_CHARACTERS));
         return http;
     }
 

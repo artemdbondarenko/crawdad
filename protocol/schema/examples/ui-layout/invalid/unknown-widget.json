@@ -7,9 +7,15 @@
         "slots": [
           {
             "slot": "main",
-            "widgets": [
-              "chat-lst"
-            ]
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "chat-lst",
+                "composer"
+              ]
+            }
           }
         ]
       }

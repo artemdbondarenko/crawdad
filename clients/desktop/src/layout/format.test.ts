@@ -7,10 +7,21 @@ import { checkLayout } from "./format";
 /** The examples of layout format 1, shared with the service. */
 const examples = join(import.meta.dirname, "../../../../protocol/schema/examples/ui-layout");
 
-function read(kind: "valid" | "invalid"): Array<[string, unknown]> {
+function read(kind: "valid" | "invalid"): Array<[string, string]> {
   return readdirSync(join(examples, kind))
     .filter((file) => file.endsWith(".json"))
-    .map((file) => [file, JSON.parse(readFileSync(join(examples, kind, file), "utf8")) as unknown]);
+    .map((file) => [file, readFileSync(join(examples, kind, file), "utf8")]);
+}
+
+/** Parses the text as the page will and checks it; text that is not JSON is refused before the check. */
+function check(text: string): ReturnType<typeof checkLayout> {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { refused: "not JSON" };
+  }
+  return checkLayout(json);
 }
 
 /** The example of the spec, section "Layout format 1". */
@@ -23,17 +34,24 @@ const specExample = (): unknown => {
 };
 
 describe("checkLayout", () => {
-  it.each(read("valid"))("LAYOUT-2: accepts %s", (_file, json) => {
-    const check = checkLayout(json);
-    expect(check.refused).toBeUndefined();
-    expect(check.layout).toEqual(json);
+  it.each(read("valid"))("LAYOUT-2: accepts %s", (_file, text) => {
+    const result = check(text);
+    expect(result.refused).toBeUndefined();
+    expect(result.layout).toEqual(JSON.parse(text));
   });
 
-  it.each(read("invalid"))("LAYOUT-3: refuses %s with a reason", (_file, json) => {
-    const check = checkLayout(json);
-    expect(check.layout).toBeUndefined();
-    expect(check.refused).toMatch(/\w/);
-  });
+  // JSON.parse keeps the last of duplicate keys, so the page cannot see them; the service refuses
+  // such a file and serves `default` instead (`UIPKG-8`), so the page never gets it.
+  const seenOnlyByTheService = new Set(["duplicate-key.json"]);
+
+  it.each(read("invalid").filter(([file]) => !seenOnlyByTheService.has(file)))(
+    "LAYOUT-3: refuses %s with a reason",
+    (_file, text) => {
+      const result = check(text);
+      expect(result.layout).toBeUndefined();
+      expect(result.refused).toMatch(/\w/);
+    },
+  );
 
   it("LAYOUT-2, UIPKG-9: accepts the built-in layout", () => {
     expect(checkLayout(BUILTIN_LAYOUT).layout).toEqual(BUILTIN_LAYOUT);

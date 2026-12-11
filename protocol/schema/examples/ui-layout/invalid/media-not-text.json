@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "media": 1,
+      "root": {
+        "region": "app",
+        "slots": []
+      }
+    },
+    {
+      "root": {
+        "region": "app",
+        "slots": []
+      }
+    }
+  ]
+}

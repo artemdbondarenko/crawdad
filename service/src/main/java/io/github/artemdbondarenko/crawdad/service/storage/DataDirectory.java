@@ -54,6 +54,11 @@ public record DataDirectory(Path data, Path runtime) {
         Objects.requireNonNull(runtime, "runtime");
     }
 
+    /** The folder of the owner's UI packages; the service only reads it ({@code UIPKG-1}). */
+    public Path ui() {
+        return data.resolve("ui");
+    }
+
     /** The service's lookup: warns when the control socket cannot go under {@code XDG_RUNTIME_DIR}. */
     public static DataDirectory fromEnvironment() {
         return fromEnvironment(System.getenv());

@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "media": "(min-width: 48rem)",
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "head",
+            "widgets": [
+              "title",
+              "status",
+              "new-chat"
+            ]
+          },
+          {
+            "slot": "main",
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "conversation",
+                "composer"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "main",
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "status",
+                "conversation",
+                "composer"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

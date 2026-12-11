@@ -251,8 +251,9 @@ Covers: `PAGE-3`.
 
 ### Layout format 1
 
-`layout.json` is one JSON object. The machine-readable schema will be
-`protocol/schema/ui-layout.schema.json`; until it exists, this table is the format.
+`layout.json` is one JSON object. The machine-readable schema is
+[`protocol/schema/ui-layout.schema.json`](../protocol/schema/ui-layout.schema.json); the limits of `LAYOUT-3`
+that a schema does not express are checked by the reader. This table is the format in short.
 
 | Key | Where | Value |
 |---|---|---|
@@ -323,4 +324,4 @@ And the `layout.css` that places its slots:
 | `LAYOUT-1` | `layout.css` of `default` is built in; the `layout.css` of a package is not loaded. | #92 |
 | `STYLE-2` | `layout.css` and `style.css` of `default` are inside the build; nothing is imported from `/ui/`. | #92 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |
-| `UIPKG-1`–`UIPKG-9` | The service serves no `/ui/`; `GET /ui/…` is `404`. | #92 |
+| `UIPKG-4`, `UIPKG-9` | The jar has no `default` package yet: `GET /ui/…` without the key of a paired device, or while the owner's layout is not valid, is `404`. | #92 |

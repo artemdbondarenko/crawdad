@@ -6,31 +6,31 @@
         "region": "r1",
         "slots": [
           {
-            "slot": "s",
+            "slot": "s1",
             "regions": [
               {
                 "region": "r2",
                 "slots": [
                   {
-                    "slot": "s",
+                    "slot": "s2",
                     "regions": [
                       {
                         "region": "r3",
                         "slots": [
                           {
-                            "slot": "s",
+                            "slot": "s3",
                             "regions": [
                               {
                                 "region": "r4",
                                 "slots": [
                                   {
-                                    "slot": "s",
+                                    "slot": "s4",
                                     "regions": [
                                       {
                                         "region": "r5",
                                         "slots": [
                                           {
-                                            "slot": "s",
+                                            "slot": "leaf",
                                             "widgets": [
                                               "title"
                                             ]

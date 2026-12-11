@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "head",
+            "widgets": [
+              "status"
+            ]
+          },
+          {
+            "slot": "main",
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "status",
+                "conversation"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

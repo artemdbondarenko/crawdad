@@ -48,6 +48,10 @@
       <resource>
         <directory>schema</directory>
         <targetPath>io/github/artemdbondarenko/crawdad/protocol</targetPath>
+        <!-- Examples are test fixtures, read from here by the tests of every module. -->
+        <excludes>
+          <exclude>examples/**</exclude>
+        </excludes>
       </resource>
     </resources>
   </build>

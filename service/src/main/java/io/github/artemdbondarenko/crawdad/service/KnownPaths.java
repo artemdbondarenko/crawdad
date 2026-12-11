@@ -11,7 +11,7 @@ import org.eclipse.jetty.util.resource.Resource;
  * Passes to the files of the client only the requests the table of {@code HTTP-1} lists for them: {@code GET} of
  * {@code /}, {@code /index.html} and {@code /assets/<file>}, and of the directory {@code /assets} that
  * {@code HTTP-2} answers. Every other request is left unhandled, so the server answers it {@code 404}: another
- * method, a file followed by a slash, an empty segment such as {@code //}.
+ * method, a file followed by a slash, an ambiguous path such as {@code //} or an encoded {@code /}.
  */
 final class KnownPaths extends Handler.Wrapper {
 
@@ -27,7 +27,8 @@ final class KnownPaths extends Handler.Wrapper {
 
     @Override
     public boolean handle(Request request, Response response, Callback callback) throws Exception {
-        if (!HttpMethod.GET.is(request.getMethod()) || !isKnown(Request.getPathInContext(request))) {
+        if (!HttpMethod.GET.is(request.getMethod()) || request.getHttpURI().hasViolations()
+                || !isKnown(Request.getPathInContext(request))) {
             return false;
         }
         return super.handle(request, response, callback);

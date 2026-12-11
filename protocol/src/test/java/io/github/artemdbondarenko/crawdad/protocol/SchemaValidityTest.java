@@ -12,15 +12,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class SchemaValidityTest {
 
     private static final Path PROTOCOL_SCHEMA = Path.of("schema", "crawdad-protocol.schema.json");
+    private static final Path LAYOUT_SCHEMA = Path.of("schema", "ui-layout.schema.json");
 
     @Test
     void protocolSchemaConformsToDraft202012() throws IOException {
         List<Error> errors = validateAgainstMetaSchema(Files.readString(PROTOCOL_SCHEMA));
+
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    @Tag("LAYOUT-2")
+    void layoutSchemaConformsToDraft202012() throws IOException {
+        List<Error> errors = validateAgainstMetaSchema(Files.readString(LAYOUT_SCHEMA));
 
         assertThat(errors).isEmpty();
     }

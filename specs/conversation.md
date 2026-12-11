@@ -581,4 +581,3 @@ The exact format of each message is the JSON Schema
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `MSG-3` | `session.started` has no `markdown_version`, and the schema does not allow it. | |
-| `HTTP-1` | `GET /ui/<path>` is `404`. | #92 |
