@@ -642,9 +642,11 @@ describe("tool calls, requests and Stop", () => {
     expect(find<HTMLElement>("pre[data-role=request-details]").textContent).toBe(
       "The fake agent asks to run: echo hello",
     );
-    expect(optionButtons().map((choice) => [choice.textContent, choice.className])).toEqual([
-      ["Allow", "allow"],
-      ["Decline", "reject"],
+    expect(
+      optionButtons().map((choice) => [choice.textContent, choice.dataset["optionKind"]]),
+    ).toEqual([
+      ["Allow", "allow_once"],
+      ["Decline", "reject_once"],
     ]);
     // The request sits inside its answer.
     expect(find<HTMLElement>("[data-kind=agent] [data-role=request]")).toBeTruthy();
@@ -659,7 +661,7 @@ describe("tool calls, requests and Stop", () => {
     expect(connection.answers).toEqual([["r1", "allow"]]);
   });
 
-  it("UI-12: buttons of every allowing kind differ from those of every declining kind", () => {
+  it("STYLE-4, UI-12: every button of a request carries data-option-kind and no class", () => {
     connection.change({
       entries: [
         answer([
@@ -675,12 +677,27 @@ describe("tool calls, requests and Stop", () => {
       ],
     });
 
-    expect(optionButtons().map((choice) => choice.className)).toEqual([
-      "allow",
-      "allow",
-      "reject",
-      "reject",
+    expect(optionButtons().map((choice) => choice.dataset["optionKind"])).toEqual([
+      "allow_once",
+      "allow_always",
+      "reject_once",
+      "reject_always",
     ]);
+    expect(optionButtons().map((choice) => choice.hasAttribute("class"))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("STYLE-4, UI-12: the sheet styles allowing buttons apart from declining ones by data-option-kind", () => {
+    const allowing = ruleFor('[data-role="request-options"] button[data-option-kind^="allow"]');
+    const declining = ruleFor('[data-role="request-options"] button[data-option-kind^="reject"]');
+
+    expect(allowing).toMatch(/background:/);
+    expect(declining).toMatch(/background:/);
+    expect(allowing).not.toBe(declining);
   });
 
   it("UI-13: after the choice all buttons are disabled and the chosen one is marked", () => {

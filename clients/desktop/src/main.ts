@@ -231,7 +231,7 @@ function answerItemElement(
     const choice = doc.createElement("button");
     choice.type = "button";
     choice.dataset["option"] = option.id;
-    choice.className = option.kind.startsWith("allow") ? "allow" : "reject";
+    choice.dataset["optionKind"] = option.kind;
     choice.textContent = option.label;
     choice.disabled = part.state !== "open";
     if (part.chosenOptionId === option.id) {
