@@ -63,7 +63,7 @@ Covers: `NET-1`, `NET-4`, `HTTP-1`, `WS-1`, `WS-2`, `WS-5`, `MSG-1`–`MSG-6`, `
 Exchange over the WebSocket:
 
 ```
-service → {"type":"session.started","session_id":"3f2b9c1e"}
+service → {"type":"session.started","session_id":"3f2b9c1e","can_stop":false,"markdown_version":"1.0"}
 client  → {"type":"user.message","session_id":"3f2b9c1e","text":"hello world"}
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m1"}
 service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m1","text":"You"}
@@ -190,7 +190,7 @@ Covers: `MSG-18`, `MSG-20`, `UI-13`, `UI-15`, `FAKE-7`.
 4. The next text gets an answer in the same session.
 
 ```
-service → {"type":"session.started","session_id":"3f2b9c1e","can_stop":true}
+service → {"type":"session.started","session_id":"3f2b9c1e","can_stop":true,"markdown_version":"1.0"}
 …
 client  → {"type":"turn.stop","session_id":"3f2b9c1e"}
 service → {"type":"agent.approval.closed","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1"}
@@ -276,7 +276,7 @@ client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hell
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m2"}
 service → {"type":"agent.approval.request","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1",…}
           (New chat: the page is loaded again, the connection closes)
-service → {"type":"session.started","session_id":"9a41d7c0","can_stop":true}
+service → {"type":"session.started","session_id":"9a41d7c0","can_stop":true,"markdown_version":"1.0"}
 ```
 
 ### S-UI-5. Details that try to hide
@@ -364,7 +364,11 @@ Covers: `HTTP-3`.
 - **MSG-2.** The `type` field names the message; `session_id` names the session it belongs to.
 - **MSG-3.** One WebSocket connection MUST be one session. The service MUST send `session.started`
   first; the client MUST use its `session_id` in every message. `session.started` MUST say in
-  `can_stop` whether the agent can stop an answer (`MSG-18`).
+  `can_stop` whether the agent can stop an answer (`MSG-18`), and in `markdown_version` the version
+  of the Markdown dialect of the session's answers: the dialect of the contract version the adapter
+  declares ([Contract versions](agent-adapters.md#contract-versions)); for a built-in adapter, the
+  dialect of the contract version the service implements. The version MUST NOT change within the session
+  ([`MD-19`](markdown.md)).
 - **MSG-4.** An answer MUST be `agent.message.start`, one or more `agent.message.delta` and
   `agent.message.end`, all with the same `message_id`. Each answer MUST have its own `message_id`.
   An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
@@ -559,7 +563,7 @@ The exact format of each message is the JSON Schema
 
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
-| `"session.started"` | service → client | `session_id`, `can_stop` (boolean) | sent right after the connection opens; whether `turn.stop` works |
+| `"session.started"` | service → client | `session_id`, `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)) |
 | `"user.message"` | client → service | `session_id`, `text` (not empty) | a text for the agent |
 | `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
 | `"turn.stop"` | client → service | `session_id` | stop the answer under way |
@@ -576,5 +580,6 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `MSG-3` | `session.started` has no `markdown_version`, and the schema does not allow it. | |
 | `HTTP-1` | `GET /ui/<path>` is `404`. | #92 |
 | `HTTP-5` | Only `GET /device` checks `Host` and `Origin`; the page and its files are served to any `Host`. | #92 |

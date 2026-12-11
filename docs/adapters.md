@@ -32,6 +32,7 @@ The adapter `codex` of this repository is a complete example: its specification 
    writes the adapter to its log (`ADAPTER-10`).
 2. **Session.** Every connection of a client is one session (`MSG-3`): `startSession()` returns its
    id. `canStop()` says whether answers can be stopped (`ADAPTER-18`), and the client is told.
+   The client is also told the version of the Markdown dialect of the adapter's contract (`MSG-3`).
 3. **Answer.** `sendMessage(sessionId, text, listener)` starts an answer; the adapter reports it
    through the listener as `Start`, one or more `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
    (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`).
@@ -53,10 +54,10 @@ The adapter interface has no call for when the service itself stops.
 - Build against the module `adapter-api`. Outside this repository, get it with `./mvnw install`,
   which puts `io.github.artemdbondarenko.crawdad:crawdad-adapter-api` into the local Maven
   repository.
-- The manifest names the adapter and the version of the interface it is built for:
-  `Crawdad-Adapter-Name: <name>` and `Crawdad-Adapter-API-Version: 1`
+- The manifest names the adapter and the version of the adapter contract it is built for:
+  `Crawdad-Adapter-Name: <name>` and `Crawdad-Adapter-API-Version: 1.0`
   ([Adapter jar](../specs/agent-adapters.md#adapter-jar), `ADAPTER-7`, `ADAPTER-8`). Until the first
-  release the interface may change without a new version: rebuild the adapter against the
+  release the contract may change without a new version: rebuild the adapter against the
   `adapter-api` of the service it runs with.
 - Name one implementation of `AgentAdapterProvider` in
   `META-INF/services/io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider`
@@ -73,11 +74,12 @@ How the adapter `codex` is built and installed:
 
 ## Versions
 
-An adapter declares one version, in its manifest: today the version of the adapter interface
-(`Crawdad-Adapter-API-Version`, `ADAPTER-7`). [#85](https://github.com/artemdbondarenko/crawdad/issues/85)
-makes it the version of the adapter contract: one number that covers the interface, the Markdown
-dialect of the answer and anything else of the contract that later needs a version. An adapter
-declares no other version.
+An adapter declares one version, in its manifest: the version of the adapter contract
+(`Crawdad-Adapter-API-Version`, `ADAPTER-7`). The contract is the adapter interface, the rules an
+adapter follows and the Markdown dialect of the answer, and its table says what each version holds
+([Contract versions](../specs/agent-adapters.md#contract-versions)). The service runs an adapter whose
+contract has its own major version and no later minor version, and tells the client the dialect of
+that contract. An adapter declares no other version. This page describes contract `1.0`.
 
 ## Checklist
 
@@ -92,7 +94,7 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-4` | the folder and the chosen jar belong to the owner and are not writable by others | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-5` | an unknown name is refused | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-6` | two adapters with the chosen name are refused | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-7` | the interface version in the manifest equals the service's | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-7` | the contract version in the manifest has the service's major version and no later minor version | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-8` | name and version come from the manifest; exactly one provider; a failing provider is a failure of [`START-8`](../specs/service-start.md) | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-9` | the adapter reports whether it executes repository configuration | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-10` | the service logs the adapter, where it comes from and its working folder | [agent-adapters.md](../specs/agent-adapters.md) |
@@ -104,7 +106,13 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-16` | the options of a request are the adapter's; `allow_always` does not outlive the session | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-17` | the owner's answer and a stop are taken while the answer is under way | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-18` | the adapter says whether it can stop an answer; a stopped answer is not a failure | [agent-adapters.md](../specs/agent-adapters.md) |
-| `MSG-3` | `can_stop` of a session comes from the adapter | [conversation.md](../specs/conversation.md) |
+| `ADAPTER-19` | the text of answers is in the dialect of the contract; forms of the agent that lose their meaning as text are converted | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-20` | conversion is for the look; the client holds safety; no text dropped or hidden | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-21` | a string goes into a code span as [`MD-12`](../specs/markdown.md) says, or its form stays unconverted | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-22` | a form split between parts is held back within a limit and never past the end of a message | [agent-adapters.md](../specs/agent-adapters.md) |
+| `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
+| `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
+| `MSG-3` | `can_stop` of a session comes from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
 | `MSG-4` | an answer is start, one or more parts and end, or stopped | [conversation.md](../specs/conversation.md) |
 | `MSG-5` | the parts joined in order are the whole answer | [conversation.md](../specs/conversation.md) |
 | `MSG-9` | a failed answer reaches the client as `error`; the cause stays in the log | [conversation.md](../specs/conversation.md) |
@@ -120,8 +128,8 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 
 The text of an answer is governed in three places:
 
-- **The format of the text** — one Markdown dialect for the answers of every agent, specified in
-  [#85](https://github.com/artemdbondarenko/crawdad/issues/85).
+- **The format of the text** — one Markdown dialect for the answers of every agent:
+  [The Markdown of answers](../specs/markdown.md), in the version of the adapter's contract.
 - **What every adapter does when it forms the text of an answer** —
   [The answer](../specs/agent-adapters.md#the-answer) in `specs/agent-adapters.md`.
 - **The specifics of one agent** — which forms of that agent its adapter changes, and into what — in
@@ -165,3 +173,5 @@ least:
 - [ADR-0007](adr/0007-agent-adapter-plugins.md) — adapters as plugins.
 - [ADR-0008](adr/0008-codex-cli-adapter.md) — the adapter `codex`, an example of one agent.
 - [ADR-0009](adr/0009-approvals-and-tool-events.md) — requests for approval and tool calls.
+- [ADR-0011](adr/0011-one-markdown-dialect.md) — one Markdown dialect, and one version of the adapter
+  contract.

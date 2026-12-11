@@ -72,6 +72,9 @@ the same pull request.
 - [The client page](client-ui.md) — the page built from widgets by a layout and dressed by a
   style; UI packages kept by the owner and served by the service; the hooks and tokens a style uses;
   the format of a layout.
+- [The Markdown of answers](markdown.md) — the one Markdown dialect of the answers of every agent:
+  the constructs it holds and how it differs from CommonMark, which addresses become links, writing
+  text into a code span, its limits, its versions and how a client learns the version of a session.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; the device
   key in a cookie; the device check; the pairing screen of the client.
 - [Owner's commands](owner-commands.md) — how the owner's commands reach the service and who may use
@@ -83,10 +86,11 @@ the same pull request.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars
   in a folder of the data directory; what an adapter tells the service about itself; when the
   service refuses to start with one; the folder the agent works in; ending a session, passing
-  requests for approval on and stopping an answer. The rules of the text of an answer are split in
-  three: its format (the Markdown dialect), what every adapter does to form it (The answer, here),
-  and the specifics of one agent (the spec of its adapter). How to write an adapter, with a
-  checklist of its rules: [Writing an agent adapter](../docs/adapters.md).
+  requests for approval on and stopping an answer; the version of the adapter contract. The rules of
+  the text of an answer are split in three: its format ([the Markdown dialect](markdown.md)), what
+  every adapter does to form it (The answer, here), and the specifics of one agent (the spec of its
+  adapter). How to write an adapter, with a checklist of its rules: [Writing an agent
+  adapter](../docs/adapters.md).
 - [The codex adapter](codex-adapter.md) — the adapter `codex` this repository builds: running the
   owner's Codex CLI as `codex app-server`, a session as a thread, a text as a turn; Codex's requests
   for approval passed to the owner, its commands and changes of files shown as tool calls.

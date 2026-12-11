@@ -32,6 +32,9 @@ protocol of `codex app-server`.
   an answer that waits forever. Waiting for the owner is not silence of Codex.
 - **Reaching into Codex's own data.** The adapter uses only the documented protocol and never reads
   or writes Codex's files, sessions or credentials (`CODEX-9`).
+- **A path that reads as something else.** A link of Codex to a local file becomes the path in a
+  code span, written so that no character of the path can close it (`CODEX-16`); the rules of
+  safety of the answer are the client's ([`MD-16`](markdown.md)).
 
 Not protected against:
 
@@ -258,6 +261,27 @@ Covers: `CODEX-15`, `ADAPTER-14`.
   folder, sessions, configuration or credentials). Notifications it does not use MUST be ignored.
   What Codex writes to its error output MUST NOT become part of an answer.
 
+### The answer of codex
+
+Codex CLI `0.172.0` writes its answers in Markdown with GFM: paragraphs, headings, lists, code
+blocks with a language, tables, and inline links. It points at a file of the working folder with an
+inline link to the absolute path, with the line after a colon:
+`[README describes it on line 2](/home/owner/src/project/README.md:2)`,
+`` [line 2 of `src/calc.py`](/home/owner/src/project/src/calc.py:2) ``. The dialect shows such a
+link as text, brackets and all ([`MD-8`](markdown.md)). Tables are shown as lines of a paragraph
+([`MD-2`](markdown.md)), which the adapter does not change.
+
+- **CODEX-16.** Outside code blocks and code spans, the adapter MUST convert an inline link of Codex
+  that has no title and whose destination is not an absolute `http` or `https` address
+  ([`MD-9`](markdown.md)) into the text of the link, a space, and the destination in a code span in
+  parentheses: `[text](destination)` becomes ``text (`destination`)``. When the text of the link,
+  without backticks around it, equals the destination, the link becomes the code span alone. The
+  destination is taken after backslash escapes, and written into the code span as
+  [`ADAPTER-21`](agent-adapters.md) says; a link whose destination cannot be written stays as Codex
+  wrote it. A link that may still close in a later part of the answer is held back
+  ([`ADAPTER-22`](agent-adapters.md)) for at most 4,096 characters and never past the end of the
+  agent message. Every other form of Codex MUST be passed on unchanged.
+
 ### What the adapter tells the service
 
 - **CODEX-10.** The adapter MUST report that it executes configuration found in the repository it
@@ -287,7 +311,30 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | an older request for approval | `execCommandApproval`, `applyPatchApproval` → `{decision: "denied"}` |
 | any other request of Codex | a JSON-RPC error |
 
+### The answer of codex: test vectors
+
+`/p` stands for the working folder, such as `/home/owner/src/project`. Parts are separated by `‖`.
+
+| From Codex | To the client, joined |
+|---|---|
+| `[README describes it on line 2](/p/README.md:2)` | ``README describes it on line 2 (`/p/README.md:2`)`` |
+| ``[line 2 of `src/calc.py`](/p/src/calc.py:2)`` | ``line 2 of `src/calc.py` (`/p/src/calc.py:2`)`` |
+| `[/p/a.txt](/p/a.txt)` | `` `/p/a.txt` `` |
+| ``[`/p/a.txt`](/p/a.txt)`` | `` `/p/a.txt` `` |
+| ``[odd](/p/odd`name].txt)`` | ``odd (``/p/odd`name].txt``)`` |
+| `[a](/p/a\).txt)` | ``a (`/p/a).txt`)`` |
+| `[a b](</p/a b.txt>)` | ``a b (`/p/a b.txt`)`` |
+| `[docs](https://example.com/)` | unchanged |
+| `[a](/p/a.txt "title")` | unchanged |
+| `[a](file:///p/a.txt)` | ``a (`file:///p/a.txt`)`` |
+| `` `[a](/p/a.txt)` `` | unchanged: a code span |
+| ` ```text ` ‖ `[a](/p/a.txt)` ‖ ` ``` ` (lines of a code block) | unchanged |
+| `See [calc](/p/src/ca` ‖ `lc.py:2) now.` | ``See calc (`/p/src/calc.py:2`) now.`` |
+| `See [` followed by 5,000 characters with no `](` | unchanged |
+| `[a](/p/a` at the end of an agent message, then the next message | unchanged; then `"\n\n"` (`CODEX-6`) |
+
 ## Implementation status
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `CODEX-16` | The adapter passes every `item/agentMessage/delta` on unchanged. | |
