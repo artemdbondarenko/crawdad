@@ -341,4 +341,4 @@ Every entry has a `kind`. The texts, titles and details are those the clients we
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-1`–`SES-26` | There is no registry: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has none of the messages of this file. | #108, #110 |
+| `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has none of the messages of this file. | #108, #110 |

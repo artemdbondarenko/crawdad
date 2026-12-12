@@ -14,6 +14,9 @@ import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry.Unusable
 import io.github.artemdbondarenko.crawdad.service.log.LogLine;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
+import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
+import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
+import io.github.artemdbondarenko.crawdad.service.session.UnusableSessionRegistryException;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory.NoDataHomeException;
 import io.github.artemdbondarenko.crawdad.service.storage.InstanceLock;
@@ -110,7 +113,8 @@ public final class CrawdadService {
             err.println(e.getMessage());
             return Start.refused(REFUSED);
         } catch (AlreadyRunningException | RefusedOptionException | NoDataHomeException | UnusableRootException
-                | UnusableFileException | UnusableRegistryException | ControlSocket.CannotOpenException
+                | UnusableFileException | UnusableRegistryException | UnusableSessionRegistryException
+                | ControlSocket.CannotOpenException
                 | RefusedAdapterException e) {
             err.println(e.getMessage());
             return Start.refused(REFUSED);
@@ -239,6 +243,9 @@ public final class CrawdadService {
         try {
             certificate = certificateSource.get();
             DeviceRegistry devices = DeviceRegistry.open(data, Clock.systemUTC());
+            // Read at every start, so that an unusable registry refuses it (START-9).
+            // TODO #110: hand the registry to the server once chats are entries of it.
+            SessionRegistry.open(JsonSessionStore.in(data));
             AgentAdapters.Chosen agent = chooseAgent(config, data);
             Optional<OwnPackage> ui = UiPackages.choose(data.ui());
             ConnectionRegistry connections = new ConnectionRegistry();

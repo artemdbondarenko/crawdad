@@ -164,4 +164,3 @@ certificate and the agent adapter.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `START-9` | There is no registry of chats to read. | #108 |
