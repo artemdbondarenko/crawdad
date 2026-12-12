@@ -24,8 +24,8 @@ install yet: the program is the service's jar, run with `java -jar <path to the 
 
 - **Another user of the same computer.** They cannot reach the service's commands: the control
   socket is closed to other OS users by its permissions, and the service checks the user on the
-  other end as well (`CMD-5`). They cannot read the device registry or the root key either: every
-  file and directory of the service is open to its OS user only (`FILE-4`).
+  other end as well (`CMD-5`). They cannot read the device registry, the chats or the root key
+  either: every file and directory of the service is open to its OS user only (`FILE-4`).
 - **Two services over the same files.** A second service of the same OS user refuses to start
   (`CMD-7`), so two services never write the device registry or create the root certificate at the
   same time, and a new service never takes the control socket from a running one.
@@ -381,8 +381,10 @@ Covers: `CA-5`.
   `XDG_RUNTIME_DIR` is not set, empty or not an absolute path, the socket MUST be in the `run/`
   directory inside the data directory, and the service MUST write a warning to its log. The
   commands MUST find the socket the same way, without the warning.
-- **FILE-3.** The data directory holds the device registry and, once created
-  ([`TLS-7`](network.md)), the service's own root certificate and its private key in `tls/`.
+- **FILE-3.** The data directory holds the device registry, the registry of chats and their
+  timelines ([`SES-1`, `SES-16`](sessions.md)) — the owner's texts and the agent's answers, commands,
+  paths and output — and, once created ([`TLS-7`](network.md)), the service's own root certificate
+  and its private key in `tls/`.
   Deleting `tls/` deletes the root ([`TLS-10`](network.md)). The format of the files and the names
   of the files are not part of the contract.
 - **FILE-4.** Every directory of the service — the data directory, the directory of the socket and
@@ -500,3 +502,4 @@ both ends ship in the same program.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
+| `FILE-3` | The data directory holds no registry of chats and no timelines. | #108 |

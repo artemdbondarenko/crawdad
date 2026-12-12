@@ -103,7 +103,7 @@ Covers: `MD-3`, `MD-4`, `MD-8`, `MD-11`.
 Covers: `MD-17`, `MD-19`, `MD-20`.
 
 1. A later version `1.1` of the dialect adds a construct. The client knows `1.0` and `1.1`. The owner
-   runs an adapter built for contract `1.0`, so `session.started` says `"markdown_version":"1.0"`.
+   runs an adapter built for contract `1.0`, so `service.ready` says `"markdown_version":"1.0"`.
 2. An answer of that session uses the construct of `1.1`. The client shows it as text, as `1.0`
    does. Every construct of `1.0` in the same answer is rendered.
 
@@ -111,7 +111,7 @@ Covers: `MD-17`, `MD-19`, `MD-20`.
 
 Covers: `MD-20`.
 
-1. `session.started` says `"markdown_version":"2.0"`, and the client knows only `1.0` and `1.1`.
+1. `service.ready` says `"markdown_version":"2.0"`, and the client knows only `1.0` and `1.1`.
 2. Every answer of the session is shown as text, as if the client rendered no Markdown.
 
 ## Requirements
@@ -210,11 +210,12 @@ Covers: `MD-20`.
   the rules of safety of the dialect. They MUST be the same in every version. A version that loosens
   one of them MUST NOT be added without a new security review, and then the change applies to every
   version.
-- **MD-19.** The version of the dialect of a session is the value of `markdown_version` in its
-  `session.started` ([`MSG-3`](conversation.md)), which the service takes from the contract version
-  of the adapter ([Contract versions](agent-adapters.md#contract-versions)). A client MUST NOT take
-  the version from anywhere else, including the text of an answer, and MUST NOT change it within a
-  session.
+- **MD-19.** The version of the dialect of the answers of a connection is the value of
+  `markdown_version` in its `service.ready` ([`MSG-3`](conversation.md)), which the service takes
+  from the contract version of the adapter ([Contract versions](agent-adapters.md#contract-versions)).
+  It holds for every chat of the connection, also for the answers of its timeline
+  ([Chats](sessions.md)). A client MUST NOT take the version from anywhere else, including the text
+  of an answer, and MUST NOT change it within a connection.
 - **MD-20.** A client that renders Markdown MUST render every answer of a session exactly by the
   version of the session: a construct that only a later version holds is text. When the version is
   missing, is not in the form `MAJOR.MINOR`, or is not one the client renders, the client MUST show
@@ -311,3 +312,4 @@ And these inline links are text whatever their destination:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `MD-19` | The version comes in `session.started`, without `markdown_version` yet ([`MSG-3`](conversation.md)). | #110 |

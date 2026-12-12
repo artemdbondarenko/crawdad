@@ -122,14 +122,19 @@ Covers: `START-1`, `START-6`.
 - **START-8.** When the start fails for a reason the table does not list, the service MUST print one
   line that it could not start, with the failure, and point at the service log; write an ERROR entry
   with the failure and its causes to the log ([`LOG-3`](service-log.md)); and exit with code `1`.
+- **START-9.** When the registry of chats exists but cannot be read, is not a registry of chats, or
+  has a format version the service does not know, the service MUST refuse to start, name the file
+  and say which of these it is ([`SES-10`](sessions.md)). It MUST leave the file as it is and MUST
+  NOT start with an empty registry. A missing registry is not a refusal and needs no warning: it is
+  the state before the first chat.
 
 ## Messages
 
 ### Refusals
 
 The order of the table is not the order of the checks, except that wrong options are found before
-anything else and a running service before the device registry, the root certificate and the agent
-adapter.
+anything else and a running service before the device registry, the registry of chats, the root
+certificate and the agent adapter.
 
 | Reason | Exit code | Rule |
 |---|---|---|
@@ -142,6 +147,7 @@ adapter.
 | A service of the same OS user is running | `1` | `CMD-7` |
 | The own root certificate has expired, cannot be read or does not cover a name | `1` | `TLS-10` |
 | The device registry cannot be read, is not one, or has an unknown version | `1` | `START-7` |
+| The registry of chats cannot be read, is not one, or has an unknown version | `1` | `START-9` |
 | The folder of adapters or the chosen jar is not the owner's or others can write to it | `1` | `ADAPTER-4` |
 | No adapter has the name of `--agent` | `1` | `ADAPTER-5` |
 | More than one adapter has the name of `--agent` | `1` | `ADAPTER-6` |
@@ -158,3 +164,4 @@ adapter.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `START-9` | There is no registry of chats to read. | #108 |
