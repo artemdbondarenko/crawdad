@@ -3,7 +3,9 @@
 The adapter `codex` lets the owner talk to their own Codex CLI from a client. It is a jar of this
 repository that the owner puts into the folder of adapters ([Agent adapters](agent-adapters.md)) and
 chooses with `--agent codex`. Why this agent and on what terms is in
-[ADR-0008](../docs/adr/0008-codex-cli-adapter.md).
+[ADR-0008](../docs/adr/0008-codex-cli-adapter.md); the adapter keeps and resumes the threads of the
+owner's chats as [ADR-0012](../docs/adr/0012-session-registry.md) asks of an adapter that resumes
+sessions.
 
 Area of this file: `CODEX`.
 
@@ -22,8 +24,16 @@ protocol of `codex app-server`.
 - **A rule that outlives the session.** The adapter offers no answer that leaves a rule behind for
   later commands or network hosts, even when Codex proposes one (`CODEX-12`); such rules are made in
   Codex CLI itself.
-- **Work that goes on after the owner has left.** When the connection closes, the adapter declines
-  an open request, stops the turn and lets go of the thread (`CODEX-15`).
+- **Work that goes on after the owner has left.** When the service ends the session of a chat, the
+  adapter declines an open request, stops the turn and lets go of the thread (`CODEX-15`).
+- **A thread that comes back on other terms.** Resuming a thread and every turn give Codex the
+  working folder, the sandbox and the approval policy of the current run again, whatever the thread
+  was started with or changed to outside Crawdad (`CODEX-17`). The adapter resumes only the threads
+  the service names from its registry, and resumes nothing in place of a thread that is busy or gone
+  (`CODEX-18`).
+- **Threads that other OS users can read.** Codex writes the threads it keeps under its home folder;
+  the adapter starts `codex app-server` so that what it creates is open to the owner only
+  (`CODEX-19`).
 - **A service that starts but cannot answer.** A missing Codex CLI or a Codex CLI that is not signed
   in is found at start, and the service refuses to start with a line that says what to do
   (`CODEX-3`), instead of failing at the first text.
@@ -44,6 +54,13 @@ Not protected against:
   decision 5): choosing the working folder is that decision for now.
 - **What Codex sends to OpenAI.** Everything Codex reads may be sent to OpenAI under the owner's own
   agreement with OpenAI.
+- **What Codex keeps of a chat.** A thread of a chat is kept by Codex CLI in the owner's Codex home
+  folder, a second copy of the conversation besides the timeline of Crawdad. Codex lists these threads
+  in its own history among those of its VS Code extension. A thread has one writer at a time: while
+  Crawdad holds a thread, Codex CLI cannot continue it, and while Codex CLI holds it, the chat is busy
+  in Crawdad (`CODEX-18`). After the adapter lets go of a thread, Codex keeps its writer for another 30
+  to 60 seconds (Codex CLI `0.172.0`). A chat continued in Codex CLI is remembered by Codex, but the
+  timeline of Crawdad does not show it.
 
 ## Scenarios
 
@@ -59,8 +76,9 @@ Covers: `CODEX-1`, `CODEX-2`, `CODEX-4`, `CODEX-6`, `ADAPTER-10`, `ADAPTER-12`.
 3. The service starts one `codex app-server`, and writes an INFO entry that the adapter is `codex`,
    from that jar, works in `/home/owner/src/project` and executes configuration found in the
    repository.
-4. A paired client sends *What does this project do?*. The client gets `agent.message.start`, then
-   the answer of Codex in parts as Codex writes it, then `agent.message.end` ([`S-MSG-1`](conversation.md)).
+4. A paired client sends *What does this project do?* as the first text of a new chat. The adapter
+   starts a thread for it. The client gets `session.opened`, `agent.message.start`, then the answer
+   of Codex in parts as Codex writes it, then `agent.message.end` ([`S-MSG-1`](conversation.md)).
 
 ```mermaid
 sequenceDiagram
@@ -71,12 +89,12 @@ sequenceDiagram
     S->>X: initialize, initialized
     S->>X: account/read
     X-->>S: account: apiKey
-    Note over C,X: a connection
-    S->>X: thread/start (cwd, read-only, on-request)
+    Note over C,X: the first text of a new chat
+    C->>S: user.message (draft_id)
+    S->>X: thread/start (cwd, read-only, on-request, threadSource)
     X-->>S: thread.id
-    S-->>C: session.started
-    C->>S: user.message
-    S->>X: turn/start (threadId, text)
+    S-->>C: session.opened
+    S->>X: turn/start (threadId, text, cwd, readOnly, on-request)
     S-->>C: agent.message.start
     X-->>S: item/agentMessage/delta ×n
     S-->>C: agent.message.delta ×n
@@ -158,13 +176,39 @@ Covers: `CODEX-7`, `CODEX-15`, `MSG-18`.
 2. The request closes and the answer ends as stopped, not as an error. No file has been created.
    The next text starts a new turn in the same thread.
 
-### S-CODEX-8. The owner closes the tab
+### S-CODEX-8. The owner closes the last tab
 
-Covers: `CODEX-15`, `ADAPTER-14`.
+Covers: `CODEX-15`, `ADAPTER-14`, [`SES-13`](sessions.md).
 
-1. As in `S-CODEX-2`, Codex asks for approval. The owner closes the tab.
+1. As in `S-CODEX-2`, Codex asks for approval. The owner closes the tab; no other client of the owner
+   is connected.
 2. The adapter declines the request, stops the turn and lets go of the thread. No file has been
-   created, and Codex does nothing more for that session.
+   created, and Codex does nothing more in that turn. The chat stays in the list, and its thread can
+   be resumed (`S-CODEX-9`).
+
+### S-CODEX-9. A chat resumed after a restart
+
+Covers: `CODEX-4`, `CODEX-17`, [`ADAPTER-26`](agent-adapters.md), [`SES-9`](sessions.md).
+
+1. The owner has a chat with Codex in `~/src/project`. The owner stops the service and starts it
+   again with `--agent codex --workdir ~/src/project`.
+2. The owner opens the chat and asks *What did I ask you before?*.
+3. The adapter resumes the thread of the chat with `thread/resume`, giving the working folder, the
+   sandbox `read-only` and the policy `on-request` again, and sends the text with `turn/start`, which
+   gives them once more. Codex answers with the context of the chat.
+
+### S-CODEX-10. A thread open in Codex CLI
+
+Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
+
+1. The chat has no live session. The owner has opened its thread in Codex CLI on the same computer.
+2. The owner sends a text in the chat from a client. `thread/resume` is answered with an error that
+   the thread already has an active writer; the adapter reports the session as busy, and the client
+   says that the chat is open elsewhere. No turn starts.
+3. The owner quits Codex CLI and sends the text again; it is answered with the context of the chat.
+4. Had the thread been deleted from Codex's home folder instead, `thread/resume` would be answered
+   that no rollout was found; the adapter reports the session as gone, and the service starts a new
+   thread with a note that the agent does not remember the messages above.
 
 ## Requirements
 
@@ -182,7 +226,7 @@ Covers: `CODEX-15`, `ADAPTER-14`.
   `PATH` of the service as `codex app-server`, talking over its standard input and output, in the
   working folder ([`ADAPTER-12`](agent-adapters.md)). It MUST send `initialize`, then `initialized`,
   then `account/read`. It MUST start one such process for the whole life of the service, and MUST
-  stop it when the service stops.
+  stop it when the service stops. The process MUST be started as `CODEX-19` says.
 - **CODEX-3.** The adapter MUST refuse to start ([`ADAPTER-13`](agent-adapters.md)) when no `codex`
   is on `PATH`; when the process ends, or does not answer `initialize` or `account/read` in time
   (`CODEX-11`), or answers either with an error; or when `account/read` reports no account. The
@@ -190,12 +234,30 @@ Covers: `CODEX-15`, `ADAPTER-14`.
   `codex login --with-api-key`, or, when Codex CLI fails, checking that `codex app-server` runs.
   Before it refuses, the adapter MUST stop the process it started.
 
+- **CODEX-19.** The adapter MUST start `codex app-server` with the file mode creation mask `077`, so
+  that the files and folders Codex creates for its threads are open to the owner's OS user only
+  ([`ADAPTER-28`](agent-adapters.md)); without it Codex CLI `0.172.0` creates them `0664` in folders
+  `0775`. The adapter MUST NOT change files Codex has already created (`CODEX-9`).
+
 ### Sessions and texts
 
 - **CODEX-4.** A session MUST be one thread of Codex, started with `thread/start` with the working
-  folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request` and `ephemeral` `true`.
-- **CODEX-5.** The adapter MUST NOT start a thread or a turn with `approvalPolicy` `never`, or with a
-  sandbox other than `read-only`.
+  folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request` and `threadSource`
+  `crawdad`, and without `ephemeral` `true`, so that Codex keeps the thread. The id of the thread is
+  the external id of the session ([`ADAPTER-23`](agent-adapters.md)).
+- **CODEX-5.** The adapter MUST NOT start or resume a thread, or start a turn, with `approvalPolicy`
+  `never`, or with a sandbox other than `read-only`.
+- **CODEX-17.** The adapter MUST resume a session with `thread/resume` with the external id as
+  `threadId`, the working folder as `cwd`, `sandbox` `read-only` and `approvalPolicy` `on-request`,
+  and MUST send every `turn/start`, of a new thread or a resumed one, with the working folder as
+  `cwd`, `sandboxPolicy` `{type: "readOnly"}` and `approvalPolicy` `on-request`. These come from the
+  run of the service ([`ADAPTER-26`](agent-adapters.md)), never from the thread.
+- **CODEX-18.** When `thread/resume` is answered with an error that the thread already has an active
+  writer, the adapter MUST report the session as busy; when it is answered that no rollout was found
+  for the thread, as gone ([`ADAPTER-27`](agent-adapters.md)). Any other error, or no answer in time
+  (`CODEX-11`), MUST fail the text ([`MSG-9`](conversation.md)). The adapter MUST NOT call
+  `thread/list`, `thread/read` or any other method to find or open a thread the service did not name
+  ([`ADAPTER-25`](agent-adapters.md)).
 - **CODEX-6.** A text MUST be sent as `turn/start` with one input of type `text`. The answer starts
   when Codex accepts the turn. Every `item/agentMessage/delta` of the turn MUST become one part of
   the answer, in the order Codex sends them. When a turn has more than one agent message, the part
@@ -204,7 +266,7 @@ Covers: `CODEX-15`, `ADAPTER-14`.
 - **CODEX-7.** The answer to a text fails ([`MSG-9`](conversation.md)) when `turn/start` is answered
   with an error, when the turn completes with another status than `completed` — except a turn the
   owner stopped (`CODEX-15`) — or when the process ends. Once the process has ended, the adapter
-  MUST fail every later text and every new session without starting Codex again.
+  MUST fail every later text and every new or resumed session without starting Codex again.
 
 - **CODEX-11.** The adapter MUST NOT wait for Codex without a time limit. The answer to a text MUST
   also fail ([`MSG-9`](conversation.md)) when Codex does not answer `turn/start` in time, or sends
@@ -213,7 +275,7 @@ Covers: `CODEX-15`, `ADAPTER-14`.
   ([`MSG-19`](conversation.md)). When a turn Codex has accepted goes silent, the
   adapter MUST ask Codex to stop it with `turn/interrupt`. Whatever Codex sends later about a turn
   whose text has failed MUST NOT become part of another answer. When Codex does not answer
-  `thread/start` in time, the session has no thread, and its texts fail. The limits are not part of
+  `thread/start` or `thread/resume` in time, the session has no thread, and its texts fail. The limits are not part of
   the contract.
 
 ### What Codex asks
@@ -255,7 +317,7 @@ Covers: `CODEX-15`, `ADAPTER-14`.
   open request with `cancel` (for permissions: `{permissions: {}}`) and send `turn/interrupt`; a turn
   that then completes with the status `interrupted` ends the answer as stopped. When a session ends
   ([`ADAPTER-14`](agent-adapters.md)), the adapter MUST do the same, and then send
-  `thread/unsubscribe` for its thread.
+  `thread/unsubscribe` for its thread; the thread stays with Codex and can be resumed (`CODEX-17`).
 - **CODEX-9.** The adapter MUST NOT ask for the experimental API in `initialize`, MUST NOT call a
   method or send a field that needs it, and MUST NOT read or write the files of Codex CLI (its home
   folder, sessions, configuration or credentials). Notifications it does not use MUST be ignored.
@@ -297,8 +359,11 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 |---|---|
 | the service creates the adapter | `initialize` `{clientInfo}`, `initialized`, `account/read` |
 | not signed in | `account/read` → `account: null` |
-| a session starts | `thread/start` `{cwd, sandbox: "read-only", approvalPolicy: "on-request", ephemeral: true}` → `thread.id` |
-| a text | `turn/start` `{threadId, input: [{type: "text", text}]}` |
+| a session starts | `thread/start` `{cwd, sandbox: "read-only", approvalPolicy: "on-request", threadSource: "crawdad"}` → `thread.id`, the external id |
+| a session is resumed | `thread/resume` `{threadId, cwd, sandbox: "read-only", approvalPolicy: "on-request"}` |
+| the session is busy | `thread/resume` → error `thread … already has an active writer` |
+| the session is gone | `thread/resume` → error `no rollout found for thread id …` |
+| a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, sandboxPolicy: {type: "readOnly"}, approvalPolicy: "on-request"}` |
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
 | the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |
 | a turn that has gone silent | `turn/interrupt` `{threadId, turnId}` |
@@ -338,3 +403,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CODEX-16` | The adapter passes every `item/agentMessage/delta` on unchanged. | |
+| `CODEX-4`, `CODEX-5`, `CODEX-17`–`CODEX-19` | Threads are started `ephemeral` and never resumed; `turn/start` carries only `threadId` and the input; `codex app-server` runs with the mask of the service. | #109 |

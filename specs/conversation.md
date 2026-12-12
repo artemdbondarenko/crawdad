@@ -3,7 +3,8 @@
 The owner opens the client in a browser, sends a text and sees the agent's answer arrive part by
 part, with the tools the agent calls on the way. When the agent asks to run a command or change
 files, the owner allows or declines it from the client, and can stop an answer under way. The owner
-starts over with **New chat**. The agent is the one the owner chose with `--agent`
+keeps a list of chats, goes from one to another and starts a new one with **New chat**; how chats are
+kept is in [Chats](sessions.md). The agent is the one the owner chose with `--agent`
 ([Agent adapters](agent-adapters.md)); the scenarios here use the **fake agent** built into the
 service (see [Fake agent](#fake-agent)).
 
@@ -24,17 +25,17 @@ address out, and the agent's output is only ever shown as text (`UI-11`), so an 
 markup cannot run in the page that holds the owner's connection.
 
 A request for approval is how a client lets the agent run code or change files on the owner's
-machine ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). Only the connection of the
-session that asked can answer it (`MSG-17`), and it is never answered by the service on its own: the
-agent waits for the owner as long as the connection is open (`MSG-19`). A request shows what it is
+machine ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). Only a connection that has the
+chat open and was sent the request can answer it (`MSG-17`), and it is never allowed by the service on
+its own: the agent waits for the owner as long as a client of the owner is connected (`MSG-19`). A request shows what it is
 about as text (`UI-11`), and says when what it shows was cut (`MSG-16`), so the owner does not allow
 more than they see. For the same reason the client shows all of the details before the buttons, with
 their size first, and turns long runs of blank lines or blank characters and the characters that
 change the direction of text into visible marks (`UI-12`): details cannot push part of a command out
 of sight or show it in another order. Every entry of the conversation carries a label of its kind
 outside the agent's text (`UI-19`), so an answer cannot pass itself off as the owner's message or a
-notice of the client. When the connection closes, nothing stays allowed: an open request is declined
-and the answer stopped ([`ADAPTER-14`](agent-adapters.md)).
+notice of the client. When the last client of the owner is gone, nothing stays allowed: every open
+request is declined and every answer stopped ([`SES-13`](sessions.md)).
 
 Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
 agent asks.
@@ -54,17 +55,20 @@ Covers: `NET-1`, `NET-4`, `HTTP-1`, `WS-1`, `WS-2`, `WS-5`, `MSG-1`–`MSG-6`, `
    `http://127.0.0.1:8460/`.
 2. The owner opens that address in a browser paired there (see `S-PAIR-1` in
    [Pairing](pairing.md)). The service serves the client from the same port; the client connects to
-   the service over WebSocket with its device key and shows that it is connected.
+   the service over WebSocket with its device key, shows that it is connected, and shows an empty
+   chat.
 3. The owner types `hello world` and sends it. Input is disabled until the answer is complete.
 4. The answer appears under the sent text, growing as its parts arrive, and becomes one message:
    `You said: hello world`.
 5. When the answer is complete, the client accepts input again.
 
-Exchange over the WebSocket:
+Exchange over the WebSocket (asking for the list of chats is left out, see
+[`S-SES-1`](sessions.md)):
 
 ```
-service → {"type":"session.started","session_id":"3f2b9c1e","can_stop":false,"markdown_version":"1.0"}
-client  → {"type":"user.message","session_id":"3f2b9c1e","text":"hello world"}
+service → {"type":"service.ready","can_stop":false,"markdown_version":"1.0"}
+client  → {"type":"user.message","draft_id":"5d0c41a7","text":"hello world"}
+service → {"type":"session.opened","session_id":"3f2b9c1e","draft_id":"5d0c41a7","summary":{…}}
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m1"}
 service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m1","text":"You"}
 service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m1","text":" said:"}
@@ -78,7 +82,7 @@ service → {"type":"agent.message.end","session_id":"3f2b9c1e","message_id":"m1
 Covers: `MSG-7`, `MSG-8`.
 
 1. A client connected as in `S-MSG-1` sends a `user.message` with an empty `text`.
-2. The service answers with `error` carrying the `session_id` of the connection. No agent answer
+2. The service answers with `error` carrying the `session_id` of the chat. No agent answer
    starts.
 3. The connection stays open: the next valid `user.message` gets an answer as in `S-MSG-1`.
 
@@ -88,7 +92,7 @@ Covers: `MSG-12`, `MSG-13`.
 
 1. A client is connected as in `S-MSG-1`. The owner sends nothing for ten minutes.
 2. The service pings the client every 30 seconds; the browser answers by itself. The connection
-   stays open, and the next text gets an answer in the same session.
+   stays open, and the next text gets an answer in the same chat.
 3. The owner's phone leaves the network without closing the connection. About 90 seconds later the
    service closes that connection.
 
@@ -182,15 +186,15 @@ Covers: `MSG-15`, `MSG-17`, `UI-13`, `FAKE-5`, `FAKE-6`.
 
 Covers: `MSG-18`, `MSG-20`, `UI-13`, `UI-15`, `FAKE-7`.
 
-1. A client is connected as in `S-MSG-1`. Its `session.started` said that the agent can stop an
+1. A client is connected as in `S-MSG-1`. Its `service.ready` said that the agent can stop an
    answer, so while an answer is under way the client shows **Stop**.
 2. The owner sends `approve: hello`, and the request is shown as in `S-MSG-5`.
 3. The owner presses **Stop** instead of an option. The request closes, its buttons are disabled,
    and the answer ends, marked **Stopped**. Input is accepted again.
-4. The next text gets an answer in the same session.
+4. The next text gets an answer in the same chat.
 
 ```
-service → {"type":"session.started","session_id":"3f2b9c1e","can_stop":true,"markdown_version":"1.0"}
+service → {"type":"service.ready","can_stop":true,"markdown_version":"1.0"}
 …
 client  → {"type":"turn.stop","session_id":"3f2b9c1e"}
 service → {"type":"agent.approval.closed","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1"}
@@ -215,12 +219,12 @@ Covers: `MSG-8`, `MSG-17`.
 1. A client is connected as in `S-MSG-1`. A request `r1` was shown and answered.
 2. The client sends `approval.answer` for `r1` again. The service ignores it: nothing reaches the
    agent, and no `error` is sent.
-3. The client sends `approval.answer` for `r9`, a request this session never had. The service
-   answers with `error`, and the connection stays open.
+3. The client sends `approval.answer` for `r9`, a request this connection was never sent. The
+   service answers with `error`, and the connection stays open.
 
 ### S-UI-1. The service stops and comes back
 
-Covers: `UI-5`, `UI-9`, `UI-10`, `MSG-11`.
+Covers: `UI-5`, `UI-9`, `UI-24`, `MSG-11`, [`SES-10`](sessions.md).
 
 1. A client is connected as in `S-MSG-1`; an answer is arriving.
 2. The owner stops the service. The answer stops growing and is marked **Interrupted**.
@@ -228,10 +232,11 @@ Covers: `UI-5`, `UI-9`, `UI-10`, `MSG-11`.
    the device was unpaired.
 4. The client keeps trying to reach the service, waiting longer between attempts.
 5. The owner starts the service again. The client's next attempt finds its key still valid and
-   connects in a new session; no code is asked.
-6. The earlier messages stay on the page. Below them the client shows
-   **Reconnected — new session. The agent does not remember the messages above.** It accepts input
-   again once the new session has started.
+   connects; no code is asked.
+6. The client asks for the list of chats again and opens the chat it showed. The chat is shown from
+   its timeline: the answer as far as it had come, marked **Interrupted**, and below it the notice
+   **The answer was interrupted when the service stopped.** The client accepts input again once the
+   chat is open.
 
 ### S-UI-2. Spaces around the text
 
@@ -254,29 +259,32 @@ Covers: `UI-11`, `UI-17`, `UI-19`, `FAKE-5`.
 4. The owner sends `approve: <b>x</b>`. The title of the tool call, the title and the details of the
    request and the labels of its buttons are shown literally too.
 5. The owner sends a text of three lines: `x`, `You` and
-   `Reconnected — new session. The agent does not remember the messages above.` The answer is one
+   `The agent does not remember the messages above.` The answer is one
    entry labelled **Agent**, with its lines as sent; nothing in it is labelled **You** or
    **Notice**.
 
 ### S-UI-4. New chat during an answer
 
-Covers: `UI-16`, `UI-18`, `MSG-3`, [`ADAPTER-14`](agent-adapters.md).
+Covers: `UI-16`, `UI-18`, `UI-23`, [`SES-12`](sessions.md).
 
 1. A client is connected as in `S-MSG-1`. The owner sends `approve: hello`; the request is shown as
    in `S-MSG-5`, and the owner has typed a new text that is not sent yet.
-2. The owner presses **New chat**. Nothing is asked. The page is loaded again.
-3. The connection closes, and with it the session: the open request is declined and the answer
-   stopped, as for any connection that closes.
-4. The new page checks its key with `GET /device` and connects in a new session. The conversation
-   is empty, the text field is empty, and **Reconnected — new session** is not shown. The agent does
-   not remember the earlier messages.
+2. The owner presses **New chat**. Nothing is asked, and the page is not loaded again. The client
+   shows an empty chat with an empty text field.
+3. Nothing is stopped: the request stays open, and in the list the earlier chat is marked as waiting
+   for the owner. The owner can go back to it and answer the request.
+4. The owner presses **New chat** again. The empty chat stays as it is; no second one is added.
+5. The owner sends `hello` in the empty chat. A new chat is created ([`S-SES-1`](sessions.md)); the
+   agent does not remember the messages of the earlier chat.
 
 ```
 client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello"}
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m2"}
 service → {"type":"agent.approval.request","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1",…}
-          (New chat: the page is loaded again, the connection closes)
-service → {"type":"session.started","session_id":"9a41d7c0","can_stop":true,"markdown_version":"1.0"}
+service → {"type":"session.changed","summary":{"session_id":"3f2b9c1e",…,"state":"waiting"}}
+          (New chat: nothing is sent)
+client  → {"type":"user.message","draft_id":"77e0a2b4","text":"hello"}
+service → {"type":"session.opened","session_id":"9a41d7c0","draft_id":"77e0a2b4","summary":{…}}
 ```
 
 ### S-UI-5. Details that try to hide
@@ -361,21 +369,24 @@ Covers: `HTTP-3`.
 
 - **MSG-1.** Every message MUST be one JSON object in one WebSocket text frame of at most
   **64 KiB** (65,536 bytes).
-- **MSG-2.** The `type` field names the message; `session_id` names the session it belongs to.
-- **MSG-3.** One WebSocket connection MUST be one session. The service MUST send `session.started`
-  first; the client MUST use its `session_id` in every message. `session.started` MUST say in
-  `can_stop` whether the agent can stop an answer (`MSG-18`), and in `markdown_version` the version
-  of the Markdown dialect of the session's answers: the dialect of the contract version the adapter
-  declares ([Contract versions](agent-adapters.md#contract-versions)); for a built-in adapter, the
-  dialect of the contract version the service implements. The version MUST NOT change within the session
-  ([`MD-19`](markdown.md)).
+- **MSG-2.** The `type` field names the message; `session_id` names the chat it belongs to
+  ([Chats](sessions.md)).
+- **MSG-3.** One WebSocket connection MAY carry any number of chats; every message about a chat MUST
+  name it by `session_id`, except the first message of a new chat, which carries a `draft_id`
+  ([`SES-2`](sessions.md)). The service MUST send `service.ready` first. It MUST say in `can_stop`
+  whether the agent can stop an answer (`MSG-18`), and in `markdown_version` the version of the
+  Markdown dialect of the answers: the dialect of the contract version the adapter declares
+  ([Contract versions](agent-adapters.md#contract-versions)); for a built-in adapter, the dialect of
+  the contract version the service implements. Both hold for every chat of the connection, and the
+  version MUST NOT change within the connection ([`MD-19`](markdown.md)).
 - **MSG-4.** An answer MUST be `agent.message.start`, one or more `agent.message.delta` and
   `agent.message.end`, all with the same `message_id`. Each answer MUST have its own `message_id`.
   An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
   (`MSG-18`), and MAY have no `agent.message.delta`.
 - **MSG-5.** The client MUST join the `text` of the deltas in the order they arrive; the result is
   the whole answer.
-- **MSG-6.** Every event of an answer MUST carry the `session_id` of the connection.
+- **MSG-6.** Every event of an answer MUST carry the `session_id` of its chat, and goes to the
+  connections that have that chat open ([`SES-21`](sessions.md)).
 - **MSG-7.** A message the schema does not accept MUST be rejected, with no conversions: a number
   or `true` where the schema wants a string is rejected, and so is a field that appears twice.
 - **MSG-8.** The service MUST answer with `error`, and keep the connection open, when the client
@@ -383,9 +394,14 @@ Covers: `HTTP-3`.
   - a text that is not JSON, or not a message of the schema (unknown `type`, a missing, extra or
     repeated field, a field of the wrong type, an empty `text`);
   - a message only the service sends, such as `agent.message.end`;
-  - a `session_id` other than the one of this connection;
-  - an `approval.answer` for a `request_id` this session never had, or with an `option_id` that is
-    not one of the options of that request (`MSG-17`).
+  - a `session_id` that names no chat ([`SES-24`](sessions.md)), or a chat this connection does
+    not have open where [`SES-23`](sessions.md) asks for one;
+  - an `approval.answer` for a `request_id` this connection was never sent, or with an `option_id`
+    that is not one of the options of that request (`MSG-17`);
+  - a message past a limit of [`SES-25`](sessions.md).
+
+  The `error` MUST carry the `session_id` or the `draft_id` of the message it answers, when that
+  message had one.
 - **MSG-9.** When the agent fails to answer a `user.message`, the service MUST answer with `error`
   and keep the connection open. The cause MUST stay in the service log; the client MUST NOT be told
   the details. An answer that had already started MAY stop without its `agent.message.end`. An
@@ -429,13 +445,14 @@ Covers: `HTTP-3`.
   `agent.approval.closed` closes it, or its answer ends. The service MUST pass the first
   `approval.answer` for an open request to the agent at once, also while the answer is under way,
   and the request is then closed. An `approval.answer` for a request of this session that is closed
-  MUST be ignored. Only the connection of the session can answer its requests (`MSG-3`, `MSG-8`).
+  MUST be ignored. Only a connection that has the chat open and was sent the request can answer it
+  ([`SES-11`](sessions.md), `MSG-8`).
 - **MSG-18.** When `can_stop` is `true`, `turn.stop` MUST stop the answer under way: the service
   passes it to the agent at once, open requests of the answer are closed, and the answer ends with
   `agent.message.stopped`. When no answer is under way, `turn.stop` MUST be ignored. When `can_stop`
   is `false`, `turn.stop` MUST be answered with `error`.
-- **MSG-19.** The service MUST NOT put a time limit on the owner's answer to a request while the
-  connection is open. An agent MAY close a request after a limit of its own, with
+- **MSG-19.** The service MUST NOT put a time limit on the owner's answer to a request while a
+  connection of the service is open ([`SES-13`](sessions.md)). An agent MAY close a request after a limit of its own, with
   `agent.approval.closed`.
 - **MSG-20.** While an answer is under way, the client MAY send `approval.answer` and `turn.stop`,
   and the service MUST handle them then (`MSG-17`, `MSG-18`). A `user.message` sent then MUST wait
@@ -462,19 +479,21 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-5.** When the connection ends with any code but `4001`, the client MUST show that the
   connection is lost and stop accepting input. Then it MUST try again as in `UI-1`, starting with
   `GET /device`; while the service cannot be reached it MUST keep trying, first after 1 second and
-  then twice as long each time, up to 30 seconds between attempts. A new connection is a new
-  session.
+  then twice as long each time, up to 30 seconds between attempts. Once connected again, the client
+  MUST ask for the list of chats again, open the chat it showed and show it from the last page of its
+  timeline ([`SES-17`](sessions.md)), and accept input only after that page has arrived. A chat the
+  client showed but had not sent a text in yet stays as it was (`UI-23`).
 - **UI-6.** The client MUST remove whitespace at both ends of the typed text before sending it. If
   nothing is left, it MUST send nothing and keep the input as it is.
 - **UI-7.** When the service answers with `error`, the client MUST show its `message` in the
   conversation and accept input again.
 - **UI-8.** When the connection is closed with `4001`, the client MUST show
   **This device was unpaired** and the pairing screen, and MUST NOT try to connect again by itself.
-- **UI-9.** When the connection ends, the messages already shown MUST stay on the page. An answer
-  that had not ended MUST be marked **Interrupted** and MUST NOT grow any more.
-- **UI-10.** When the client connects again in a new session, it MUST show, below the earlier
-  messages, **Reconnected — new session. The agent does not remember the messages above.** It MUST
-  accept input only after `session.started` of the new session.
+- **UI-9.** When the connection ends, the messages already shown MUST stay on the page until the
+  timeline of the chat replaces them (`UI-5`). An answer that had not ended MUST be marked
+  **Interrupted** and MUST NOT grow any more.
+- **UI-10.** Removed: a new connection is no longer a new session. When the agent does not remember a
+  chat, its timeline says so (`UI-24`).
 - **UI-11.** The client MUST show the text of answers and the `message` of errors only as text,
   never as markup. The same holds for the title of a tool call, the title and the details of a
   request and the labels of its options.
@@ -513,19 +532,57 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-16.** Above the conversation the client MUST show **New chat** in every state in which the
   conversation is shown, also while it connects, after the connection is lost and when the page must
   be opened at another address (`UI-1`); the pairing screen has none. Pressing it MUST ask nothing,
-  also while an answer is under way or a request is open, and MUST load the page again: the
-  conversation is empty, the client connects in a new session (`MSG-3`), and
-  **Reconnected — new session** (`UI-10`) is not shown. Closing the connection ends the old session
-  ([`ADAPTER-14`](agent-adapters.md)).
+  also while an answer is under way or a request is open, MUST NOT load the page again, and MUST show
+  an empty chat as `UI-23` says. It stops nothing ([`SES-12`](sessions.md)).
 - **UI-17.** The owner's texts, the answers and the details of a request MUST be shown with their
   line breaks and spaces as they are. Long lines MUST wrap; nothing scrolls sideways.
 - **UI-18.** The text field MUST take several lines: Enter inserts a line break, and Ctrl+Enter or
   the **Send** button sends the text as `UI-6` says. The browser MUST NOT keep what was typed or put
-  it back after **New chat**.
+  it back after a reload. **New chat** and choosing another chat MUST leave the text field empty.
 - **UI-19.** Every entry of the conversation MUST carry a label of its kind — **You**, **Agent**,
   **Notice** or **Error** — as an element of its own, outside the text of the entry, and entries of
   each kind MUST have a border of their own. The kind comes from the type of the message, never from
   its text. Tool calls and requests belong to the answer they are in.
+
+#### The list of chats
+
+These rules say what the client does with the chats of [Chats](sessions.md); where the list is on the
+page and how it looks is the layout's ([The client page](client-ui.md)).
+
+- **UI-20.** The client MUST keep the list of every chat it was told of — every page of
+  `session.list` and every `session.changed` — and show for each its title, only as text (`UI-11`),
+  and the time of its last turn. A chat that is `answering`, `waiting` or `interrupted` MUST carry a
+  mark of its state; the mark of `waiting` MUST be visible wherever the list is shown.
+- **UI-21.** The list MUST be sorted by the time of the last turn, newest first, unless the owner
+  chooses to sort by the time of creation, newest first, or by title. A switch **Waiting for me**, on
+  when the page loads, MUST put the chats that are `waiting` above the others, sorted the same way
+  among themselves. Sorting and the switch are the client's: they change no message.
+- **UI-22.** Choosing a chat in the list MUST show it: the client sends `session.open` and
+  `session.history`, and shows the entries of the timeline as it shows live ones (`UI-3`,
+  `UI-11`–`UI-14`, `UI-17`, `UI-19`); a request whose `outcome` is not `null` is shown with its
+  buttons disabled and the chosen option marked. Input follows the state of the chat (`UI-2`,
+  `UI-4`). The client SHOULD close a chat it no longer shows (`session.close`).
+- **UI-23.** An empty chat is the client's alone until its first text: it is not in the list and has
+  no `session_id`. The first text MUST be sent with a new `draft_id`, and the chat takes the
+  `session_id` of the `session.opened` that answers it ([`SES-2`](sessions.md)). While the client
+  shows an empty chat, **New chat** MUST keep it and add no other.
+- **UI-24.** A `note` of the timeline MUST be shown as a **Notice** entry (`UI-19`) with this text:
+
+  | `note` | Text |
+  |---|---|
+  | `context_lost` | **The agent does not remember the messages above.** |
+  | `interrupted` | **The answer was interrupted when the service stopped.** |
+  | `no_client` | **Stopped: no client was connected.** |
+  | `device_revoked` | **Stopped: the device that started it was unpaired.** |
+
+  An `agent` entry that ended `interrupted` or `failed` MUST be marked **Interrupted**, one that
+  ended `stopped` **Stopped** (`UI-15`).
+- **UI-25.** When the owner scrolls to the top of a chat and the last page of its timeline had a
+  `before` that is not `null`, the client MUST ask for the page before it and show its entries above
+  the others, without moving what the owner sees.
+- **UI-26.** When the service answers a text with `session.busy`, the client MUST say in the chat
+  that the chat is open elsewhere and the text was not sent, MUST keep the text in the field, and
+  accept input again.
 
 ### Fake agent
 
@@ -563,8 +620,8 @@ The exact format of each message is the JSON Schema
 
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
-| `"session.started"` | service → client | `session_id`, `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)) |
-| `"user.message"` | client → service | `session_id`, `text` (not empty) | a text for the agent |
+| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)) |
+| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty) | a text for the agent |
 | `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
 | `"turn.stop"` | client → service | `session_id` | stop the answer under way |
 | `"agent.message.start"` | service → client | `session_id`, `message_id` | the agent starts an answer |
@@ -574,10 +631,14 @@ The exact format of each message is the JSON Schema
 | `"agent.tool"` | service → client | `session_id`, `message_id`, `tool_id`, `kind`, `title`, `status` | a tool call of the agent starts or changes its status |
 | `"agent.approval.request"` | service → client | `session_id`, `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details` (may be empty), `options` (at least one `{id, label, kind}`) | the agent asks the owner |
 | `"agent.approval.closed"` | service → client | `session_id`, `message_id`, `request_id` | a request was closed without the owner's answer |
-| `"error"` | service → client | `session_id`, `message` | the last message from the client was rejected |
+| `"error"` | service → client | `session_id` or `draft_id` (may be absent, `MSG-8`), `message` | the last message from the client was rejected |
+
+The messages of the list of chats and of the timeline are in [Chats](sessions.md#messages).
 
 ## Implementation status
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-3` | `session.started` has no `markdown_version`, and the schema does not allow it. | |
+| `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has no `service.ready` and no `draft_id`. | #110 |
+| `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
+| `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |

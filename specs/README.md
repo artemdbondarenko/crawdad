@@ -67,6 +67,10 @@ the same pull request.
   answer; the agent's tool calls; the owner's answers to its requests for approval; stopping an
   answer; starting a new chat; how the client shows the conversation and a request; the messages
   between the service and its clients; the WebSocket handshake.
+- [Chats](sessions.md) — the owner's chats kept in the service's registry: creating a chat with its
+  first text, its title and state, opening and switching chats over one connection, the timeline of a
+  chat, live sessions of the adapter raised and ended under chats, what happens when no client is
+  connected, and the limits.
 - [Addresses and TLS](network.md) — where the service listens; the network address, served only
   over TLS; certificates from files and the service's own root certificate.
 - [The client page](client-ui.md) — the page built from widgets by a layout and dressed by a
@@ -85,8 +89,8 @@ the same pull request.
   why, the exit code, no stack trace, no address listened on, nothing left behind on disk.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars
   in a folder of the data directory; what an adapter tells the service about itself; when the
-  service refuses to start with one; the folder the agent works in; ending a session, passing
-  requests for approval on and stopping an answer; the version of the adapter contract. The rules of
+  service refuses to start with one; the folder the agent works in; ending and resuming a session,
+  passing requests for approval on and stopping an answer; the version of the adapter contract. The rules of
   the text of an answer are split in three: its format ([the Markdown dialect](markdown.md)), what
   every adapter does to form it (The answer, here), and the specifics of one agent (the spec of its
   adapter). How to write an adapter, with a checklist of its rules: [Writing an agent

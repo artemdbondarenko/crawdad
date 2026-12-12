@@ -123,6 +123,12 @@ Covers: `LOG-3`.
 | A WebSocket handshake is accepted | INFO | device name, address | — | `WS-5` |
 | The owner answers a request of the agent | INFO | session, kind of the request, id and kind of the option | — | `MSG-17`, `LOG-8` |
 | The agent declines a tool call without asking | INFO | session, kind of the call | — | `MSG-21`, `LOG-8` |
+| A chat is created | INFO | chat | — | `SES-2`, `SES-26` |
+| A session of a chat is resumed, or a new one started for it | INFO | chat, resumed or new | — | `SES-9`, `SES-26` |
+| The agent does not remember a chat (`context_lost`) | INFO | chat, why: no external id, or gone | — | `SES-9`, `SES-26` |
+| The session of a chat is busy | INFO | chat | — | `SES-9`, `SES-26` |
+| The live session of a chat is ended | INFO | chat, why: idle, limit, no client, revoked device | — | `SES-13`–`SES-15`, `SES-25` |
+| Chats are marked interrupted at start | INFO | number of chats | — | `SES-10` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
@@ -143,6 +149,8 @@ Covers: `LOG-3`.
 | `XDG_RUNTIME_DIR` does not give the control socket a place | WARNING | where the socket goes instead | — | `FILE-2` |
 | The device registry is missing at start | WARNING | registry file | — | `START-7` |
 | A file in the folder of adapters is not an adapter | WARNING | file, why | — | `ADAPTER-8` |
+| A limit of chats is reached | WARNING | the limit, the chat or the device | yes | `SES-25` |
+| A timeline cannot be read, or an entry cannot be written | WARNING | chat, cause | — | `SES-18`, `SES-25` |
 | A paired device cannot be saved | ERROR | address, cause | — | `PAIR-9` |
 | A revocation cannot be saved | ERROR | device name, cause | — | `DEV-8` |
 
@@ -150,3 +158,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `LOG-2` | The events of chats (`SES-*`) are not written: there are no chats. | #108 |

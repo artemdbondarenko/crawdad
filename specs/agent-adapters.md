@@ -9,7 +9,8 @@ refuses to start with it. Why adapters are plugins is in
 Area of this file: `ADAPTER`.
 
 What an adapter does once it runs — sessions, messages, the answer, tool calls and requests for
-approval — is in [Conversation with the service](conversation.md); the adapter that comes with the
+approval — is in [Conversation with the service](conversation.md), and how its sessions serve the
+owner's chats is in [Chats](sessions.md); the adapter that comes with the
 service is the fake agent there (`FAKE-*`). The adapter this repository builds as a jar is in [The
 codex adapter](codex-adapter.md). How a refused start looks is in [Starting the
 service](service-start.md).
@@ -44,8 +45,15 @@ How to write, build and test an adapter, with a checklist of the rules it follow
   its agent to the owner, with the agent's own options, and never allows a call by itself
   (`ADAPTER-15`); the service passes every option on and remembers none
   ([`MSG-16`](conversation.md)). Why is in [ADR-0009](../docs/adr/0009-approvals-and-tool-events.md).
-- **Work that goes on after the owner has left.** When a connection closes, its session ends in the
-  adapter: an open request is declined and the answer stopped (`ADAPTER-14`).
+- **Work that goes on after the owner has left.** When the service ends a live session — when no
+  client of the owner is connected any more, among other times — an open request is declined and the
+  answer stopped in the adapter (`ADAPTER-14`).
+- **A resumed session on other terms.** An adapter that resumes sessions resumes only the ones the
+  service gives it from its own registry (`ADAPTER-25`), applies the working folder, the sandbox and
+  the approval policy of the current run on every resume and every turn, never ones kept with the
+  session (`ADAPTER-26`), resumes nothing in place of a session that is busy or gone (`ADAPTER-27`),
+  and keeps what it writes for that readable by the owner only (`ADAPTER-28`). Why is in
+  [ADR-0012](../docs/adr/0012-session-registry.md), decision 7.
 - **A client that trusts the text of an adapter.** An adapter puts the answer of its agent into the
   Markdown dialect for its look only (`ADAPTER-19`, `ADAPTER-20`); every rule of safety of the
   dialect is held by the client on any text ([`MD-16`](markdown.md)).
@@ -159,8 +167,30 @@ Covers: `ADAPTER-19`, `ADAPTER-21`, `ADAPTER-22`, [`CODEX-16`](codex-adapter.md)
 2. The adapter holds the first part back from `[` on, until the link closes, and the client gets
    the answer as `See ` and `calc (`/home/owner/src/calc.py:2`) now.`; joined, the answer is
    `See calc (`/home/owner/src/calc.py:2`) now.`
-3. `session.started` of the session said `"markdown_version":"1.0"`, the dialect of the contract
+3. `service.ready` of the connection said `"markdown_version":"1.0"`, the dialect of the contract
    `1.0` the adapter is built for ([`MSG-3`](conversation.md)).
+
+### S-ADAPTER-11. A chat resumed after a restart
+
+Covers: `ADAPTER-23`–`ADAPTER-26`, [`SES-9`](sessions.md).
+
+1. The service runs an adapter that resumes sessions. The owner sends a first text in a new chat; the
+   adapter starts a session and returns its id, which the service keeps in its registry with the chat.
+2. The owner stops the service and starts it again with the same adapter and working folder, but the
+   owner's settings of the agent now allow it to run commands without asking.
+3. The owner sends a text in the chat. The service asks the adapter to resume the session by the id
+   from the registry. The agent answers with the context of the chat, and every command it wants to
+   run still comes to the owner as a request for approval: the adapter applied the working folder,
+   sandbox and approval policy of this run, not the owner's settings or ones kept with the session.
+
+### S-ADAPTER-12. A session that is gone
+
+Covers: `ADAPTER-27`, [`SES-9`](sessions.md).
+
+1. As in `S-ADAPTER-11`, but the agent's own record of the session has been deleted.
+2. The adapter reports the session as gone and resumes nothing in its place. The service starts a new
+   session; the timeline says that the agent does not remember the messages above, and the text is
+   answered.
 
 ## Requirements
 
@@ -231,25 +261,56 @@ Covers: `ADAPTER-19`, `ADAPTER-21`, `ADAPTER-22`, [`CODEX-16`](codex-adapter.md)
 
 ### Sessions, requests and stopping
 
-- **ADAPTER-14.** When the connection of a session closes, the service MUST end the session in the
-  adapter, also while an answer of it is under way, and MUST NOT wait for that answer to end. The
-  adapter MUST decline every open request of the session, stop its answer if it can, and free what
-  the session holds. Nothing the adapter reports about an ended session reaches a client.
+- **ADAPTER-14.** The service ends a session in the adapter when it lets go of the live session of a
+  chat ([`SES-13`](sessions.md), [`SES-15`](sessions.md), [`SES-25`](sessions.md)), also while an
+  answer of it is under way, and MUST NOT wait for that answer to end. The adapter MUST decline every
+  open request of the session, stop its answer if it can, and free what the session holds in memory;
+  what it keeps to resume the session stays (`ADAPTER-24`). The chat stays in the registry. Nothing
+  the adapter reports about an ended session reaches a client.
 - **ADAPTER-15.** An adapter MUST NOT allow a tool call of its agent by itself. What the agent does
   without asking is up to the agent; whatever the agent asks the adapter MUST pass to the owner as a
   request for approval ([`MSG-16`](conversation.md)) and answer only with the option the owner chose,
   or decline it when the session ends (`ADAPTER-14`) or a limit of its own runs out
   ([`MSG-19`](conversation.md)). A call the agent declines by itself MUST be reported as declined
-  ([`MSG-21`](conversation.md)).
+  ([`MSG-21`](conversation.md)). This holds for a resumed session as for a new one (`ADAPTER-26`).
 - **ADAPTER-16.** The options of a request are the adapter's: an id, a label and a kind for each,
   the kinds of [`MSG-16`](conversation.md). The adapter turns the id the owner chose into the
   agent's own answer. What an option of the kind `allow_always` covers, and for how long, is the
-  agent's to keep; it MUST NOT outlive the session.
+  agent's to keep; it MUST NOT outlive the session, and a resumed session MUST NOT bring it back.
 - **ADAPTER-17.** The service MUST pass the owner's answer and a stop to the adapter while the
   answer is under way ([`MSG-17`, `MSG-18`](conversation.md)). The adapter MUST NOT need the answer
   to end before it takes them.
 - **ADAPTER-18.** An adapter MUST report whether it can stop an answer. When it cannot, the service
   MUST NOT ask it to. An answer the adapter stopped MUST end as stopped, not as a failure.
+
+### Resuming sessions
+
+An adapter may be able to give its agent the context of an earlier session back: an adapter that
+**resumes sessions**. These rules are what such an adapter guarantees the service, whatever its agent;
+how one adapter meets them is in its specification. An adapter that cannot resume sessions meets
+`ADAPTER-23` and `ADAPTER-29` only.
+
+- **ADAPTER-23.** Starting a session, an adapter that resumes sessions MUST return, besides the id of
+  the session, an id it can resume it by later — its **external id**. An adapter that cannot resume
+  sessions MUST return no external id.
+- **ADAPTER-24.** An adapter that resumes sessions MUST keep what it needs to resume a session for as
+  long as the session can be resumed, also after the session ends (`ADAPTER-14`) and after the
+  service stops.
+- **ADAPTER-25.** The adapter MUST resume only an external id the service gives it, and the service
+  gives it only ids from its registry of chats of this adapter and working folder
+  ([`SES-4`](sessions.md)). The adapter MUST NOT list, open or resume any other session of its agent.
+- **ADAPTER-26.** On every resume and on every turn of a resumed session, the adapter MUST apply the
+  working folder ([`ADAPTER-12`](#the-working-folder)), the sandbox and the approval policy of the
+  current run, the same ones it gives a new session, and never ones kept with the session or changed
+  outside Crawdad. `ADAPTER-15` and `ADAPTER-16` hold after a resume as before.
+- **ADAPTER-27.** When the session of an external id is held by another writer, the adapter MUST
+  report it as **busy** (`SessionBusyException`); when the session cannot be found, as **gone**
+  (`SessionGoneException`). In neither case may it resume or start another session in its place;
+  what the service does then is [`SES-9`](sessions.md).
+- **ADAPTER-28.** Whatever the adapter, or the agent on its behalf, writes to disk to resume a session
+  MUST be readable and writable by the owner's OS user only.
+- **ADAPTER-29.** The external id is the adapter's: it MUST NOT be part of a text, an event or
+  anything else the adapter reports to the service for a client ([`SES-5`](sessions.md)).
 
 ### When an adapter refuses
 
@@ -298,9 +359,9 @@ split in three:
 
 ### Built-in adapters
 
-| Name | What it is | Executes repository configuration | Rules |
-|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | `FAKE-1`–`FAKE-4` ([Conversation](conversation.md)) |
+| Name | What it is | Executes repository configuration | Resumes sessions | Rules |
+|---|---|---|---|---|
+| `fake` | the fake agent: answers `You said: <text>` | no | no: it returns no external id (`ADAPTER-23`) | `FAKE-1`–`FAKE-4` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -330,7 +391,9 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | starts a session, sends a text to it, takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
+| `AgentAdapter` | `SessionStart startSession()` starts a session; `String resumeSession(String externalId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text to a session, takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
+| `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that cannot resume sessions (`ADAPTER-23`) |
+| `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
 | `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)) |
 
 Any change of these types that an adapter built for the previous version cannot run with is a new
@@ -350,7 +413,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-22`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-29`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -369,3 +432,5 @@ declares.
 |---|---|---|
 | `ADAPTER-7`, `ADAPTER-8` | The service reads `Crawdad-Adapter-API-Version` as a whole number and requires it to equal `AdapterApi.VERSION`, the `int` `1`; a manifest with `1.0` is not an adapter. | |
 | `ADAPTER-19`–`ADAPTER-22` | The adapter `codex` passes the text of Codex on as it is; see [`CODEX-16`](codex-adapter.md). | |
+| `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
+| `ADAPTER-23`–`ADAPTER-29` | The adapter interface has no external id and no `resumeSession`; `SessionStart`, `SessionBusyException` and `SessionGoneException` do not exist. | #109 |

@@ -30,9 +30,12 @@ The adapter `codex` of this repository is a complete example: its specification 
    whose agent cannot run throws `AdapterStartException` with one line for the owner
    (`ADAPTER-13`). The service then asks `executesRepositoryConfiguration()` (`ADAPTER-9`) and
    writes the adapter to its log (`ADAPTER-10`).
-2. **Session.** Every connection of a client is one session (`MSG-3`): `startSession()` returns its
-   id. `canStop()` says whether answers can be stopped (`ADAPTER-18`), and the client is told.
-   The client is also told the version of the Markdown dialect of the adapter's contract (`MSG-3`).
+2. **Session.** A chat of the owner gets a live session of the adapter when the owner writes to it
+   ([Chats](../specs/sessions.md)). `startSession()` returns the id of a new session and, for an
+   adapter that resumes sessions, its external id (`ADAPTER-23`); `resumeSession(externalId)` gives the
+   agent the context of an earlier session back, or reports it busy or gone (`ADAPTER-24`–`ADAPTER-29`).
+   `canStop()` says whether answers can be stopped (`ADAPTER-18`), and the client is told, with the
+   version of the Markdown dialect of the adapter's contract (`MSG-3`).
 3. **Answer.** `sendMessage(sessionId, text, listener)` starts an answer; the adapter reports it
    through the listener as `Start`, one or more `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
    (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`).
@@ -43,9 +46,10 @@ The adapter `codex` of this repository is a complete example: its specification 
    (`MSG-19`).
 5. **Stopping an answer.** `stop(sessionId)` stops the answer under way when the owner presses
    **Stop**; the answer ends with `Stopped` (`ADAPTER-17`, `ADAPTER-18`, `MSG-18`).
-6. **End of session.** When the connection closes, the service calls `endSession(sessionId)`; the
-   adapter declines open requests, stops the answer and frees what the session holds
-   (`ADAPTER-14`).
+6. **End of session.** When the service lets go of a live session — the chat is idle and nobody has
+   it open, too many sessions are live, or no client is connected — it calls `endSession(sessionId)`;
+   the adapter declines open requests, stops the answer and frees what the session holds in memory
+   (`ADAPTER-14`). The chat stays, and an adapter that resumes sessions can resume it later.
 
 The adapter interface has no call for when the service itself stops.
 
@@ -101,18 +105,25 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-11` | the adapter sees only the platform, `adapter-api` and its own jar | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-12` | the working folder is given to the adapter at creation | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-13` | `AdapterStartException` carries one line that says what fixes it ([`START-1`](../specs/service-start.md)) | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-14` | ending a session declines open requests, stops the answer and frees the session | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-14` | ending a session declines open requests, stops the answer and frees the session; what it needs to resume stays | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-15` | the adapter never allows a tool call by itself; every request goes to the owner | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-16` | the options of a request are the adapter's; `allow_always` does not outlive the session | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-16` | the options of a request are the adapter's; `allow_always` does not outlive the session, nor comes back with a resume | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-17` | the owner's answer and a stop are taken while the answer is under way | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-18` | the adapter says whether it can stop an answer; a stopped answer is not a failure | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-19` | the text of answers is in the dialect of the contract; forms of the agent that lose their meaning as text are converted | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-20` | conversion is for the look; the client holds safety; no text dropped or hidden | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-21` | a string goes into a code span as [`MD-12`](../specs/markdown.md) says, or its form stays unconverted | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-22` | a form split between parts is held back within a limit and never past the end of a message | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-23` | a new session comes with an external id if the adapter resumes sessions, with none if not | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-24` | what is needed to resume a session is kept after it ends and after the service stops | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-25` | only external ids the service gives are resumed; no other session of the agent is listed or opened | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-26` | every resume and every turn get the folder, sandbox and approval policy of the current run | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-27` | a session held elsewhere is busy, a missing one is gone; nothing is resumed in their place | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-28` | what is written to resume a session is open to the owner only | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-29` | the external id never reaches a client | [agent-adapters.md](../specs/agent-adapters.md) |
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
-| `MSG-3` | `can_stop` of a session comes from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
+| `MSG-3` | `can_stop` in `service.ready` comes from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
 | `MSG-4` | an answer is start, one or more parts and end, or stopped | [conversation.md](../specs/conversation.md) |
 | `MSG-5` | the parts joined in order are the whole answer | [conversation.md](../specs/conversation.md) |
 | `MSG-9` | a failed answer reaches the client as `error`; the cause stays in the log | [conversation.md](../specs/conversation.md) |
@@ -157,7 +168,9 @@ least:
 - **Starting and stopping the agent** — what the adapter starts, how it finds the agent, and when it
   refuses to start (`ADAPTER-13`).
 - **Sessions and texts** — what a session and a text are in the agent's terms, and when an answer
-  fails.
+  fails; whether the adapter resumes sessions, and how it meets `ADAPTER-23`–`ADAPTER-29`: its external
+  id, the settings it gives on every resume and turn, what busy and gone are, and where the agent
+  keeps a session and with which permissions.
 - **What the agent asks** — how the agent's requests become requests for approval and their
   options, and which tool calls are reported (`ADAPTER-15`, `ADAPTER-16`).
 - **The answer of `<agent>`** — which forms of the agent's answers the adapter changes, and into
@@ -173,5 +186,6 @@ least:
 - [ADR-0007](adr/0007-agent-adapter-plugins.md) — adapters as plugins.
 - [ADR-0008](adr/0008-codex-cli-adapter.md) — the adapter `codex`, an example of one agent.
 - [ADR-0009](adr/0009-approvals-and-tool-events.md) — requests for approval and tool calls.
+- [ADR-0012](adr/0012-session-registry.md) — chats in the service's registry; resuming sessions.
 - [ADR-0011](adr/0011-one-markdown-dialect.md) — one Markdown dialect, and one version of the adapter
   contract.
