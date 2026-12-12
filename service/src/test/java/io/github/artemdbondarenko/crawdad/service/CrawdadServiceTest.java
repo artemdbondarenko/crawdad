@@ -420,6 +420,56 @@ class CrawdadServiceTest {
         assertThat(registry).hasContent(content);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"version\":2,\"sessions\":[]}", "not json", "{\"version\":1}", "{\"sessions\":[]}"})
+    @Tag("START-1")
+    @Tag("START-9")
+    void aRegistryOfChatsThatCannotBeUsedIsLeftAsItIs(String content) throws Exception {
+        Path registry = data().data().resolve("sessions.json");
+        Files.createDirectories(registry.getParent());
+        Files.writeString(registry, content);
+
+        Refusal refusal = refusal("--port", "0");
+
+        assertThat(refusal.error()).startsWith("The registry of chats " + registry + " ").hasLineCount(1);
+        assertThat(refusal.exitCode()).isEqualTo(1);
+        assertThat(registry).hasContent(content);
+    }
+
+    @Test
+    @Tag("START-9")
+    void aMissingRegistryOfChatsStartsTheServiceWithoutAWordAndIsNotCreated() throws Exception {
+        List<LogRecord> logged = new CopyOnWriteArrayList<>();
+        Handler collect = collectInto(logged);
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger("io.github.artemdbondarenko.crawdad");
+        log.addHandler(collect);
+        try {
+            server = run("--port", "0");
+        } finally {
+            log.removeHandler(collect);
+        }
+
+        assertThat(data().data().resolve("sessions.json")).doesNotExist();
+        assertThat(logged).extracting(LogRecord::getMessage)
+                .noneMatch(message -> message.contains("sessions.json") || message.contains("registry of chats"));
+    }
+
+    @Test
+    @Tag("SES-10")
+    void anAnswerUnderWayWhenTheServiceStoppedIsInterruptedAfterTheNextStart() throws Exception {
+        Path registry = Files.createDirectories(data().data()).resolve("sessions.json");
+        String entry = "{\"session_id\":\"%s\",\"adapter\":\"fake\",\"workdir\":\"/src/a\",\"external_id\":null,"
+                + "\"title\":\"hello\",\"created_at\":\"2026-12-12T10:00:00Z\","
+                + "\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"%s\"}";
+        Files.writeString(registry, "{\"version\":1,\"sessions\":[" + entry.formatted("one", "answering") + ","
+                + entry.formatted("two", "idle") + "]}");
+
+        server = run("--port", "0");
+
+        assertThat(registry).hasContent("{\"version\":1,\"sessions\":[" + entry.formatted("one", "interrupted") + ","
+                + entry.formatted("two", "idle") + "]}");
+    }
+
     @Test
     @Tag("START-8")
     void anIllegalArgumentThatIsNotAnOptionIsAFailureForTheLog() throws Exception {
