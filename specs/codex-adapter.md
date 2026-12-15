@@ -337,15 +337,15 @@ link as text, brackets and all ([`MD-8`](markdown.md)). Tables are shown as line
   convert an inline link of Codex that has no title and whose destination does not meet points 1 and
   2 of [`MD-9`](markdown.md), such as the path of a file, into the text of the link, a space, and
   the destination in a code span in parentheses: `[text](destination)` becomes ``text
-  (`destination`)``. When the text of the link, without backticks around it, equals the destination,
-  the link becomes the code span alone. The destination is taken after backslash escapes, and
-  written into the code span as [`ADAPTER-21`](agent-adapters.md) says; a link whose destination
-  cannot be written stays as Codex wrote it. A link that may still close in a later part of the
-  answer is held back ([`ADAPTER-22`](agent-adapters.md)) for at most 4,096 characters and never
-  past the end of the agent message. A link MUST stay as Codex wrote it when a run of backticks that
-  starts before its destination, in the same paragraph, is not closed before the destination: the
-  link may turn out to be inside a code span, and the backticks of a conversion could close that
-  run. An image is not a link. Every other form of Codex MUST be passed on unchanged.
+  (`destination`)``. The destination is taken after backslash escapes, and written into the code
+  span as [`ADAPTER-21`](agent-adapters.md) says; a link whose destination cannot be written stays
+  as Codex wrote it. A link that may still close in a later part of the answer is held back
+  ([`ADAPTER-22`](agent-adapters.md)) for at most 4,096 characters and never past the end of the
+  agent message. A link MUST stay as Codex wrote it when a run of backticks that starts before its
+  destination, in the same paragraph, is not closed before the destination: the link may turn out to
+  be inside a code span, and the backticks of a conversion could close that run. A link with a line
+  ending between its parentheses stays as Codex wrote it. An image is not a link. Every other form
+  of Codex MUST be passed on unchanged.
 
 ### What the adapter tells the service
 
@@ -387,8 +387,8 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 |---|---|
 | `[README describes it on line 2](/p/README.md:2)` | ``README describes it on line 2 (`/p/README.md:2`)`` |
 | ``[line 2 of `src/calc.py`](/p/src/calc.py:2)`` | ``line 2 of `src/calc.py` (`/p/src/calc.py:2`)`` |
-| `[/p/a.txt](/p/a.txt)` | `` `/p/a.txt` `` |
-| ``[`/p/a.txt`](/p/a.txt)`` | `` `/p/a.txt` `` |
+| `[/p/a.txt](/p/a.txt)` | ``/p/a.txt (`/p/a.txt`)`` |
+| ``[`/p/a.txt`](/p/a.txt)`` | `` `/p/a.txt` (`/p/a.txt`) `` |
 | ``[odd](/p/odd`name].txt)`` | ``odd (``/p/odd`name].txt``)`` |
 | `[a](/p/a\).txt)` | ``a (`/p/a).txt`)`` |
 | `[a b](</p/a b.txt>)` | ``a b (`/p/a b.txt`)`` |
@@ -403,6 +403,7 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | `` Run `foo and [a](/p/a.txt) `` ‖ `` ` now. `` | unchanged: the link is in a code span |
 | `` Run `foo and [a](/p/a.txt) `` at the end of the paragraph | unchanged: the run of backticks before the link is not closed |
 | `![a](/p/a.png)` | unchanged: an image |
+| `[a](` / `/p/a.txt)` (two lines) | unchanged: a line ending between the parentheses |
 | `See [` followed by 5,000 characters with no `](` | unchanged |
 | `[a](/p/a` at the end of an agent message, then the next message | unchanged; then `"\n\n"` (`CODEX-6`) |
 
