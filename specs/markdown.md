@@ -25,7 +25,7 @@ a client renders, from any adapter and under any version of the dialect (`MD-16`
   text, shown literally and whole (`MD-3`, `MD-4`): nothing the agent sends becomes an element the
   client did not mean to build, and nothing it sends is hidden from the owner.
 - **A link that leads somewhere else than it reads.** Only an absolute `http` or `https` address
-  without user information becomes a link, decided by one definition for every adapter and client
+  without user information becomes a link, decided by one definition for every client
   (`MD-8`, `MD-9`, with test vectors). Local paths, `file:`, `javascript:` and addresses of the
   service itself stay text.
 - **A link that hides where it goes.** The address of a link is always shown next to its text
@@ -145,9 +145,15 @@ Covers: `MD-20`.
   a line ending are text (`MD-3`).
 - **MD-6.** Entity and numeric character references MUST NOT be decoded anywhere: `&lt;b&gt;` and
   `&#x202E;` are shown as written.
-- **MD-7.** The content of a fenced code block and of a code span is text, with no construct
-  recognised inside it. The info string of a fenced code block, such as `python`, is not part of the
-  content and has no meaning in version `1.0`; a client MAY show it.
+- **MD-7.** A block of code is only what is marked as one explicitly: the lines between an opening
+  and a closing fence of backticks or tildes (`MD-2`). Indentation alone, of any number of spaces or
+  tabs, MUST NOT make a line code: such a line is text, and the constructs of the dialect are
+  recognised in it. A fence that is not closed runs to the end of the block that holds it, as in
+  CommonMark.
+
+  The content of a fenced code block and of a code span is text, with no construct recognised inside
+  it. The info string of a fenced code block, such as `python`, is not part of the content and has
+  no meaning in version `1.0`; a client MAY show it.
 
 ### Links
 
@@ -165,8 +171,10 @@ Covers: `MD-20`.
   4. the parsed URL has the scheme `http` or `https`, an empty username, an empty password and a
      host that is not empty.
 
-  Every adapter and every client MUST decide by this definition, and their tests MUST include every
-  vector of [Links: test vectors](#links-test-vectors).
+  Every client MUST decide by this definition, and its tests MUST include every vector of
+  [Links: test vectors](#links-test-vectors). An adapter that converts links needs only to tell a web
+  address from anything else, such as the path of a file: it MAY decide by points 1 and 2 alone.
+  Which links can be opened is decided by the client in any case (`MD-16`).
 - **MD-10.** Whatever renders a link MUST show its address next to the text of the link, in the same
   answer, whatever the text is. The address shown MUST be the serialization of the parsed URL
   (`MD-9`), which is the address the link opens.
@@ -246,7 +254,7 @@ A withdrawn version stays in the table, marked as withdrawn; a client shows its 
 | ` ```sh ` / `ls` / ` ``` ` (three lines) | a fenced code block holding `ls` |
 | `line one` / `line two` (two lines) | one paragraph with a line break between them (`MD-5`) |
 | `Title` / `---` (two lines) | one paragraph of two lines (`MD-2`) |
-| `    indented` | a paragraph whose line starts with four spaces (`MD-2`, `MD-5`) |
+| `    indented` | a paragraph whose line starts with four spaces, not code (`MD-5`, `MD-7`) |
 | `\| a \| b \|` | a paragraph (`MD-2`) |
 | `&lt;b&gt;` | the text `&lt;b&gt;` (`MD-6`) |
 | `<b>bold</b>` | the text `<b>bold</b>` (`MD-4`) |
