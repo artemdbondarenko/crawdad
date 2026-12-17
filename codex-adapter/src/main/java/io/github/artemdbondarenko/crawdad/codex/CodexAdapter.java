@@ -531,8 +531,11 @@ final class CodexAdapter implements AgentAdapter {
                 // It stopped after the check above; the turn is not started.
                 throw new IllegalStateException("Codex CLI has stopped; restart the service");
             }
+            // The folder, the sandbox and who decides come from this run, never from the thread (CODEX-17).
             ObjectNode params = AppServer.JSON.createObjectNode().put("threadId", threadId)
+                    .put("cwd", workingDirectory.toString()).put("approvalPolicy", "on-request")
                     .put("approvalsReviewer", REVIEWER);
+            params.putObject("sandboxPolicy").put("type", "readOnly");
             params.putArray("input").addObject().put("type", "text").put("text", text);
             String turnId;
             CompletableFuture<JsonNode> accepted = server.request("turn/start", params);

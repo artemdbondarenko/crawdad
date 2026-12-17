@@ -6,7 +6,9 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -38,6 +40,11 @@ final class AppServer implements AutoCloseable {
     static final int INTERNAL_ERROR = -32603;
 
     static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final String SHELL = "/bin/sh";
+
+    /** Sets the mask and runs the command given after it, {@code $0} and its arguments, in place of the shell. */
+    private static final String OWNER_ONLY_MASK = "umask 077 && exec \"$0\" \"$@\"";
 
     /** A request of the server, answered with a result or a JSON-RPC error. */
     sealed interface Reply {
@@ -87,14 +94,23 @@ final class AppServer implements AutoCloseable {
     }
 
     /**
-     * Starts {@code command} in {@code directory} and reads its output on a thread of its own.
+     * Starts {@code command} in {@code directory} with the file mode creation mask {@code 077}, so that whatever it
+     * writes is open to the owner's OS user only ({@code CODEX-19}), and reads its output on a thread of its own. A
+     * shell sets the mask and then becomes the command: the mask of the service is not touched.
      *
      * @throws IOException when the process cannot be started
      */
     static AppServer start(List<String> command, Path directory,
             Function<JsonNode, ? extends CompletionStage<Reply>> serverRequests, Consumer<JsonNode> notifications,
             Runnable ended) throws IOException {
-        Process process = new ProcessBuilder(command).directory(directory.toFile())
+        Path program = Path.of(command.getFirst());
+        // The shell would start even so; this keeps the reason for the owner (CODEX-3).
+        if (!Files.isRegularFile(program) || !Files.isExecutable(program)) {
+            throw new IOException("not an executable file");
+        }
+        List<String> masked = new ArrayList<>(List.of(SHELL, "-c", OWNER_ONLY_MASK));
+        masked.addAll(command);
+        Process process = new ProcessBuilder(masked).directory(directory.toFile())
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         AppServer server = new AppServer(process, serverRequests, notifications, ended);
         Thread.ofPlatform().daemon().name("codex-app-server").start(server::read);

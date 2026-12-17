@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -259,6 +260,38 @@ class CodexAdapterTest {
             JsonNode params = AppServer.JSON.readTree(answer(ask(adapter, session, "show-turn")));
             assertThat(params.path("approvalsReviewer").asString()).isEqualTo("user");
         }
+    }
+
+    @Test
+    @Tag("CODEX-17")
+    @Tag("ADAPTER-26")
+    void everyTurnCarriesTheFolderTheSandboxAndThePolicyOfThisRun() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession().id();
+
+        for (int turn = 0; turn < 2; turn++) {
+            JsonNode params = AppServer.JSON.readTree(answer(ask(adapter, session, "show-turn")));
+
+            assertThat(params.path("cwd").asString()).isEqualTo(workingDirectory.toString());
+            assertThat(params.path("sandboxPolicy")).isEqualTo(AppServer.JSON.readTree("{\"type\":\"readOnly\"}"));
+            assertThat(params.path("approvalPolicy").asString()).isEqualTo("on-request");
+            assertThat(params.path("approvalsReviewer").asString()).isEqualTo("user");
+        }
+    }
+
+    @Test
+    @Tag("CODEX-19")
+    @Tag("ADAPTER-28")
+    void whatCodexWritesIsOpenToTheOwnerOnly() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        Path file = workingDirectory.resolve(answer(adapter, "write-files"));
+
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-------");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file.getParent())))
+                .isEqualTo("rwx------");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.resolve("kept"))))
+                .isEqualTo("rwx------");
     }
 
     @ParameterizedTest
