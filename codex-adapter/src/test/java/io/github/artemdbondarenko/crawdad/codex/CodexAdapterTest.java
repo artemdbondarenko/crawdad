@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 /** The adapter against {@link StandInCodex}, which speaks the protocol of {@code codex app-server}. */
@@ -61,6 +62,11 @@ class CodexAdapterTest {
     private static String answer(List<AgentEvent> events) {
         return events.stream().filter(AgentEvent.Delta.class::isInstance).map(AgentEvent.Delta.class::cast)
                 .map(AgentEvent.Delta::text).collect(Collectors.joining());
+    }
+
+    private static List<String> parts(List<AgentEvent> events) {
+        return events.stream().filter(AgentEvent.Delta.class::isInstance).map(AgentEvent.Delta.class::cast)
+                .map(AgentEvent.Delta::text).toList();
     }
 
     /** Sends {@code text} and answers every request of the answer with {@code option}, as the owner would. */
@@ -107,6 +113,96 @@ class CodexAdapterTest {
         assertThat(events).filteredOn(AgentEvent.Delta.class::isInstance).extracting(e -> ((AgentEvent.Delta) e).text())
                 .containsExactly("I will look.", "\n\n", "It is ", "done.");
         assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+    }
+
+    @Test
+    @Tag("CODEX-16")
+    @Tag("ADAPTER-19")
+    @Tag("ADAPTER-22")
+    void aLinkToALocalFileSplitBetweenPartsIsConverted() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = ask(adapter, adapter.startSession(), "say:See [calc](/p/src/ca‖lc.py:2) now.");
+
+        assertThat(parts(events)).containsExactly("See ", "calc (`/p/src/calc.py:2`) now.");
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+    }
+
+    /** A message that ends inside a link gives out what it held back, and the next one starts anew. */
+    @ParameterizedTest
+    @Tag("CODEX-6")
+    @Tag("CODEX-16")
+    @Tag("ADAPTER-22")
+    @ValueSource(strings = {"¦", "¶"})
+    void aLinkDoesNotGoOnInTheNextMessage(String end) throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = ask(adapter, adapter.startSession(),
+                "say:[a](/p/a" + end + ".txt) [b](/p/b.txt)");
+
+        assertThat(parts(events)).containsExactly("[a](/p/a", "\n\n", ".txt) b (`/p/b.txt`)");
+    }
+
+    @Test
+    @Tag("CODEX-16")
+    @Tag("ADAPTER-22")
+    void whatAMessageHeldBackComesBeforeTheToolCallAfterIt() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = ask(adapter, adapter.startSession(), "say-tool:I will look at [a");
+
+        assertThat(parts(events)).containsExactly("I will look at ", "[a");
+        assertThat(events.get(2)).isInstanceOf(AgentEvent.Delta.class);
+        assertThat(events.get(3)).isInstanceOf(AgentEvent.ToolCall.class);
+    }
+
+    @Test
+    @Tag("CODEX-16")
+    @Tag("ADAPTER-22")
+    void whatIsHeldBackIsSentBeforeTheEnd() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = ask(adapter, adapter.startSession(), "say:See [a](/p/a");
+
+        assertThat(parts(events)).containsExactly("See ", "[a](/p/a");
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+    }
+
+    @Test
+    @Tag("CODEX-15")
+    @Tag("CODEX-16")
+    @Tag("ADAPTER-22")
+    void whatIsHeldBackIsSentBeforeTheAnswerIsStopped() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+        List<AgentEvent> events = new ArrayList<>();
+
+        adapter.sendMessage(session, "say-stop:See [a](/p/a", event -> {
+            events.add(event);
+            if (event instanceof AgentEvent.Delta delta && delta.text().equals("See ")) {
+                adapter.stop(session);
+            }
+        });
+
+        assertThat(parts(events)).containsExactly("See ", "[a](/p/a");
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.Stopped.class);
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-7")
+    @Tag("CODEX-11")
+    @Tag("CODEX-16")
+    @ValueSource(strings = {"say-fail", "say-die", "say-hang"})
+    void whatIsHeldBackIsSentBeforeTheAnswerFails(String how) throws Exception {
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        started.add(adapter);
+        String session = adapter.startSession();
+        List<AgentEvent> events = new ArrayList<>();
+
+        assertThatThrownBy(() -> adapter.sendMessage(session, how + ":See [a](/p/a", events::add))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(parts(events)).containsExactly("See ", "[a](/p/a");
     }
 
     @Test
