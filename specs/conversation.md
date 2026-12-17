@@ -379,10 +379,10 @@ Covers: `HTTP-3`.
   ([Contract versions](agent-adapters.md#contract-versions)); for a built-in adapter, the dialect of
   the contract version the service implements. Both hold for every chat of the connection, and the
   version MUST NOT change within the connection ([`MD-19`](markdown.md)).
-- **MSG-4.** An answer MUST be `agent.message.start`, one or more `agent.message.delta` and
+- **MSG-4.** An answer MUST be `agent.message.start`, any number of `agent.message.delta` and
   `agent.message.end`, all with the same `message_id`. Each answer MUST have its own `message_id`.
   An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
-  (`MSG-18`), and MAY have no `agent.message.delta`.
+  (`MSG-18`). An answer MAY have no `agent.message.delta`, such as one of tool calls only.
 - **MSG-5.** The client MUST join the `text` of the deltas in the order they arrive; the result is
   the whole answer.
 - **MSG-6.** Every event of an answer MUST carry the `session_id` of its chat, and goes to the

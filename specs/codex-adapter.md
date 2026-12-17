@@ -216,7 +216,7 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
 
 - **CODEX-1.** The module `codex-adapter` of this repository MUST build one jar, named
   `codex-adapter-<version>.jar`, that names its adapter `codex` and is built for the version of the
-  adapter interface of the same build ([Adapter jar](agent-adapters.md#adapter-jar)). It MUST depend
+  adapter contract of the same build ([Adapter jar](agent-adapters.md#adapter-jar)). It MUST depend
   on nothing of the service but the adapter interface, and hold every library it needs
   ([`ADAPTER-11`](agent-adapters.md)). It is not built into the service.
 
@@ -274,7 +274,8 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
   no notification about the turn for too long. While a request of the turn waits for the owner,
   Codex is not silent: the adapter MUST NOT fail the text or stop the turn for that wait
   ([`MSG-19`](conversation.md)). When a turn Codex has accepted goes silent, the
-  adapter MUST ask Codex to stop it with `turn/interrupt`. Whatever Codex sends later about a turn
+  adapter MUST ask Codex to stop it with `turn/interrupt`, and the same when Codex accepts a turn only
+  after its text has failed. Whatever Codex sends later about a turn
   whose text has failed MUST NOT become part of another answer. When Codex does not answer
   `thread/start` or `thread/resume` in time, the session has no thread, and its texts fail. The limits are not part of
   the contract.
@@ -303,10 +304,13 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
   The adapter MUST NOT offer `acceptWithExecpolicyAmendment` or `applyNetworkPolicyAmendment`.
 - **CODEX-13.** The request MUST show what Codex asks for: for a command, the command and the folder
   it runs in, with the reason Codex gives; for a change of files, the path and the diff of every
-  change of the `fileChange` item of the same `itemId`, taken from `item/started`; for more
-  permissions, the folders and the network access asked for. The `kind` of the request is `execute`
-  for a command, `edit` for a change of files and `other` for permissions; its `tool_id` is the
-  `itemId`.
+  change of the `fileChange` item of the same `itemId`, taken from `item/started`, and the folder
+  Codex asks to write in for the rest of the session (`grantRoot`), if any; for more permissions, the
+  folders and the network access asked for. A request for a command that is about access to a host
+  (`networkApprovalContext`) MUST say so and name the host and the protocol, and one that is about
+  input for a command already running (`kind` `writeStdin`) MUST say so; neither may look like a
+  request to run a command. The `kind` of the request is `execute` for a command, `edit` for a change
+  of files and `other` for permissions; its `tool_id` is the `itemId`.
 - **CODEX-14.** The adapter MUST report a tool call for every `commandExecution` and `fileChange`
   item of the turn: at `item/started` as `running`, and at `item/completed` with the status
   `completed` as `done`, `failed` as `failed` and `declined` as `declined`. The `kind` is `execute`

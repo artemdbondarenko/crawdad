@@ -27,7 +27,12 @@ import tools.jackson.databind.node.ObjectNode;
  *   <li>a method of a request of the server, such as {@code item/fileChange/requestApproval} — sends that request
  *       and answers with the reply it got; requests for approval carry the fields Codex 0.172.0 sends, and a change
  *       of files is started with {@code item/started} first. {@code close:<method>} sends the request and then
- *       {@code serverRequest/resolved} for it, as Codex does after a limit of its own, and completes the turn;</li>
+ *       {@code serverRequest/resolved} for it, as Codex does after a limit of its own, and completes the turn.
+ *       After the method, {@code ?network}, {@code ?network-only} (without a command), {@code ?stdin} and
+ *       {@code ?root} add the fields Codex sends for access to a host, input for a running command and writing in a
+ *       whole folder;</li>
+ *   <li>{@code no-text} — a command and no word about it;</li>
+ *   <li>{@code late-turn} — accepts the turn only after a second and a half;</li>
  *   <li>{@code tools} — as Codex 0.172.0 does it: a command starts, asks for approval and completes as the reply
  *       says ({@code completed} for {@code accept}, else {@code declined}); an MCP tool call starts and completes; a
  *       change of files starts and is declined with no request; a command that fails;</li>
@@ -179,6 +184,9 @@ public final class StandInCodex {
             error(id, "turn rejected");
             return;
         }
+        if (text.equals("late-turn")) {
+            pause(1500);
+        }
         String turnId = "turn-" + ++turns;
         ObjectNode turn = object();
         turn.putObject("turn").put("id", turnId).put("status", "inProgress");
@@ -192,8 +200,12 @@ public final class StandInCodex {
         notification("thread/tokenUsage/updated", object().put("threadId", thread));
         System.err.println("ERROR codex_core::tools::router: rejected by user");
         switch (text) {
-            case "hang" -> {
+            case "hang", "late-turn" -> {
                 return;
+            }
+            case "no-text" -> {
+                item("item/started", thread, turnId, command("cmd-1", "true", "inProgress"));
+                item("item/completed", thread, turnId, command("cmd-1", "true", "completed"));
             }
             case "show-interrupt" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(interrupt));
             case "two" -> {
@@ -369,7 +381,10 @@ public final class StandInCodex {
     }
 
     /** Sends a request of the server with the fields Codex sends for it; returns its id. */
-    private int send(String method, String thread, String turnId) {
+    private int send(String asked, String thread, String turnId) {
+        int mark = asked.indexOf('?');
+        String method = mark < 0 ? asked : asked.substring(0, mark);
+        String extra = mark < 0 ? "" : asked.substring(mark + 1);
         int id = serverRequests++;
         ObjectNode request = object().put("id", id).put("method", method);
         ObjectNode params = request.putObject("params").put("threadId", thread).put("turnId", turnId)
@@ -399,6 +414,17 @@ public final class StandInCodex {
                 fileSystem.putArray("write").add("/work/out");
             }
             default -> params.put("command", "touch hello.txt");
+        }
+        switch (extra) {
+            case "network", "network-only" -> {
+                params.putObject("networkApprovalContext").put("host", "example.com").put("protocol", "https");
+                if (extra.equals("network-only")) {
+                    params.putNull("command").putNull("cwd").putNull("reason");
+                }
+            }
+            case "stdin" -> params.put("kind", "writeStdin");
+            case "root" -> params.put("grantRoot", "/work/out");
+            default -> { }
         }
         out.println(JSON.writeValueAsString(request));
         return id;
@@ -448,6 +474,14 @@ public final class StandInCodex {
         message.set("id", id);
         message.putObject("error").put("code", -32600).put("message", text);
         out.println(JSON.writeValueAsString(message));
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static ObjectNode object() {
