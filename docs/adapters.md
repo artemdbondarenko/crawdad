@@ -37,7 +37,7 @@ The adapter `codex` of this repository is a complete example: its specification 
    `canStop()` says whether answers can be stopped (`ADAPTER-18`), and the client is told, with the
    version of the Markdown dialect of the adapter's contract (`MSG-3`).
 3. **Answer.** `sendMessage(sessionId, text, listener)` starts an answer; the adapter reports it
-   through the listener as `Start`, one or more `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
+   through the listener as `Start`, any number of `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
    (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`).
 4. **Request for approval.** Whatever the agent asks to do goes to the owner as an
    `ApprovalRequest` with the agent's options (`ADAPTER-15`, `ADAPTER-16`, `MSG-16`). The owner's
@@ -124,7 +124,7 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MSG-3` | `can_stop` in `service.ready` comes from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
-| `MSG-4` | an answer is start, one or more parts and end, or stopped | [conversation.md](../specs/conversation.md) |
+| `MSG-4` | an answer is start, any number of parts and end, or stopped | [conversation.md](../specs/conversation.md) |
 | `MSG-5` | the parts joined in order are the whole answer | [conversation.md](../specs/conversation.md) |
 | `MSG-9` | a failed answer reaches the client as `error`; the cause stays in the log | [conversation.md](../specs/conversation.md) |
 | `MSG-15` | tool calls: their kinds and statuses | [conversation.md](../specs/conversation.md) |

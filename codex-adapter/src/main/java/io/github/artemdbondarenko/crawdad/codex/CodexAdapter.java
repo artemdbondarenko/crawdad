@@ -238,7 +238,18 @@ final class CodexAdapter implements AgentAdapter {
             case COMMAND -> {
                 toolKind = AgentEvent.ToolKind.EXECUTE;
                 String command = params.path("command").asString("");
-                title = command.isEmpty() ? "Run a command" : "Run " + command;
+                JsonNode network = params.path("networkApprovalContext");
+                if (network.isObject()) {
+                    // Not the command itself but the host it reaches is what Codex asks about.
+                    String host = network.path("host").asString("") + " (" + network.path("protocol").asString("")
+                            + ")";
+                    title = "Allow network access to " + host;
+                    line(details, "Network", host);
+                } else if (params.path("kind").asString("").equals("writeStdin")) {
+                    title = "Send input to a running command" + (command.isEmpty() ? "" : ": " + command);
+                } else {
+                    title = command.isEmpty() ? "Run a command" : "Run " + command;
+                }
                 line(details, "Command", command);
                 line(details, "Folder", params.path("cwd").asString(""));
                 line(details, "Reason", params.path("reason").asString(""));
@@ -251,6 +262,8 @@ final class CodexAdapter implements AgentAdapter {
                 changes.forEach(change -> paths.add(change.path("path").asString("")));
                 title = paths.isEmpty() ? "Change files" : "Change " + String.join(", ", paths);
                 line(details, "Reason", params.path("reason").asString(""));
+                line(details, "Also allows writing for the rest of the session in",
+                        params.path("grantRoot").asString(""));
                 if (paths.isEmpty()) {
                     line(details, "Changes", "Codex did not show them");
                 }
@@ -499,13 +512,15 @@ final class CodexAdapter implements AgentAdapter {
             ObjectNode params = AppServer.JSON.createObjectNode().put("threadId", threadId);
             params.putArray("input").addObject().put("type", "text").put("text", text);
             String turnId;
+            CompletableFuture<JsonNode> accepted = server.request("turn/start", params);
             try {
-                turnId = server.request("turn/start", params)
-                        .get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS).path("turn").path("id").asString("");
+                turnId = accepted.get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS).path("turn").path("id").asString("");
             } catch (ExecutionException e) {
                 throw new IllegalStateException("Codex did not start the turn: " + e.getCause().getMessage(),
                         e.getCause());
             } catch (TimeoutException e) {
+                // If Codex accepts the turn after all, nobody waits for it any more: it is stopped then (CODEX-11).
+                accepted.thenAccept(late -> interrupt(threadId, late.path("turn").path("id").asString("")));
                 throw new IllegalStateException("Codex did not answer turn/start within "
                         + timeouts.request().toSeconds() + " seconds");
             }

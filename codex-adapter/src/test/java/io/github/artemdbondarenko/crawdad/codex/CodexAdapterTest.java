@@ -207,6 +207,19 @@ class CodexAdapterTest {
 
     @Test
     @Tag("CODEX-6")
+    @Tag("MSG-4")
+    void aTurnWithoutTextIsAnAnswerWithoutParts() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = ask(adapter, adapter.startSession(), "no-text");
+
+        assertThat(parts(events)).isEmpty();
+        assertThat(events).hasAtLeastOneElementOfType(AgentEvent.ToolCall.class);
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+    }
+
+    @Test
+    @Tag("CODEX-6")
     void eachTextOfASessionGetsItsOwnAnswer() throws Exception {
         CodexAdapter adapter = start("ok");
         String session = adapter.startSession();
@@ -336,6 +349,37 @@ class CodexAdapterTest {
         assertThat(request.options()).extracting(AgentEvent.Option::kind).containsExactly(
                 AgentEvent.OptionKind.ALLOW_ONCE, AgentEvent.OptionKind.ALLOW_ALWAYS,
                 AgentEvent.OptionKind.REJECT_ONCE, AgentEvent.OptionKind.REJECT_ONCE);
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-13")
+    @CsvSource(delimiter = '|', textBlock = """
+            network      | Allow network access to example.com (https)       | Network: example.com (https)/Command: touch hello.txt/Folder: _work/Reason: May I create hello.txt?
+            network-only | Allow network access to example.com (https)       | Network: example.com (https)
+            stdin        | Send input to a running command: touch hello.txt  | Command: touch hello.txt/Folder: _work/Reason: May I create hello.txt?
+            """)
+    void accessToAHostAndInputForACommandAreNotShownAsACommandToRun(String extra, String title, String details)
+            throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession(),
+                "item/commandExecution/requestApproval?" + extra, "decline"));
+
+        assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.EXECUTE);
+        assertThat(request.title()).isEqualTo(title);
+        assertThat(request.details()).isEqualTo(details.replace('/', '\n').replace('_', '/'));
+    }
+
+    @Test
+    @Tag("CODEX-13")
+    void aChangeOfFilesShowsTheFolderItAlsoOpensForWriting() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession(),
+                "item/fileChange/requestApproval?root", "decline"));
+
+        assertThat(request.details()).startsWith("Reason: May I write hello.txt?\n"
+                + "Also allows writing for the rest of the session in: /work/out\nhello.txt (add)\n");
     }
 
     @Test
@@ -683,6 +727,25 @@ class CodexAdapterTest {
 
         assertThatThrownBy(() -> ask(adapter, adapter.startSession(), "no-turn"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("did not answer turn/start");
+    }
+
+    @Test
+    @Tag("CODEX-11")
+    void aTurnCodexAcceptsTooLateIsStopped() throws Exception {
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        started.add(adapter);
+        String session = adapter.startSession();
+        assertThatThrownBy(() -> ask(adapter, session, "late-turn")).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("did not answer turn/start");
+
+        // The stand-in reads the next text before turn/interrupt when both wait for it: asked until it got one.
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        String interrupt = answer(ask(adapter, session, "show-interrupt"));
+        while (interrupt.equals("null") && System.nanoTime() < deadline) {
+            interrupt = answer(ask(adapter, session, "show-interrupt"));
+        }
+
+        assertThat(AppServer.JSON.readTree(interrupt).path("turnId").asString("")).isEqualTo("turn-1");
     }
 
     @Test
