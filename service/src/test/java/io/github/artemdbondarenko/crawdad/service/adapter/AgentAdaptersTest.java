@@ -66,7 +66,7 @@ class AgentAdaptersTest {
 
         AgentAdapters.Chosen chosen = choose("folder");
 
-        assertThat(chosen.adapter().startSession()).isEqualTo(workingDirectory.toString());
+        assertThat(chosen.adapter().startSession().id()).isEqualTo(workingDirectory.toString());
         assertThat(chosen.workingDirectory()).isEqualTo(workingDirectory);
         assertThat(chosen.jar()).contains(jar);
     }
@@ -146,7 +146,7 @@ class AgentAdaptersTest {
         assertThat(chosen.source()).isEqualTo(jar.toString());
         assertThat(chosen.adapter().executesRepositoryConfiguration()).isTrue();
         List<AgentEvent> events = new ArrayList<>();
-        chosen.adapter().sendMessage(chosen.adapter().startSession(), "hi", events::add);
+        chosen.adapter().sendMessage(chosen.adapter().startSession().id(), "hi", events::add);
         assertThat(events).containsExactly(new AgentEvent.Start("m"), new AgentEvent.Delta("m", "hi"),
                 new AgentEvent.End("m"));
     }

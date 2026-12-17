@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalClosed;
@@ -748,9 +749,9 @@ class ClientConnectionTest {
         }
 
         @Override
-        public String startSession() {
+        public SessionStart startSession() {
             sessionsStarted++;
-            return SESSION;
+            return SessionStart.withoutExternalId(SESSION);
         }
 
         @Override

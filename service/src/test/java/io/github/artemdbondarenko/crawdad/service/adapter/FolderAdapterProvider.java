@@ -4,6 +4,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.util.function.Consumer;
 
 /**
@@ -28,8 +29,8 @@ public final class FolderAdapterProvider implements AgentAdapterProvider, AgentA
     }
 
     @Override
-    public String startSession() {
-        return folder;
+    public SessionStart startSession() {
+        return SessionStart.withoutExternalId(folder);
     }
 
     @Override

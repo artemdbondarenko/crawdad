@@ -5,6 +5,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -52,10 +53,10 @@ public final class FakeAgentAdapter implements AgentAdapter {
     }
 
     @Override
-    public String startSession() {
+    public SessionStart startSession() {
         String sessionId = UUID.randomUUID().toString();
         sessions.put(sessionId, new Session());
-        return sessionId;
+        return SessionStart.withoutExternalId(sessionId);
     }
 
     @Override

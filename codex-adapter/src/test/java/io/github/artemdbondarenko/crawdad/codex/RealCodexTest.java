@@ -34,7 +34,7 @@ class RealCodexTest {
         CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
         try {
             List<AgentEvent> events = new ArrayList<>();
-            adapter.sendMessage(adapter.startSession(), "Reply with the single word pong.", events::add);
+            adapter.sendMessage(adapter.startSession().id(), "Reply with the single word pong.", events::add);
 
             assertThat(events.getFirst()).isInstanceOf(AgentEvent.Start.class);
             assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
@@ -55,7 +55,7 @@ class RealCodexTest {
         // S-CODEX-2: in a read-only sandbox Codex has to ask; the owner allows once.
         CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
         try {
-            String session = adapter.startSession();
+            String session = adapter.startSession().id();
             List<AgentEvent> events = new ArrayList<>();
             adapter.sendMessage(session, "Create hello.txt with the word hello.", event -> {
                 events.add(event);
