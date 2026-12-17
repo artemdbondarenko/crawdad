@@ -425,4 +425,3 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-4`, `CODEX-5`, `CODEX-17`, `CODEX-18` | Threads are started `ephemeral` and never resumed: there is no `thread/resume`. | #109 |

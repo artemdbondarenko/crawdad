@@ -3,11 +3,14 @@ package io.github.artemdbondarenko.crawdad.codex;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -44,6 +47,51 @@ class RealCodexTest {
         } finally {
             adapter.close();
         }
+    }
+
+    @Test
+    @Tag("CODEX-4")
+    @Tag("CODEX-17")
+    @Tag("CODEX-19")
+    void aThreadResumedByAnotherCodexKeepsItsContextAndItsFilesPrivate() throws Exception {
+        // S-CODEX-9: one app-server, then a new one, as after a restart of the service.
+        String externalId;
+        CodexAdapter before = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        try {
+            SessionStart start = before.startSession();
+            externalId = start.externalId().orElseThrow();
+            assertThat(text(before, start.id(), "Remember the word aubergine. Reply with OK only.")).isNotBlank();
+            before.endSession(start.id());
+        } finally {
+            before.close();
+        }
+
+        CodexAdapter after = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        try {
+            String session = after.resumeSession(externalId);
+
+            assertThat(text(after, session, "Which word did I ask you to remember? Reply with that word only."))
+                    .containsIgnoringCase("aubergine");
+        } finally {
+            after.close();
+        }
+        // What Codex keeps for its threads is the owner's alone (ADAPTER-28); run it with a CODEX_HOME of its own.
+        String home = System.getenv("CODEX_HOME");
+        if (home != null) {
+            try (Stream<Path> kept = Files.walk(Path.of(home, "sessions"))) {
+                assertThat(kept.toList()).isNotEmpty().allSatisfy(path -> assertThat(
+                        PosixFilePermissions.toString(Files.getPosixFilePermissions(path)))
+                        .as("%s", path).isEqualTo(Files.isDirectory(path) ? "rwx------" : "rw-------"));
+            }
+        }
+    }
+
+    private static String text(CodexAdapter adapter, String session, String question) {
+        List<AgentEvent> events = new ArrayList<>();
+        adapter.sendMessage(session, question, events::add);
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
+        return events.stream().filter(AgentEvent.Delta.class::isInstance)
+                .map(event -> ((AgentEvent.Delta) event).text()).collect(Collectors.joining());
     }
 
     @Test

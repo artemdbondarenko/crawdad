@@ -3,6 +3,8 @@ package io.github.artemdbondarenko.crawdad.codex;
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
 import java.io.IOException;
@@ -37,13 +39,22 @@ final class CodexAdapter implements AgentAdapter {
 
     /**
      * How long the adapter waits: for an answer to {@code initialize} and {@code account/read} at start
-     * ({@code CODEX-3}), for an answer to {@code thread/start} and {@code turn/start}, and for any notification
-     * about a turn under way ({@code CODEX-11}).
+     * ({@code CODEX-3}), for an answer to {@code thread/start}, {@code thread/resume} and {@code turn/start}, and for
+     * any notification about a turn under way ({@code CODEX-11}).
      */
     record Timeouts(Duration start, Duration request, Duration turnSilence) {}
 
     static final Timeouts TIMEOUTS = new Timeouts(Duration.ofSeconds(30), Duration.ofSeconds(30),
             Duration.ofMinutes(5));
+
+    /** Where the threads of the adapter come from, for Codex and the owner's other programs ({@code CODEX-4}). */
+    static final String THREAD_SOURCE = "crawdad";
+
+    /** What Codex 0.172.0 answers {@code thread/resume} with when another process writes the thread. */
+    private static final String ACTIVE_WRITER = "already has an active writer";
+
+    /** What Codex 0.172.0 answers {@code thread/resume} with when it has no record of the thread. */
+    private static final String NO_ROLLOUT = "no rollout found";
 
     /** Put before the first part of every agent message of a turn but the first ({@code CODEX-6}). */
     static final String BETWEEN_MESSAGES = "\n\n";
@@ -462,23 +473,60 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * Starts a thread of Codex in the working folder, read-only, asking the owner before anything else, not kept by
-     * Codex ({@code CODEX-4}). When it cannot be started, or Codex says that somebody else than the owner decides on
-     * its requests ({@code CODEX-5}), the session still gets an id, and its texts fail.
+     * Starts a thread of Codex in the working folder, read-only, asking the owner before anything else, kept by Codex
+     * so that it can be resumed by its id, the external id of the session ({@code CODEX-4}). When it cannot be
+     * started, or Codex says that somebody else than the owner decides on its requests ({@code CODEX-5}), the session
+     * still gets an id but no external id, and its texts fail.
      */
     @Override
     public SessionStart startSession() {
         String sessionId = UUID.randomUUID().toString();
-        ObjectNode params = AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString())
-                .put("sandbox", "read-only").put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER)
-                .put("ephemeral", true);
-        Optional<String> thread = Optional.empty();
-        String why = "Codex could not start a thread for this session";
+        Optional<String> thread;
         try {
-            JsonNode started = server.request("thread/start", params)
-                    .get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
-            thread = Optional.of(started.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
-            String reviewer = started.path("approvalsReviewer").asString("");
+            thread = open(sessionId, "thread/start", settings().put("threadSource", THREAD_SOURCE));
+        } catch (SessionBusyException | SessionGoneException e) {
+            throw new IllegalStateException("A new thread is never busy or gone", e);
+        }
+        return thread.map(id -> SessionStart.resumable(sessionId, id))
+                .orElseGet(() -> SessionStart.withoutExternalId(sessionId));
+    }
+
+    /**
+     * Resumes the thread {@code externalId} with the folder, the sandbox and the policy of this run, never those kept
+     * with the thread ({@code CODEX-17}). A thread another program writes to is busy, one Codex has no record of is
+     * gone ({@code CODEX-18}); in neither case is a session started. On any other failure, or no answer in time, the
+     * session gets an id and its texts fail. No other method looks for a thread ({@code ADAPTER-25}).
+     */
+    @Override
+    public String resumeSession(String externalId) throws SessionBusyException, SessionGoneException {
+        if (externalId == null || externalId.isEmpty()) {
+            throw new IllegalArgumentException("No thread to resume");
+        }
+        String sessionId = UUID.randomUUID().toString();
+        open(sessionId, "thread/resume", settings().put("threadId", externalId));
+        return sessionId;
+    }
+
+    /** What every thread is started or resumed with, from this run ({@code CODEX-4}, {@code CODEX-17}). */
+    private ObjectNode settings() {
+        return AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString()).put("sandbox", "read-only")
+                .put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER);
+    }
+
+    /**
+     * Starts or resumes a thread for the session with {@code method} and records it; when there is none, records why,
+     * so that the texts of the session fail with it.
+     */
+    private Optional<String> open(String sessionId, String method, ObjectNode params)
+            throws SessionBusyException, SessionGoneException {
+        boolean resume = method.equals("thread/resume");
+        Optional<String> thread = Optional.empty();
+        String why = resume ? "Codex could not resume the thread of this session"
+                : "Codex could not start a thread for this session";
+        try {
+            JsonNode opened = server.request(method, params).get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
+            thread = Optional.of(opened.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
+            String reviewer = opened.path("approvalsReviewer").asString("");
             if (thread.isPresent() && !reviewer.equals(REVIEWER)) {
                 // Requirements of an administrator can overrule what the adapter asked for.
                 server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
@@ -486,7 +534,16 @@ final class CodexAdapter implements AgentAdapter {
                 why = "Codex would not leave its requests for approval to the owner: approvalsReviewer is "
                         + (reviewer.isEmpty() ? "missing" : reviewer) + "; check the requirements of Codex CLI";
             }
-        } catch (ExecutionException | TimeoutException e) {
+        } catch (ExecutionException e) {
+            String error = String.valueOf(e.getCause().getMessage());
+            // The messages leave the thread id out: it is the adapter's own (ADAPTER-29).
+            if (resume && error.contains(ACTIVE_WRITER)) {
+                throw new SessionBusyException("Codex CLI has the thread of this session open elsewhere");
+            }
+            if (resume && error.contains(NO_ROLLOUT)) {
+                throw new SessionGoneException("Codex CLI has no record of the thread of this session");
+            }
+        } catch (TimeoutException e) {
             // The session has no thread; its texts fail.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -495,7 +552,7 @@ final class CodexAdapter implements AgentAdapter {
             noThread.put(sessionId, why);
         }
         sessions.put(sessionId, thread);
-        return SessionStart.withoutExternalId(sessionId);
+        return thread;
     }
 
     /**
