@@ -1,0 +1,286 @@
+package io.github.artemdbondarenko.crawdad.service.session;
+
+import io.github.artemdbondarenko.crawdad.service.log.LogText;
+import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
+import java.io.IOException;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Timelines as {@code timelines/<session_id>.jsonl} in the data directory: one entry per line, only ever appended,
+ * {@code 0600} in a {@code 0700} directory ({@code FILE-4}). The store counts the size of each timeline and of all of
+ * them and refuses an entry past their limits ({@code SES-25}). A line that cannot be read is left out of every page
+ * with a warning ({@code SES-18}); the log never gets an entry's content ({@code SES-26}).
+ */
+public final class JsonlTimelineStore implements TimelineStore {
+
+    public static final String DIRECTORY = "timelines";
+
+    /** The limit of one timeline ({@code SES-25}). */
+    public static final long TIMELINE_LIMIT = 16L * 1024 * 1024;
+
+    /** The limit of all timelines together ({@code SES-25}). */
+    public static final long ALL_LIMIT = 1024L * 1024 * 1024;
+
+    private static final Logger LOG = System.getLogger(JsonlTimelineStore.class.getName());
+
+    private static final String SUFFIX = ".jsonl";
+    private static final Pattern CURSOR = Pattern.compile("([0-9]{1,9}):([0-9]{1,9})");
+    private static final FileAttribute<Set<PosixFilePermission>> OWNER_FILE =
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            .build();
+
+    /** An entry, or a part of a long answer, at its line and part: the unit of a page. */
+    private record Piece(int line, int part, TimelineEntry entry, int bytes) {
+
+        String cursor() {
+            return line + ":" + part;
+        }
+
+        boolean before(int otherLine, int otherPart) {
+            return line < otherLine || line == otherLine && part < otherPart;
+        }
+    }
+
+    private final Path directory;
+    private final long timelineLimit;
+    private final long allLimit;
+    private final Map<String, Long> sizes;
+    private long total;
+
+    private JsonlTimelineStore(Path directory, long timelineLimit, long allLimit, Map<String, Long> sizes) {
+        this.directory = directory;
+        this.timelineLimit = timelineLimit;
+        this.allLimit = allLimit;
+        this.sizes = sizes;
+        this.total = sizes.values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /** The timelines of the data directory, creating their directory {@code 0700} if needed. */
+    public static JsonlTimelineStore in(DataDirectory data) throws IOException {
+        return open(data.data().resolve(DIRECTORY), TIMELINE_LIMIT, ALL_LIMIT);
+    }
+
+    /** The timelines in {@code directory} with the given limits; the sizes of the timelines there are counted. */
+    static JsonlTimelineStore open(Path directory, long timelineLimit, long allLimit) throws IOException {
+        DataDirectory.createPrivateDirectory(directory);
+        Map<String, Long> sizes = new HashMap<>();
+        try (Stream<Path> files = Files.list(directory)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                String name = file.getFileName().toString();
+                if (name.endsWith(SUFFIX) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    sizes.put(name.substring(0, name.length() - SUFFIX.length()), Files.size(file));
+                }
+            }
+        }
+        return new JsonlTimelineStore(directory, timelineLimit, allLimit, sizes);
+    }
+
+    @Override
+    public synchronized void append(String sessionId, TimelineEntry entry) throws IOException {
+        Path file = fileOf(sessionId);
+        byte[] line = JSON.writeValueAsBytes(entry);
+        try (FileChannel channel = FileChannel.open(file, Set.of(StandardOpenOption.CREATE, StandardOpenOption.READ,
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS), OWNER_FILE)) {
+            long size = channel.size();
+            // A line cut short by a crash stays a line of its own, which pages leave out (SES-18).
+            boolean cut = size > 0 && !endsWithNewline(channel, size);
+            long added = line.length + 1 + (cut ? 1 : 0);
+            long others = total - sizes.getOrDefault(sessionId, 0L);
+            if (size + added > timelineLimit) {
+                throw new TimelineFullException("The timeline of chat " + sessionId + " is full");
+            }
+            if (others + size + added > allLimit) {
+                throw new TimelineFullException("The timelines of all chats are full");
+            }
+            ByteBuffer buffer = ByteBuffer.allocate((int) added);
+            if (cut) {
+                buffer.put((byte) '\n');
+            }
+            buffer.put(line).put((byte) '\n').flip();
+            try {
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer, size + buffer.position());
+                }
+                channel.force(false);
+            } finally {
+                long now = channel.size();
+                sizes.put(sessionId, now);
+                total = others + now;
+            }
+        }
+    }
+
+    private static boolean endsWithNewline(FileChannel channel, long size) throws IOException {
+        ByteBuffer last = ByteBuffer.allocate(1);
+        channel.read(last, size - 1);
+        return last.get(0) == '\n';
+    }
+
+    @Override
+    public synchronized TimelinePage page(String sessionId, String before, int maxBytes) throws IOException {
+        Path file = fileOf(sessionId);
+        if (maxBytes < 3) {
+            throw new IllegalArgumentException("A page needs room for an entry: " + maxBytes);
+        }
+        List<String> lines = readLines(sessionId, file);
+        List<Piece> pieces = pieces(sessionId, lines, maxBytes);
+        int end = pieces.size();
+        if (before != null) {
+            Matcher cursor = CURSOR.matcher(before);
+            if (!cursor.matches() || Integer.parseInt(cursor.group(1)) > lines.size()) {
+                throw new IllegalArgumentException("Not a cursor of this timeline");
+            }
+            int line = Integer.parseInt(cursor.group(1));
+            int part = Integer.parseInt(cursor.group(2));
+            end = (int) pieces.stream().filter(piece -> piece.before(line, part)).count();
+        }
+        // Brackets of the array, then each entry and the comma before every one but the first.
+        long used = 2;
+        int start = end;
+        while (start > 0 && used + pieces.get(start - 1).bytes() + (start == end ? 0 : 1) <= maxBytes) {
+            used += pieces.get(start - 1).bytes() + (start == end ? 0 : 1);
+            start--;
+        }
+        List<TimelineEntry> entries = pieces.subList(start, end).stream().map(Piece::entry).toList();
+        return new TimelinePage(entries, start > 0 ? pieces.get(start).cursor() : null);
+    }
+
+    /** The lines of the timeline; none when it does not exist, or cannot be read, which is told in the log. */
+    private static List<String> readLines(String sessionId, Path file) {
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(file);
+        } catch (NoSuchFileException e) {
+            return List.of();
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "The timeline of chat " + sessionId + " cannot be read: "
+                    + LogText.safe(String.valueOf(e)));
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>(List.of(new String(bytes, StandardCharsets.UTF_8).split("\n", -1)));
+        // The text after the last newline is empty, or a line cut short by a crash.
+        if (lines.getLast().isEmpty()) {
+            lines.removeLast();
+        }
+        return lines;
+    }
+
+    /** Every entry that can be read, the answers too long for a page cut into parts. */
+    private static List<Piece> pieces(String sessionId, List<String> lines, int maxBytes) {
+        List<Piece> pieces = new ArrayList<>();
+        int unreadable = 0;
+        int tooLong = 0;
+        for (int line = 0; line < lines.size(); line++) {
+            TimelineEntry entry;
+            try {
+                entry = JSON.readValue(lines.get(line), TimelineEntry.class);
+            } catch (JacksonException e) {
+                entry = null;
+            }
+            if (entry == null) {
+                unreadable++;
+                continue;
+            }
+            int bytes = size(entry);
+            if (bytes + 2 <= maxBytes) {
+                pieces.add(new Piece(line, 0, entry, bytes));
+            } else if (entry instanceof TimelineEntry.Agent agent && size(agent.withText("")) + 2 < maxBytes) {
+                int part = 0;
+                for (String text : parts(agent.text(), maxBytes - 2 - size(agent.withText("")))) {
+                    TimelineEntry.Agent piece = agent.withText(text);
+                    pieces.add(new Piece(line, part++, piece, size(piece)));
+                }
+            } else {
+                tooLong++;
+            }
+        }
+        if (unreadable > 0) {
+            LOG.log(Level.WARNING, "The timeline of chat " + sessionId + " has " + unreadable
+                    + " entries that cannot be read; they are left out");
+        }
+        if (tooLong > 0) {
+            LOG.log(Level.WARNING, "The timeline of chat " + sessionId + " has " + tooLong
+                    + " entries too long for a page; they are left out");
+        }
+        return pieces;
+    }
+
+    /** The text in parts whose JSON string content takes at most {@code room} bytes; code points are not split. */
+    static List<String> parts(String text, int room) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder part = new StringBuilder();
+        int used = 0;
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            int bytes = jsonBytes(codePoint);
+            if (used + bytes > room && !part.isEmpty()) {
+                parts.add(part.toString());
+                part.setLength(0);
+                used = 0;
+            }
+            part.appendCodePoint(codePoint);
+            used += bytes;
+            offset += Character.charCount(codePoint);
+        }
+        parts.add(part.toString());
+        return parts;
+    }
+
+    /** How many bytes the code point takes inside a JSON string as the mapper writes it. */
+    static int jsonBytes(int codePoint) {
+        if (codePoint == '"' || codePoint == '\\' || codePoint == '\b' || codePoint == '\f' || codePoint == '\n'
+                || codePoint == '\r' || codePoint == '\t') {
+            return 2;
+        }
+        if (codePoint < 0x20) {
+            return 6;
+        }
+        return codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+    }
+
+    private static int size(TimelineEntry entry) {
+        return JSON.writeValueAsBytes(entry).length;
+    }
+
+    /** The file of the chat; a {@code session_id} is a UUID, so it cannot name a path elsewhere. */
+    private Path fileOf(String sessionId) {
+        if (sessionId == null || !sessionId.equals(parsedUuid(sessionId))) {
+            throw new IllegalArgumentException("Not a chat id");
+        }
+        return directory.resolve(sessionId + SUFFIX);
+    }
+
+    private static String parsedUuid(String value) {
+        try {
+            return UUID.fromString(value).toString();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+}
