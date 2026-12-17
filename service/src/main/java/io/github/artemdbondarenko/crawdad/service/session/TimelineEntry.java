@@ -1,0 +1,120 @@
+package io.github.artemdbondarenko.crawdad.service.session;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * One entry of the timeline of a chat: what the clients were shown ({@code SES-16}, Timeline entries). Entries are
+ * written once they are final; an answer under way is not an entry of the store.
+ */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "entry")
+@JsonSubTypes({
+    @JsonSubTypes.Type(value = TimelineEntry.User.class, name = "user"),
+    @JsonSubTypes.Type(value = TimelineEntry.Agent.class, name = "agent"),
+    @JsonSubTypes.Type(value = TimelineEntry.Tool.class, name = "tool"),
+    @JsonSubTypes.Type(value = TimelineEntry.Approval.class, name = "approval"),
+    @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note")
+})
+public sealed interface TimelineEntry {
+
+    /** A text of the owner. */
+    record User(String text, Instant at) implements TimelineEntry {
+        public User {
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(at, "at");
+        }
+    }
+
+    /** An answer, or a part of one when it does not fit a page alone ({@code SES-17}); {@code end} is null while under way. */
+    record Agent(String messageId, String text, End end, Instant at) implements TimelineEntry {
+        public Agent {
+            Objects.requireNonNull(messageId, "messageId");
+            Objects.requireNonNull(text, "text");
+            Objects.requireNonNull(at, "at");
+        }
+
+        Agent withText(String part) {
+            return new Agent(messageId, part, end, at);
+        }
+    }
+
+    /** A tool call with its last status ({@code MSG-15}). */
+    record Tool(String messageId, String toolId, String kind, String title, String status) implements TimelineEntry {
+        public Tool {
+            Objects.requireNonNull(messageId, "messageId");
+            Objects.requireNonNull(toolId, "toolId");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(status, "status");
+        }
+    }
+
+    /**
+     * A request for approval; {@code outcome} is the id of the option chosen, {@code closed}, {@code declined}, or
+     * null while it is open. {@code toolId} is null for a request without a tool call.
+     */
+    record Approval(
+            String messageId,
+            String requestId,
+            String toolId,
+            String kind,
+            String title,
+            String details,
+            List<Option> options,
+            String outcome)
+            implements TimelineEntry {
+        public Approval {
+            Objects.requireNonNull(messageId, "messageId");
+            Objects.requireNonNull(requestId, "requestId");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(details, "details");
+            options = List.copyOf(Objects.requireNonNull(options, "options"));
+        }
+    }
+
+    /** One answer the owner could give to a request. */
+    record Option(String id, String label, String kind) {
+        public Option {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(label, "label");
+            Objects.requireNonNull(kind, "kind");
+        }
+    }
+
+    /** A note of the service ({@code UI-24}). */
+    record Note(NoteKind note, Instant at) implements TimelineEntry {
+        public Note {
+            Objects.requireNonNull(note, "note");
+            Objects.requireNonNull(at, "at");
+        }
+    }
+
+    /** How an answer ended. */
+    enum End {
+        @JsonProperty("end")
+        END,
+        @JsonProperty("stopped")
+        STOPPED,
+        @JsonProperty("failed")
+        FAILED,
+        @JsonProperty("interrupted")
+        INTERRUPTED
+    }
+
+    /** The notes of {@code SES-9}, {@code SES-10}, {@code SES-13} and {@code SES-14}. */
+    enum NoteKind {
+        @JsonProperty("context_lost")
+        CONTEXT_LOST,
+        @JsonProperty("interrupted")
+        INTERRUPTED,
+        @JsonProperty("no_client")
+        NO_CLIENT,
+        @JsonProperty("device_revoked")
+        DEVICE_REVOKED
+    }
+}
