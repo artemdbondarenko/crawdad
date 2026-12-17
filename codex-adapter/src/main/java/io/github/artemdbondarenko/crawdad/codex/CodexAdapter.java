@@ -60,6 +60,9 @@ final class CodexAdapter implements AgentAdapter {
 
         record Delta(String turnId, String itemId, String text) implements TurnEvent {}
 
+        /** An agent message has ended: nothing of it is held back any longer ({@code CODEX-16}). */
+        record MessageEnded(String turnId, String itemId) implements TurnEvent {}
+
         record Completed(String turnId, String status) implements TurnEvent {}
 
         /** Any other notification about the turn: Codex is still at work. */
@@ -357,7 +360,12 @@ final class CodexAdapter implements AgentAdapter {
         String turnId = params.path("turnId").asString("");
         switch (method) {
             case "item/started", "item/completed" -> {
-                TurnEvent.Tool tool = tool(turnId, params.path("item"), method.equals("item/started"));
+                JsonNode item = params.path("item");
+                if (method.equals("item/completed") && item.path("type").asString("").equals("agentMessage")) {
+                    turn.add(new TurnEvent.MessageEnded(turnId, item.path("id").asString("")));
+                    return;
+                }
+                TurnEvent.Tool tool = tool(turnId, item, method.equals("item/started"));
                 // Any other item is not a tool call (CODEX-14), but Codex is at work on the turn (CODEX-11).
                 turn.add(tool != null ? tool : new TurnEvent.Activity(turnId));
             }
@@ -508,7 +516,7 @@ final class CodexAdapter implements AgentAdapter {
             }
             String messageId = UUID.randomUUID().toString();
             listener.accept(new AgentEvent.Start(messageId));
-            String item = null;
+            AnswerText answer = new AnswerText(messageId, listener);
             Set<String> open = new HashSet<>();
             long silentUntil = System.nanoTime() + timeouts.turnSilence().toNanos();
             while (true) {
@@ -521,19 +529,16 @@ final class CodexAdapter implements AgentAdapter {
                 }
                 if (event == null) {
                     interrupt(threadId, turnId);
+                    answer.endMessage();
                     throw new IllegalStateException("Codex sent nothing about the turn for "
                             + timeouts.turnSilence().toSeconds() + " seconds; the turn is stopped");
                 }
                 silentUntil = System.nanoTime() + timeouts.turnSilence().toNanos();
                 switch (event) {
-                    case TurnEvent.Delta delta -> {
-                        if (item != null && !item.equals(delta.itemId())) {
-                            listener.accept(new AgentEvent.Delta(messageId, BETWEEN_MESSAGES));
-                        }
-                        item = delta.itemId();
-                        listener.accept(new AgentEvent.Delta(messageId, delta.text()));
-                    }
+                    case TurnEvent.Delta delta -> answer.add(delta.itemId(), delta.text());
+                    case TurnEvent.MessageEnded ended -> answer.endMessage(ended.itemId());
                     case TurnEvent.Completed completed -> {
+                        answer.endMessage();
                         if (completed.status().equals("interrupted") && stopped.contains(threadId)) {
                             // Stopped by the owner: not a failure (CODEX-7, CODEX-15).
                             listener.accept(new AgentEvent.Stopped(messageId));
@@ -563,7 +568,10 @@ final class CodexAdapter implements AgentAdapter {
                             listener.accept(new AgentEvent.ApprovalClosed(messageId, closed.requestId()));
                         }
                     }
-                    case TurnEvent.Ended ended -> throw new IllegalStateException("Codex CLI stopped during the turn");
+                    case TurnEvent.Ended ended -> {
+                        answer.endMessage();
+                        throw new IllegalStateException("Codex CLI stopped during the turn");
+                    }
                 }
             }
         } catch (InterruptedException e) {
@@ -574,6 +582,51 @@ final class CodexAdapter implements AgentAdapter {
             turnIds.remove(threadId);
             stopped.remove(threadId);
             forget(threadId);
+        }
+    }
+
+    /**
+     * The text of one answer: the agent messages of a turn, with an empty line between them ({@code CODEX-6}) and
+     * their links to local files converted ({@code CODEX-16}). What a message holds back goes out when it ends.
+     */
+    private static final class AnswerText {
+
+        private final String messageId;
+        private final Consumer<AgentEvent> listener;
+        /** The agent message the last part was of. */
+        private String item;
+        private LinkConverter links = new LinkConverter();
+
+        AnswerText(String messageId, Consumer<AgentEvent> listener) {
+            this.messageId = messageId;
+            this.listener = listener;
+        }
+
+        void add(String itemId, String part) {
+            if (item != null && !item.equals(itemId)) {
+                endMessage();
+                send(BETWEEN_MESSAGES);
+            }
+            item = itemId;
+            send(links.add(part));
+        }
+
+        void endMessage(String itemId) {
+            if (itemId.equals(item)) {
+                endMessage();
+            }
+        }
+
+        /** Sends what the message under way still holds back, if anything ({@code ADAPTER-22}). */
+        void endMessage() {
+            send(links.end());
+            links = new LinkConverter();
+        }
+
+        private void send(String text) {
+            if (!text.isEmpty()) {
+                listener.accept(new AgentEvent.Delta(messageId, text));
+            }
         }
     }
 

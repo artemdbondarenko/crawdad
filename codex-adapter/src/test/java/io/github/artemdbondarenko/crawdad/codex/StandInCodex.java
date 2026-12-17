@@ -35,6 +35,11 @@ import tools.jackson.databind.node.ObjectNode;
  *       completes the turn {@code interrupted}, on any other reply it completes the turn with the decision as the
  *       answer; {@code stoppable-plain} — the same without a request; {@code show-unsubscribed} — the threads it got
  *       {@code thread/unsubscribe} for;</li>
+ *   <li>{@code say:<text>} — {@code <text>}: {@code ‖} splits it into parts, {@code ¦} starts the next agent message
+ *       without a word about the end of the last one, {@code ¶} ends a message with {@code item/completed} first.
+ *       Instead of {@code say}: {@code say-tool} then ends the last message and runs a command, {@code say-fail}
+ *       completes the turn {@code failed}, {@code say-die} ends the process, {@code say-hang} goes silent and
+ *       {@code say-stop} waits for {@code turn/interrupt};</li>
  *   <li>{@code fail} — the turn completes {@code failed}; {@code reject} — an error for {@code turn/start};</li>
  *   <li>{@code die} — one part of an answer, then the process ends;</li>
  *   <li>{@code hang} — accepts the turn and then sends nothing; {@code no-turn} — never answers {@code turn/start};
@@ -219,7 +224,12 @@ public final class StandInCodex {
                 return;
             }
             default -> {
-                if (text.startsWith("close:")) {
+                if (text.startsWith("say") && text.contains(":")) {
+                    if (say(text.substring(0, text.indexOf(':')), text.substring(text.indexOf(':') + 1), thread,
+                            turnId)) {
+                        return;
+                    }
+                } else if (text.startsWith("close:")) {
                     int asked = send(text.substring("close:".length()), thread, turnId);
                     ObjectNode resolved = object().put("threadId", thread).put("requestId", asked);
                     notification("serverRequest/resolved", resolved);
@@ -232,6 +242,46 @@ public final class StandInCodex {
             }
         }
         completed(thread, turnId, "completed");
+    }
+
+    /** Answers with {@code text}; true when the turn needs no {@code completed} any more. */
+    private boolean say(String how, String text, String thread, String turnId) throws IOException {
+        int message = 1;
+        for (String part : text.split("(?<=[‖¦¶])")) {
+            char last = part.charAt(part.length() - 1);
+            boolean marked = last == '‖' || last == '¦' || last == '¶';
+            delta(thread, turnId, "msg-" + message, marked ? part.substring(0, part.length() - 1) : part);
+            if (last == '¶') {
+                messageCompleted(thread, turnId, "msg-" + message);
+            }
+            if (last == '¦' || last == '¶') {
+                message++;
+            }
+        }
+        switch (how) {
+            case "say-tool" -> {
+                messageCompleted(thread, turnId, "msg-" + message);
+                item("item/started", thread, turnId, command("cmd-1", "true", "inProgress"));
+                item("item/completed", thread, turnId, command("cmd-1", "true", "completed"));
+            }
+            case "say-fail" -> {
+                completed(thread, turnId, "failed");
+                return true;
+            }
+            case "say-die" -> System.exit(1);
+            case "say-hang" -> {
+                return true;
+            }
+            case "say-stop" -> {
+                return stoppable(thread, turnId, false);
+            }
+            default -> { }
+        }
+        return false;
+    }
+
+    private void messageCompleted(String thread, String turnId, String id) {
+        item("item/completed", thread, turnId, object().put("type", "agentMessage").put("id", id));
     }
 
     /** Sends a request of the server and waits for its reply, as Codex waits for an approval. */

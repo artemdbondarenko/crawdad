@@ -260,7 +260,8 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
   ([`ADAPTER-25`](agent-adapters.md)).
 - **CODEX-6.** A text MUST be sent as `turn/start` with one input of type `text`. The answer starts
   when Codex accepts the turn. Every `item/agentMessage/delta` of the turn MUST become one part of
-  the answer, in the order Codex sends them. When a turn has more than one agent message, the part
+  the answer, in the order Codex sends them, except for the text `CODEX-16` converts or holds back; a
+  part with no text is not sent. When a turn has more than one agent message, the part
   that starts the next message MUST be preceded by a part `"\n\n"`. `turn/completed` with the status
   `completed` ends the answer.
 - **CODEX-7.** The answer to a text fails ([`MSG-9`](conversation.md)) when `turn/start` is answered
@@ -341,7 +342,8 @@ link as text, brackets and all ([`MD-8`](markdown.md)). Tables are shown as line
   span as [`ADAPTER-21`](agent-adapters.md) says; a link whose destination cannot be written stays
   as Codex wrote it. A link that may still close in a later part of the answer is held back
   ([`ADAPTER-22`](agent-adapters.md)) for at most 4,096 characters and never past the end of the
-  agent message. A link MUST stay as Codex wrote it when a run of backticks that starts before its
+  agent message. Text held back MUST also be sent before an answer fails (`CODEX-7`, `CODEX-11`). A
+  link MUST stay as Codex wrote it when a run of backticks that starts before its
   destination, in the same paragraph, is not closed before the destination: the link may turn out to
   be inside a code span, and the backticks of a conversion could close that run. A link with a line
   ending between its parentheses stays as Codex wrote it. An image is not a link. Every other form
@@ -368,6 +370,7 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | the session is gone | `thread/resume` → error `no rollout found for thread id …` |
 | a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, sandboxPolicy: {type: "readOnly"}, approvalPolicy: "on-request"}` |
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
+| an agent message ends | `item/completed` `{item: {type: "agentMessage", id}}` (`CODEX-16`) |
 | the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |
 | a turn that has gone silent | `turn/interrupt` `{threadId, turnId}` |
 | a tool call starts | `item/started` `{item: {type: "commandExecution" \| "fileChange", id, …}}` |
@@ -411,5 +414,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-16` | The adapter passes every `item/agentMessage/delta` on unchanged. | |
 | `CODEX-4`, `CODEX-5`, `CODEX-17`–`CODEX-19` | Threads are started `ephemeral` and never resumed; `turn/start` carries only `threadId` and the input; `codex app-server` runs with the mask of the service. | #109 |
