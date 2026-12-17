@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,7 +26,8 @@ import tools.jackson.databind.node.ObjectNode;
  * The text of a turn picks how it answers:
  * <ul>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
- *   <li>{@code show-initialize}, {@code show-thread}, {@code show-turn}, {@code show-cwd} — what it got, as the answer;</li>
+ *   <li>{@code show-initialize}, {@code show-thread}, {@code show-turn}, {@code show-cwd} — what it got, as the answer;
+ *       {@code write-files} — creates {@code kept/sessions/rollout.jsonl} in its folder, as Codex keeps a thread;</li>
  *   <li>a method of a request of the server, such as {@code item/fileChange/requestApproval} — sends that request
  *       and answers with the reply it got; requests for approval carry the fields Codex 0.172.0 sends, and a change
  *       of files is started with {@code item/started} first. {@code close:<method>} sends the request and then
@@ -229,6 +231,11 @@ public final class StandInCodex {
             case "show-turn" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(params));
             case "show-thread" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadStart));
             case "show-cwd" -> delta(thread, turnId, "msg-1", Path.of("").toAbsolutePath().toString());
+            case "write-files" -> {
+                // As Codex keeps a thread: folders and a file, with no permissions of its own asked for.
+                Path folder = Files.createDirectories(Path.of("kept", "sessions"));
+                delta(thread, turnId, "msg-1", Files.writeString(folder.resolve("rollout.jsonl"), "{}").toString());
+            }
             case "die" -> {
                 delta(thread, turnId, "msg-1", "Half an answer");
                 System.exit(1);
