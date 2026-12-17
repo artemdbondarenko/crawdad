@@ -16,7 +16,19 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Error;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionClose;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistory;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionList;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.io.IOException;
@@ -32,6 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Checks that the hand-written Java messages and the protocol schema describe the same messages. */
 class ProtocolConformanceTest {
+
+    private static final String AT = "2026-12-12T10:00:00Z";
 
     /** One instance of every message record. */
     private static final List<ProtocolMessage> SAMPLES = List.of(
@@ -55,9 +69,41 @@ class ProtocolConformanceTest {
             new AgentApprovalRequest("s1", "m1", "r2", null, "other", "More permissions", "",
                     List.of(new ApprovalOption("decline", "Decline", "reject_once"))),
             new AgentApprovalClosed("s1", "m1", "r1"),
-            new Error("s1", "Unknown message type: user.typing"));
+            new Error("s1", "Unknown message type: user.typing"),
+            new Error(null, "Not a protocol message"),
+            new Error(null, "d1", "Too many new chats"),
+            UserMessage.ofDraft("d1", "hello world"),
+            new ServiceReady(true, "1.0"),
+            new SessionList(null),
+            new SessionList("c2"),
+            new SessionListPage(List.of(), null),
+            new SessionListPage(List.of(summary("s1", "idle"), summary("s2", "waiting")), "c2"),
+            new SessionOpen("s1"),
+            new SessionOpened("s1", "d1", summary("s1", "answering")),
+            new SessionOpened("s1", null, summary("s1", "interrupted")),
+            new SessionClose("s1"),
+            new SessionHistory("s1", null),
+            new SessionHistory("s1", "12:0"),
+            new SessionHistoryPage("s1", List.of(
+                    new TimelineEntry.Note("context_lost", AT),
+                    new TimelineEntry.User("approve: hello", AT),
+                    new TimelineEntry.Tool("m1", "t1", "execute", "echo hello", "done"),
+                    new TimelineEntry.Approval("m1", "r1", "t1", "execute", "Run echo hello", "echo hello",
+                            List.of(new ApprovalOption("allow", "Allow", "allow_once")), "allow"),
+                    new TimelineEntry.Approval("m2", "r2", null, "other", "More", "",
+                            List.of(new ApprovalOption("decline", "Decline", "reject_once")), null),
+                    new TimelineEntry.Agent("m1", "You said: hello", "end", AT),
+                    new TimelineEntry.Agent("m2", "", null, "2026-12-12T10:00:01.5Z"),
+                    new TimelineEntry.Note("no_client", AT)), null),
+            new SessionHistoryPage("s1", List.of(), "12:0"),
+            new SessionChanged(summary("s1", "waiting")),
+            new SessionBusy("s1"));
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static SessionSummary summary(String session, String state) {
+        return new SessionSummary(session, "hello world", AT, AT, state);
+    }
 
     private static JsonNode schemaJson;
     private static Schema schema;
@@ -81,6 +127,13 @@ class ProtocolConformanceTest {
     }
 
     @Test
+    void everyRecordIsReadBackFromWhatItWrites() {
+        for (ProtocolMessage sample : SAMPLES) {
+            assertThat(ProtocolCodec.read(ProtocolCodec.write(sample))).as("%s", sample).isEqualTo(sample);
+        }
+    }
+
+    @Test
     void everyRecordIsWrittenAsAValidSchemaMessage() {
         for (ProtocolMessage sample : SAMPLES) {
             String json = ProtocolCodec.write(sample);
@@ -97,7 +150,7 @@ class ProtocolConformanceTest {
         Set<String> inSchema = new HashSet<>();
         for (JsonNode ref : schemaJson.get("oneOf")) {
             String name = ref.get("$ref").asString().replace("#/$defs/", "");
-            inSchema.add(schemaJson.get("$defs").get(name).at("/properties/type/const").asString());
+            inSchema.add(ProtocolSchemaTest.typeOf(schemaJson, schemaJson.get("$defs").get(name)));
         }
 
         assertThat(written).isEqualTo(inSchema);

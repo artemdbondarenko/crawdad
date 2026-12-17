@@ -5,7 +5,10 @@ import type {
   AgentMessageStart,
   ErrorMessage,
   ProtocolMessage,
+  SessionHistoryPage,
   SessionStarted,
+  SessionSummary,
+  TimelineEntry,
   UserMessage,
 } from "./index";
 
@@ -38,12 +41,60 @@ function describeMessage(message: ProtocolMessage): string {
       return `closed ${message.request_id}`;
     case "error":
       return `error: ${message.message}`;
+    case "service.ready":
+      return `ready ${message.markdown_version}`;
+    case "session.list":
+      return `list ${message.cursor ?? "first"}`;
+    case "session.list.page":
+      return `page of ${message.sessions.length}, next ${message.next_cursor ?? "none"}`;
+    case "session.open":
+      return `open ${message.session_id}`;
+    case "session.opened":
+      return `opened ${message.session_id} from ${message.draft_id ?? "list"}: ${message.summary.title}`;
+    case "session.close":
+      return `close ${message.session_id}`;
+    case "session.history":
+      return `history ${message.session_id} before ${message.before ?? "end"}`;
+    case "session.history.page":
+      return `history page: ${message.entries.map(describeEntry).join(", ")}`;
+    case "session.changed":
+      return `changed ${message.summary.session_id}: ${message.summary.state}`;
+    case "session.busy":
+      return `busy ${message.session_id}`;
     default: {
       const unknown: never = message;
       return unknown;
     }
   }
 }
+
+/** Names an entry of a timeline by what it records; does not compile if one is missing or unknown. */
+function describeEntry(entry: TimelineEntry): string {
+  switch (entry.entry) {
+    case "user":
+      return `user ${entry.text}`;
+    case "agent":
+      return `agent ${entry.text} (${entry.end ?? "under way"})`;
+    case "tool":
+      return `tool ${entry.kind} ${entry.status}`;
+    case "approval":
+      return `approval ${entry.kind} ${entry.outcome ?? "open"}`;
+    case "note":
+      return `note ${entry.note}`;
+    default: {
+      const unknown: never = entry;
+      return unknown;
+    }
+  }
+}
+
+const SUMMARY: SessionSummary = {
+  session_id: "s1",
+  title: "hello world",
+  created_at: "2026-12-12T10:00:00Z",
+  last_turn_at: "2026-12-12T10:00:00Z",
+  state: "idle",
+};
 
 describe("protocol types generated from the schema", () => {
   it("describe every message of the contract", () => {
@@ -90,6 +141,51 @@ describe("protocol types generated from the schema", () => {
       },
       { type: "agent.approval.closed", session_id: "s1", message_id: "m2", request_id: "r1" },
       { type: "error", session_id: "s1", message: "bad" } satisfies ErrorMessage,
+      { type: "user.message", draft_id: "d1", text: "hello world" } satisfies UserMessage,
+      { type: "error", message: "not a message" } satisfies ErrorMessage,
+      { type: "service.ready", can_stop: true, markdown_version: "1.0" },
+      { type: "session.list" },
+      { type: "session.list.page", sessions: [SUMMARY], next_cursor: null },
+      { type: "session.open", session_id: "s1" },
+      { type: "session.opened", session_id: "s1", draft_id: "d1", summary: SUMMARY },
+      { type: "session.close", session_id: "s1" },
+      { type: "session.history", session_id: "s1", before: "12:0" },
+      {
+        type: "session.history.page",
+        session_id: "s1",
+        entries: [
+          { entry: "note", note: "context_lost", at: "2026-12-12T10:00:00Z" },
+          { entry: "user", text: "approve: hello", at: "2026-12-12T10:00:00Z" },
+          {
+            entry: "tool",
+            message_id: "m1",
+            tool_id: "t1",
+            kind: "execute",
+            title: "echo hello",
+            status: "done",
+          },
+          {
+            entry: "approval",
+            message_id: "m1",
+            request_id: "r1",
+            kind: "execute",
+            title: "Run echo hello",
+            details: "",
+            options: [{ id: "allow", label: "Allow", kind: "allow_once" }],
+            outcome: null,
+          },
+          {
+            entry: "agent",
+            message_id: "m1",
+            text: "You said",
+            end: null,
+            at: "2026-12-12T10:00:01Z",
+          },
+        ],
+        before: null,
+      } satisfies SessionHistoryPage,
+      { type: "session.changed", summary: { ...SUMMARY, state: "waiting" } },
+      { type: "session.busy", session_id: "s1" },
     ];
 
     expect(messages.map(describeMessage)).toEqual([
@@ -105,6 +201,18 @@ describe("protocol types generated from the schema", () => {
       "request r1: allow/decline",
       "closed r1",
       "error: bad",
+      "user: hello world",
+      "error: not a message",
+      "ready 1.0",
+      "list first",
+      "page of 1, next none",
+      "open s1",
+      "opened s1 from d1: hello world",
+      "close s1",
+      "history s1 before 12:0",
+      "history page: note context_lost, user approve: hello, tool execute done, approval execute open, agent You said (under way)",
+      "changed s1: waiting",
+      "busy s1",
     ]);
   });
 
@@ -122,6 +230,16 @@ describe("protocol types generated from the schema", () => {
       | "agent.approval.request"
       | "agent.approval.closed"
       | "error"
+      | "service.ready"
+      | "session.list"
+      | "session.list.page"
+      | "session.open"
+      | "session.opened"
+      | "session.close"
+      | "session.history"
+      | "session.history.page"
+      | "session.changed"
+      | "session.busy"
     >();
     expectTypeOf<
       Extract<ProtocolMessage, { type: "agent.message.delta" }>
@@ -129,7 +247,7 @@ describe("protocol types generated from the schema", () => {
   });
 
   it("reject messages outside the contract", () => {
-    // @ts-expect-error session_id is required
+    // @ts-expect-error a text names its chat or a new chat
     const noSession: UserMessage = { type: "user.message", text: "hello" };
     // @ts-expect-error unknown message kind
     const unknownKind: ProtocolMessage = { type: "user.typing", session_id: "s1" };
@@ -141,6 +259,14 @@ describe("protocol types generated from the schema", () => {
       extra: true,
     };
 
-    expect([noSession, unknownKind, extraField]).toHaveLength(3);
+    // @ts-expect-error an entry names what it records
+    const noEntry: TimelineEntry = { text: "hello", at: "2026-12-12T10:00:00Z" };
+    const unknownState: SessionSummary = {
+      ...SUMMARY,
+      // @ts-expect-error a chat is idle, answering, waiting or interrupted
+      state: "busy",
+    };
+
+    expect([noSession, unknownKind, extraField, noEntry, unknownState]).toHaveLength(5);
   });
 });

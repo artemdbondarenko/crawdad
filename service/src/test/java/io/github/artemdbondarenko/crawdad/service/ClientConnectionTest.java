@@ -458,6 +458,21 @@ class ClientConnectionTest {
 
     @Test
     @Tag("MSG-8")
+    void reportsAMessageThatNamesNoSessionAndKeepsWorking() {
+        open(false);
+        sent.clear();
+
+        connection.receive(ProtocolCodec.write(UserMessage.ofDraft("d1", "hi")));
+        connection.receive("{\"type\":\"session.list\"}");
+
+        assertThat(errors()).containsExactly("A message must name the session of this connection",
+                "A message must name the session of this connection");
+        assertThat(adapter.texts).isEmpty();
+        assertNextMessageIsHandled();
+    }
+
+    @Test
+    @Tag("MSG-8")
     void reportsAMessageOfAnotherSessionAndKeepsWorking() {
         open(false);
         sent.clear();

@@ -30,6 +30,16 @@ class ProtocolSchemaTest {
     /** Message kinds of the protocol, keyed by their name in {@code $defs}. */
     private static final Map<String, String> MESSAGE_TYPES = Map.ofEntries(
             Map.entry("SessionStarted", "session.started"),
+            Map.entry("ServiceReady", "service.ready"),
+            Map.entry("SessionList", "session.list"),
+            Map.entry("SessionListPage", "session.list.page"),
+            Map.entry("SessionOpen", "session.open"),
+            Map.entry("SessionOpened", "session.opened"),
+            Map.entry("SessionClose", "session.close"),
+            Map.entry("SessionHistory", "session.history"),
+            Map.entry("SessionHistoryPage", "session.history.page"),
+            Map.entry("SessionChanged", "session.changed"),
+            Map.entry("SessionBusy", "session.busy"),
             Map.entry("UserMessage", "user.message"),
             Map.entry("ApprovalAnswer", "approval.answer"),
             Map.entry("TurnStop", "turn.stop"),
@@ -59,7 +69,7 @@ class ProtocolSchemaTest {
     void definesExactlyTheMessagesOfTheContract() {
         Map<String, String> defined = new HashMap<>();
         messageDefinitions().forEach((name, definition) ->
-                defined.put(name, definition.at("/properties/type/const").asString()));
+                defined.put(name, typeOf(schemaJson, definition)));
 
         assertThat(defined).isEqualTo(MESSAGE_TYPES);
     }
@@ -125,6 +135,77 @@ class ProtocolSchemaTest {
         assertThat(validate(message)).isNotEmpty();
     }
 
+    static final String SUMMARY =
+            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\"}";
+
+    /** The same text with {@code SUMMARY} put in place of each {@code %s}. */
+    static String withSummary(String message) {
+        return message.replace("%s", SUMMARY);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // a text that names both its chat and a new chat, or neither
+        "{\"type\":\"user.message\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"text\":\"hello\"}",
+        "{\"type\":\"user.message\",\"draft_id\":\"\",\"text\":\"hello\"}",
+        // an error that names both
+        "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"message\":\"bad\"}",
+        // service.ready without markdown_version, with a version that is not MAJOR.MINOR, or with a session
+        "{\"type\":\"service.ready\",\"can_stop\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1\"}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"session_id\":\"s1\"}",
+        // a list request with an empty cursor; a page without next_cursor or with a summary of an unknown state
+        "{\"type\":\"session.list\",\"cursor\":\"\"}",
+        "{\"type\":\"session.list.page\",\"sessions\":[]}",
+        "{\"type\":\"session.list.page\",\"sessions\":[{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"busy\"}],\"next_cursor\":null}",
+        // a summary with a time that is not UTC with Z, or with the adapter's id of the session
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00+01:00\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\"}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"external_id\":\"thread-1\"}}",
+        // opening, closing or a busy chat without the chat; a history request with an empty cursor
+        "{\"type\":\"session.open\"}",
+        "{\"type\":\"session.close\",\"session_id\":\"\"}",
+        "{\"type\":\"session.busy\"}",
+        "{\"type\":\"session.history\",\"session_id\":\"s1\",\"before\":\"\"}",
+        // session.opened without its summary; session.changed without one
+        "{\"type\":\"session.opened\",\"session_id\":\"s1\"}",
+        "{\"type\":\"session.changed\"}",
+        // a history page without before, with an entry of no or an unknown kind, or with fields an entry does not have
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[]}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"song\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"user\",\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\",\"kind\":\"execute\"}],\"before\":null}",
+        // an answer without end, with an unknown end; a request without outcome; a note of an unknown kind
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"\",\"end\":\"done\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"approval\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"other\",\"title\":\"t\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\"}]}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"note\",\"note\":\"forgotten\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}"
+    })
+    @Tag("MSG-7")
+    @Tag("SES-5")
+    void rejectsChatMessagesOutsideTheContract(String message) {
+        assertThat(validate(message)).isNotEmpty();
+    }
+
+    @Test
+    @Tag("SES-5")
+    void noMessageCarriesTheAdaptersIdOfASession() throws IOException {
+        assertThat(Files.readString(PROTOCOL_SCHEMA)).doesNotContainIgnoringCase("external");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hello\"}",
+        "{\"type\":\"error\",\"message\":\"Not a protocol message\"}",
+        "{\"type\":\"error\",\"draft_id\":\"d1\",\"message\":\"Too many new chats\"}",
+        "{\"type\":\"session.opened\",\"session_id\":\"s1\",\"summary\":%s}",
+        "{\"type\":\"session.list.page\",\"sessions\":[%s,%s],\"next_cursor\":null}"
+    })
+    @Tag("SES-2")
+    @Tag("MSG-8")
+    void acceptsTheChatMessagesOfTheContract(String message) {
+        assertThat(validate(withSummary(message))).isEmpty();
+    }
+
     /** The message kinds the root accepts: definitions referenced from its {@code oneOf}, by name. */
     private static Map<String, JsonNode> messageDefinitions() {
         Map<String, JsonNode> definitions = new HashMap<>();
@@ -133,6 +214,20 @@ class ProtocolSchemaTest {
             definitions.put(name, schemaJson.get("$defs").get(name));
         }
         return definitions;
+    }
+
+    /** The {@code type} of a message definition; a message of several shapes takes it from each of them alike. */
+    static String typeOf(JsonNode schema, JsonNode definition) {
+        if (!definition.has("oneOf")) {
+            return definition.at("/properties/type/const").asString();
+        }
+        List<String> types = new ArrayList<>();
+        for (JsonNode shape : definition.get("oneOf")) {
+            String name = shape.get("$ref").asString().replace("#/$defs/", "");
+            types.add(schema.get("$defs").get(name).at("/properties/type/const").asString());
+        }
+        assertThat(types).as("types of %s", definition).hasSizeGreaterThan(1).containsOnly(types.getFirst());
+        return types.getFirst();
     }
 
     private static List<Error> validate(String message) {

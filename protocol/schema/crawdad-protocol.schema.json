@@ -1,11 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Crawdad protocol message",
-  "description": "A message exchanged between the Crawdad service and its clients over WebSocket. Every message names its kind in the type field and belongs to the session in session_id; one WebSocket connection is one session.",
+  "description": "A message exchanged between the Crawdad service and its clients over WebSocket. Every message names its kind in the type field; a message about a chat names the chat in session_id.",
   "type": "object",
   "required": ["type"],
   "oneOf": [
     { "$ref": "#/$defs/SessionStarted" },
+    { "$ref": "#/$defs/ServiceReady" },
+    { "$ref": "#/$defs/SessionList" },
+    { "$ref": "#/$defs/SessionListPage" },
+    { "$ref": "#/$defs/SessionOpen" },
+    { "$ref": "#/$defs/SessionOpened" },
+    { "$ref": "#/$defs/SessionClose" },
+    { "$ref": "#/$defs/SessionHistory" },
+    { "$ref": "#/$defs/SessionHistoryPage" },
+    { "$ref": "#/$defs/SessionChanged" },
+    { "$ref": "#/$defs/SessionBusy" },
     { "$ref": "#/$defs/UserMessage" },
     { "$ref": "#/$defs/ApprovalAnswer" },
     { "$ref": "#/$defs/TurnStop" },
@@ -20,9 +30,115 @@
   ],
   "$defs": {
     "SessionId": {
-      "description": "Identifier of the session, issued by the service in session.started.",
+      "description": "Identifier of a chat, given by the service.",
       "type": "string",
       "minLength": 1
+    },
+    "DraftId": {
+      "description": "Identifier the client gives to a new chat before the service has one; it comes back in session.opened.",
+      "type": "string",
+      "minLength": 1
+    },
+    "Cursor": {
+      "description": "A position in a list or a timeline, given by the service and passed back as it is; it has no meaning to a client.",
+      "type": "string",
+      "minLength": 1
+    },
+    "Time": {
+      "description": "A time in UTC, as RFC 3339 with Z.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "SessionSummary": {
+      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, and its state.",
+      "type": "object",
+      "properties": {
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "title": { "type": "string" },
+        "created_at": { "$ref": "#/$defs/Time" },
+        "last_turn_at": { "$ref": "#/$defs/Time" },
+        "state": { "enum": ["idle", "answering", "waiting", "interrupted"] }
+      },
+      "required": ["session_id", "title", "created_at", "last_turn_at", "state"],
+      "additionalProperties": false
+    },
+    "TimelineEntry": {
+      "description": "One entry of the timeline of a chat; entry names what it records.",
+      "type": "object",
+      "required": ["entry"],
+      "oneOf": [
+        { "$ref": "#/$defs/UserEntry" },
+        { "$ref": "#/$defs/AgentEntry" },
+        { "$ref": "#/$defs/ToolEntry" },
+        { "$ref": "#/$defs/ApprovalEntry" },
+        { "$ref": "#/$defs/NoteEntry" }
+      ]
+    },
+    "UserEntry": {
+      "description": "A text of the owner.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "user" },
+        "text": { "type": "string", "minLength": 1 },
+        "at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["entry", "text", "at"],
+      "additionalProperties": false
+    },
+    "AgentEntry": {
+      "description": "An answer, or the next part of one too long for a page alone; end is null while the answer is under way.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "agent" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "text": { "type": "string" },
+        "end": { "enum": ["end", "stopped", "failed", "interrupted", null] },
+        "at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["entry", "message_id", "text", "end", "at"],
+      "additionalProperties": false
+    },
+    "ToolEntry": {
+      "description": "A tool call with its last status.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "tool" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "tool_id": { "$ref": "#/$defs/ToolId" },
+        "kind": { "$ref": "#/$defs/ToolKind" },
+        "title": { "type": "string" },
+        "status": { "enum": ["running", "done", "failed", "declined"] }
+      },
+      "required": ["entry", "message_id", "tool_id", "kind", "title", "status"],
+      "additionalProperties": false
+    },
+    "ApprovalEntry": {
+      "description": "A request for approval with its outcome: the id of the option chosen, closed, declined, or null while it is open.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "approval" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "request_id": { "$ref": "#/$defs/RequestId" },
+        "tool_id": { "$ref": "#/$defs/ToolId" },
+        "kind": { "$ref": "#/$defs/ToolKind" },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ApprovalOption" }, "minItems": 1 },
+        "outcome": { "type": ["string", "null"], "minLength": 1 }
+      },
+      "required": ["entry", "message_id", "request_id", "kind", "title", "details", "options", "outcome"],
+      "additionalProperties": false
+    },
+    "NoteEntry": {
+      "description": "A note of the service in the timeline.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "note" },
+        "note": { "enum": ["context_lost", "interrupted", "no_client", "device_revoked"] },
+        "at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["entry", "note", "at"],
+      "additionalProperties": false
     },
     "MessageId": {
       "description": "Identifier of one agent answer; all events of the answer carry the same value.",
@@ -67,8 +183,220 @@
       "additionalProperties": false,
       "examples": [{ "type": "session.started", "session_id": "3f2b9c1e", "can_stop": true }]
     },
+    "ServiceReady": {
+      "description": "Service to client, first after the connection opens: whether the agent can stop an answer (turn.stop), and the version of the Markdown dialect of the answers.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "service.ready" },
+        "can_stop": { "type": "boolean" },
+        "markdown_version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$" }
+      },
+      "required": ["type", "can_stop", "markdown_version"],
+      "additionalProperties": false,
+      "examples": [{ "type": "service.ready", "can_stop": true, "markdown_version": "1.0" }]
+    },
+    "SessionList": {
+      "description": "Client to service: ask for a page of the list of chats; without cursor, the first one.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.list" },
+        "cursor": { "$ref": "#/$defs/Cursor" }
+      },
+      "required": ["type"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.list" }, { "type": "session.list", "cursor": "c2" }]
+    },
+    "SessionListPage": {
+      "description": "Service to client: a page of the list of chats, oldest first; next_cursor is null on the last page.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.list.page" },
+        "sessions": { "type": "array", "items": { "$ref": "#/$defs/SessionSummary" } },
+        "next_cursor": { "oneOf": [{ "$ref": "#/$defs/Cursor" }, { "type": "null" }] }
+      },
+      "required": ["type", "sessions", "next_cursor"],
+      "additionalProperties": false,
+      "examples": [
+        { "type": "session.list.page", "sessions": [], "next_cursor": null },
+        {
+          "type": "session.list.page",
+          "sessions": [
+            {
+              "session_id": "3f2b9c1e",
+              "title": "hello world",
+              "created_at": "2026-12-12T10:00:00Z",
+              "last_turn_at": "2026-12-12T10:00:01.250Z",
+              "state": "idle"
+            }
+          ],
+          "next_cursor": "c2"
+        }
+      ]
+    },
+    "SessionOpen": {
+      "description": "Client to service: open a chat for this connection.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.open" },
+        "session_id": { "$ref": "#/$defs/SessionId" }
+      },
+      "required": ["type", "session_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.open", "session_id": "3f2b9c1e" }]
+    },
+    "SessionOpened": {
+      "description": "Service to client: the chat is open for this connection; draft_id is there only for a chat created by the first message of a new chat.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.opened" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "draft_id": { "$ref": "#/$defs/DraftId" },
+        "summary": { "$ref": "#/$defs/SessionSummary" }
+      },
+      "required": ["type", "session_id", "summary"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "session.opened",
+          "session_id": "3f2b9c1e",
+          "draft_id": "5d0c41a7",
+          "summary": {
+            "session_id": "3f2b9c1e",
+            "title": "hello world",
+            "created_at": "2026-12-12T10:00:00Z",
+            "last_turn_at": "2026-12-12T10:00:00Z",
+            "state": "answering"
+          }
+        }
+      ]
+    },
+    "SessionClose": {
+      "description": "Client to service: close a chat for this connection; nothing answers it.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.close" },
+        "session_id": { "$ref": "#/$defs/SessionId" }
+      },
+      "required": ["type", "session_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.close", "session_id": "3f2b9c1e" }]
+    },
+    "SessionHistory": {
+      "description": "Client to service: ask for a page of the timeline of an open chat; without before, the last one.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.history" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "before": { "$ref": "#/$defs/Cursor" }
+      },
+      "required": ["type", "session_id"],
+      "additionalProperties": false,
+      "examples": [
+        { "type": "session.history", "session_id": "3f2b9c1e" },
+        { "type": "session.history", "session_id": "3f2b9c1e", "before": "12:0" }
+      ]
+    },
+    "SessionHistoryPage": {
+      "description": "Service to client: a page of the timeline, its entries in their order; before is null on the first page of the chat.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.history.page" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/TimelineEntry" } },
+        "before": { "oneOf": [{ "$ref": "#/$defs/Cursor" }, { "type": "null" }] }
+      },
+      "required": ["type", "session_id", "entries", "before"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "session.history.page",
+          "session_id": "3f2b9c1e",
+          "entries": [
+            { "entry": "note", "note": "context_lost", "at": "2026-12-12T10:00:00Z" },
+            { "entry": "user", "text": "approve: hello", "at": "2026-12-12T10:00:00Z" },
+            { "entry": "tool", "message_id": "m1", "tool_id": "t1", "kind": "execute", "title": "echo hello", "status": "done" },
+            {
+              "entry": "approval",
+              "message_id": "m1",
+              "request_id": "r1",
+              "tool_id": "t1",
+              "kind": "execute",
+              "title": "Run echo hello",
+              "details": "The fake agent asks to run: echo hello",
+              "options": [
+                { "id": "allow", "label": "Allow", "kind": "allow_once" },
+                { "id": "decline", "label": "Decline", "kind": "reject_once" }
+              ],
+              "outcome": "allow"
+            },
+            { "entry": "agent", "message_id": "m1", "text": "You said: hello", "end": "end", "at": "2026-12-12T10:00:02Z" }
+          ],
+          "before": null
+        },
+        {
+          "type": "session.history.page",
+          "session_id": "3f2b9c1e",
+          "entries": [
+            { "entry": "user", "text": "approve: again", "at": "2026-12-12T11:00:00Z" },
+            {
+              "entry": "approval",
+              "message_id": "m2",
+              "request_id": "r2",
+              "kind": "other",
+              "title": "More permissions",
+              "details": "",
+              "options": [{ "id": "decline", "label": "Decline", "kind": "reject_once" }],
+              "outcome": null
+            },
+            { "entry": "agent", "message_id": "m2", "text": "", "end": null, "at": "2026-12-12T11:00:01Z" }
+          ],
+          "before": "12:0"
+        }
+      ]
+    },
+    "SessionChanged": {
+      "description": "Service to client, on every open connection: a chat was created, or its title, time of the last turn or state changed.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.changed" },
+        "summary": { "$ref": "#/$defs/SessionSummary" }
+      },
+      "required": ["type", "summary"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "session.changed",
+          "summary": {
+            "session_id": "3f2b9c1e",
+            "title": "hello world",
+            "created_at": "2026-12-12T10:00:00Z",
+            "last_turn_at": "2026-12-12T10:00:01Z",
+            "state": "waiting"
+          }
+        }
+      ]
+    },
+    "SessionBusy": {
+      "description": "Service to client: the session of the chat is held elsewhere; the text was not accepted and no turn started.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.busy" },
+        "session_id": { "$ref": "#/$defs/SessionId" }
+      },
+      "required": ["type", "session_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.busy", "session_id": "3f2b9c1e" }]
+    },
     "UserMessage": {
-      "description": "Client to service: text the user sends to the agent.",
+      "description": "Client to service: text the owner sends to the agent, in the chat of session_id, or as the first text of a new chat named by draft_id.",
+      "oneOf": [{ "$ref": "#/$defs/UserMessageInChat" }, { "$ref": "#/$defs/UserMessageInNewChat" }],
+      "examples": [
+        { "type": "user.message", "session_id": "3f2b9c1e", "text": "hello" },
+        { "type": "user.message", "draft_id": "5d0c41a7", "text": "hello world" }
+      ]
+    },
+    "UserMessageInChat": {
+      "description": "Client to service: a text in a chat.",
       "type": "object",
       "properties": {
         "type": { "const": "user.message" },
@@ -76,8 +404,18 @@
         "text": { "type": "string", "minLength": 1 }
       },
       "required": ["type", "session_id", "text"],
-      "additionalProperties": false,
-      "examples": [{ "type": "user.message", "session_id": "3f2b9c1e", "text": "hello" }]
+      "additionalProperties": false
+    },
+    "UserMessageInNewChat": {
+      "description": "Client to service: the first text of a new chat; the service answers with session.opened carrying the same draft_id.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "user.message" },
+        "draft_id": { "$ref": "#/$defs/DraftId" },
+        "text": { "type": "string", "minLength": 1 }
+      },
+      "required": ["type", "draft_id", "text"],
+      "additionalProperties": false
     },
     "ApprovalAnswer": {
       "description": "Client to service: the owner's choice for an open request for approval. An answer for a request that has closed is ignored.",
@@ -225,16 +563,22 @@
       "examples": [{ "type": "agent.approval.closed", "session_id": "3f2b9c1e", "message_id": "m2", "request_id": "r1" }]
     },
     "Error": {
-      "description": "Service to client: the last message from the client was rejected; the connection stays open.",
+      "description": "Service to client: the last message from the client was rejected; the connection stays open. It names the chat or the new chat of that message, when it named one.",
       "type": "object",
       "properties": {
         "type": { "const": "error" },
         "session_id": { "$ref": "#/$defs/SessionId" },
+        "draft_id": { "$ref": "#/$defs/DraftId" },
         "message": { "type": "string", "minLength": 1 }
       },
-      "required": ["type", "session_id", "message"],
+      "required": ["type", "message"],
+      "not": { "required": ["session_id", "draft_id"] },
       "additionalProperties": false,
-      "examples": [{ "type": "error", "session_id": "3f2b9c1e", "message": "Unknown message type: user.typing" }]
+      "examples": [
+        { "type": "error", "session_id": "3f2b9c1e", "message": "Unknown message type: user.typing" },
+        { "type": "error", "draft_id": "5d0c41a7", "message": "Too many new chats; try again in a minute" },
+        { "type": "error", "message": "Not a protocol message" }
+      ]
     }
   }
 }
