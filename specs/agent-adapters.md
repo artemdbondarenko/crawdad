@@ -3,8 +3,9 @@
 The service talks to a coding agent through an adapter. This file says how the owner chooses the
 adapter and the folder the agent works in when the service starts, where the service finds adapters
 that do not come with it, what an adapter has to tell the service about itself, and when the service
-refuses to start with it. Why adapters are plugins is in
-[ADR-0007](../docs/adr/0007-agent-adapter-plugins.md).
+refuses to start with it, and the approval modes an adapter offers. Why adapters are plugins is in
+[ADR-0007](../docs/adr/0007-agent-adapter-plugins.md); why modes are the adapter's and how they are
+described is in [ADR-0013](../docs/adr/0013-approval-modes.md).
 
 Area of this file: `ADAPTER`.
 
@@ -49,11 +50,18 @@ How to write, build and test an adapter, with a checklist of the rules it follow
   client of the owner is connected any more, among other times — an open request is declined and the
   answer stopped in the adapter (`ADAPTER-14`).
 - **A resumed session on other terms.** An adapter that resumes sessions resumes only the ones the
-  service gives it from its own registry (`ADAPTER-25`), applies the working folder, the sandbox and
-  the approval policy of the current run on every resume and every turn, never ones kept with the
-  session (`ADAPTER-26`), resumes nothing in place of a session that is busy or gone (`ADAPTER-27`),
+  service gives it from its own registry (`ADAPTER-25`), applies the working folder of the current run
+  and the mode of the chat on every resume and every turn, never ones kept with the session or set in
+  the agent (`ADAPTER-26`), resumes nothing in place of a session that is busy or gone (`ADAPTER-27`),
   and keeps what it writes for that readable by the owner only (`ADAPTER-28`). Why is in
   [ADR-0012](../docs/adr/0012-session-registry.md), decision 7.
+- **A mode that does more than it says.** Every mode is described by the same properties — what goes
+  without asking, who decides the rest, what confines the agent — so the service and the client can
+  tell a safe mode from a free one without knowing the agent (`ADAPTER-30`, `ADAPTER-31`). The adapter
+  checks that the agent took the mode it was given (`ADAPTER-35`), drops what the owner allowed for a
+  session when the mode changes (`ADAPTER-36`), keeps the owner's own allow rules of the agent and its
+  rules in the working folder out of every mode (`ADAPTER-33`, `ADAPTER-34`), and lets the agent change
+  its mode only through an option the owner chose (`ADAPTER-37`).
 - **A client that trusts the text of an adapter.** An adapter puts the answer of its agent into the
   Markdown dialect for its look only (`ADAPTER-19`, `ADAPTER-20`); every rule of safety of the
   dialect is held by the client on any text ([`MD-16`](markdown.md)).
@@ -62,7 +70,7 @@ Not protected against:
 
 - **An adapter the owner chose.** Once the owner names an adapter and put its jar in the folder, the
   service trusts it as the owner trusts any program they install: its code runs in the service's
-  process.
+  process. The properties of its modes are the adapter's word; the service does not check them.
 
 ## Scenarios
 
@@ -180,8 +188,8 @@ Covers: `ADAPTER-23`–`ADAPTER-26`, [`SES-9`](sessions.md).
    owner's settings of the agent now allow it to run commands without asking.
 3. The owner sends a text in the chat. The service asks the adapter to resume the session by the id
    from the registry. The agent answers with the context of the chat, and every command it wants to
-   run still comes to the owner as a request for approval: the adapter applied the working folder,
-   sandbox and approval policy of this run, not the owner's settings or ones kept with the session.
+   run still comes to the owner as a request for approval: the adapter applied the working folder of
+   this run and the mode of the chat, not the owner's settings or ones kept with the session.
 
 ### S-ADAPTER-12. A session that is gone
 
@@ -191,6 +199,27 @@ Covers: `ADAPTER-27`, [`SES-9`](sessions.md).
 2. The adapter reports the session as gone and resumes nothing in its place. The service starts a new
    session; the timeline says that the agent does not remember the messages above, and the text is
    answered.
+
+### S-ADAPTER-13. The modes of an adapter
+
+Covers: `ADAPTER-30`, `ADAPTER-31`, `ADAPTER-38`, [`SES-27`](sessions.md).
+
+1. The owner starts the service with an adapter whose modes are `ask`, marked safe, in which only
+   commands that read run without asking and the owner decides the rest, and `folder`, in which edits
+   in the working folder also run without asking, confined by a sandbox of the operating system.
+2. A client connects. `service.ready` lists both modes with their properties, and names `ask` as the
+   mode of a new chat: the owner has not set one for this adapter and folder.
+3. The owner starts the service again with an adapter whose list marks no mode as safe. The service
+   refuses to start, names the adapter and says that its modes have no safe one.
+
+### S-ADAPTER-14. A mode the agent did not take
+
+Covers: `ADAPTER-35`, [`MSG-9`](conversation.md).
+
+1. A chat is in the mode `folder`. The owner's settings of the agent require another mode, which the
+   agent reports when the adapter starts the turn.
+2. The adapter does not start the turn: the text fails ([`MSG-9`](conversation.md)), and the owner
+   sees that the agent did not take the mode of the chat.
 
 ## Requirements
 
@@ -300,9 +329,9 @@ how one adapter meets them is in its specification. An adapter that cannot resum
   gives it only ids from its registry of chats of this adapter and working folder
   ([`SES-4`](sessions.md)). The adapter MUST NOT list, open or resume any other session of its agent.
 - **ADAPTER-26.** On every resume and on every turn of a resumed session, the adapter MUST apply the
-  working folder ([`ADAPTER-12`](#the-working-folder)), the sandbox and the approval policy of the
-  current run, the same ones it gives a new session, and never ones kept with the session or changed
-  outside Crawdad. `ADAPTER-15` and `ADAPTER-16` hold after a resume as before.
+  working folder ([`ADAPTER-12`](#the-working-folder)) and the mode the service gives for the chat
+  (`ADAPTER-35`), as for a new session, and never ones kept with the session, set in the agent's own
+  settings or changed outside Crawdad. `ADAPTER-15` and `ADAPTER-16` hold after a resume as before.
 - **ADAPTER-27.** When the session of an external id is held by another writer, the adapter MUST
   report it as **busy** (`SessionBusyException`); when the session cannot be found, as **gone**
   (`SessionGoneException`). In neither case may it resume or start another session in its place;
@@ -311,6 +340,48 @@ how one adapter meets them is in its specification. An adapter that cannot resum
   MUST be readable and writable by the owner's OS user only.
 - **ADAPTER-29.** The external id is the adapter's: it MUST NOT be part of a text, an event or
   anything else the adapter reports to the service for a client ([`SES-5`](sessions.md)).
+
+### Modes
+
+A mode is how much the agent may do without asking the owner. The service keeps the mode of each chat
+and gives it to the adapter ([Chats](sessions.md)); the adapter names the modes and makes the agent
+keep to them. Why is in [ADR-0013](../docs/adr/0013-approval-modes.md).
+
+- **ADAPTER-30.** When it is created, an adapter MUST report its modes, 0 to 8 of them, in the order a
+  client shows them, each with an id, a label, a description and the properties of
+  [Mode](#mode). An id is 1 to 32 characters, lower-case ASCII letters, digits and `-`, starting with a
+  letter, and no two modes share one. A label is 1 to 40 characters, a description 1 to 1,000.
+- **ADAPTER-31.** A mode is **free** when anything but `read_command` goes without asking, when
+  `decides` is not `owner`, or when its properties are not known (`ADAPTER-38`). Exactly one mode of a
+  list that is not empty MUST be marked `safe`, and it MUST NOT be free. When a list breaks this rule or
+  `ADAPTER-30`, the service MUST refuse to start, name the adapter and say what is wrong.
+- **ADAPTER-32.** The description of a mode MUST name what goes without asking in it that the clients
+  are not told of as a tool call ([`MSG-15`](conversation.md)), and, when edits go without asking, that
+  the files of the agent's instructions in the working folder change without asking too.
+- **ADAPTER-33.** An adapter MUST start its agent so that no allow rule of the owner's own settings of
+  the agent lets a call go without asking. An adapter that cannot MUST report no modes
+  (`ADAPTER-38`).
+- **ADAPTER-34.** In every mode, the agent MUST ask the owner before it changes a file in the working
+  folder that holds its own rules of permissions. An adapter whose agent does not MUST report no modes
+  (`ADAPTER-38`).
+- **ADAPTER-35.** An adapter MUST give its agent the mode the service gives for the chat when it starts
+  or resumes a session and with every text, and MUST check, from what the agent reports, that the
+  agent took it. When the agent reports another mode before the turn starts, the adapter MUST NOT
+  start the turn, and the text MUST fail ([`MSG-9`](conversation.md)); when it reports another mode
+  during the turn, other than as `ADAPTER-37` allows, the adapter MUST stop the answer.
+- **ADAPTER-36.** When the service asks it to drop the grants of a session, the adapter MUST make the
+  agent forget every answer of the owner that allowed something for the rest of the session, and
+  return only when that is done. When it cannot, it MUST throw, and the service starts no turn of the
+  chat until a drop succeeds ([`SES-29`](sessions.md)).
+- **ADAPTER-37.** An option of a request for approval that moves the agent to another mode, such as
+  approving a plan, MUST carry the id of that mode. An adapter MUST report that its agent changed its
+  mode during a turn only after the owner chose such an option, and only to the mode of that option;
+  the service stops the answer otherwise ([`SES-33`](sessions.md)).
+- **ADAPTER-38.** An adapter that reports no modes has one, with the id `default`, the label
+  `As the agent is set up` and properties that are not known: it is free, and the owner cannot change
+  it. The adapter then applies what it applied before modes existed.
+- **ADAPTER-39.** A mode MUST keep its meaning across versions of the adapter: when what goes without
+  asking, who decides or what confines the agent changes, the mode MUST get a new id.
 
 ### When an adapter refuses
 
@@ -361,7 +432,7 @@ split in three:
 
 | Name | What it is | Executes repository configuration | Resumes sessions | Rules |
 |---|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | no: it returns no external id (`ADAPTER-23`) | `FAKE-1`–`FAKE-4` ([Conversation](conversation.md)) |
+| `fake` | the fake agent: answers `You said: <text>` | no | no: it returns no external id (`ADAPTER-23`) | `FAKE-1`–`FAKE-4`, `FAKE-9`, `FAKE-10` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -391,10 +462,11 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `SessionStart startSession()` starts a session; `String resumeSession(String externalId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text to a session, takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
+| `Mode` | a mode: id, label, description, the properties of [Mode](#mode) and whether it is safe (`ADAPTER-30`, `ADAPTER-31`) |
 | `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that cannot resume sessions (`ADAPTER-23`) |
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
-| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)) |
+| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`) |
 
 Any change of these types that an adapter built for the previous version cannot run with is a new
 major version of the contract ([Contract versions](#contract-versions)). Until the first release of
@@ -402,6 +474,18 @@ Crawdad this does not hold: the contract may change while its version stays `1.0
 rebuilt against the `adapter-api` of the service it runs with. How the module reaches a build outside
 this repository is not part of the contract; `./mvnw install` puts it into the local Maven
 repository.
+
+### Mode
+
+The properties of a mode (`ADAPTER-30`). In the protocol they are written as the names in the first
+column, the values in lower case ([Messages](conversation.md#messages)).
+
+| Property | Values | What it says |
+|---|---|---|
+| `unasked` | a set of `edit`, `read_command`, `change_command`, `outside` | what the agent does without asking: change files in the working folder; run commands that only read; run commands that change something; reach outside the working folder or the network |
+| `decides` | `owner`, `model`, `nobody` | who decides about the rest: the owner answers a request; a model of the agent decides; nothing else is done |
+| `bounded_by` | `os_sandbox`, `agent_rules`, `none` | what keeps the agent to the mode: a sandbox of the operating system; only the agent's own checks; nothing |
+| `safe` | `true` or `false` | the mode a new chat starts in until the owner sets another (`ADAPTER-31`) |
 
 ### Contract versions
 
@@ -413,7 +497,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-29`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-39`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -432,3 +516,4 @@ declares.
 |---|---|---|
 | `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
 | `ADAPTER-23`–`ADAPTER-29` | The adapter interface has `SessionStart`, `resumeSession`, `SessionBusyException` and `SessionGoneException`, but no adapter of this repository resumes sessions yet: each gives no external id and reports every session to resume as gone, and the service never asks to resume one. | #109 |
+| `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` | The adapter interface has no modes: every adapter applies one mode of its own, and the service has no mode to give it. | #128 |
