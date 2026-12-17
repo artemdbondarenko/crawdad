@@ -83,9 +83,12 @@ reviews of the scheme preceded this decision; their measures are decisions 5 to 
    answers under way in those chats. A reset that could not be saved is done at the next start.
 
 9. **An adapter keeps its modes honest.** It checks that the agent took the mode it was given and
-   stops the turn when it did not; it starts the agent without the owner's own allow rules, or reports
-   every mode as free; a mode keeps the agent's permission rules in the working folder from changing
+   stops the turn when it did not; a mode keeps the agent's permission rules in the working folder from changing
    without a question; and a mode whose meaning changes gets a new id.
+
+Rules of the agent's own settings that let a call go without asking in any mode — the owner's, or the
+repository's once the folder is trusted — are settings of the agent, stronger than the mode, as they are
+in the agent's own clients. Crawdad does not see them and accepts them.
 
 ## Consequences
 
@@ -121,6 +124,9 @@ reviews of the scheme preceded this decision; their measures are decisions 5 to 
   without a question what was allowed before.
 - **Asking the owner to trust a repository before a free mode.** Not chosen now: the warning of decision
   6 says what follows, and the trust check of decision 5 of ADR-0002 is a feature of its own.
+- **Starting the agent without its own rules, or treating every mode as free when it cannot.** Not
+  chosen: the agents' own clients let rules stand over modes too, an agent may offer no way to leave
+  them out, and leaving out every setting would drop the owner's hooks and servers with them.
 - **A confirmation checked by the service.** Not chosen: a stolen device key could send it as well; the
   record of decision 6 and the reset of decision 8 bound the harm instead.
 - **Offering free modes without a sandbox while pairing needs no confirmation, with a warning only.**
