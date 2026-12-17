@@ -20,7 +20,10 @@ protocol of `codex app-server`.
 - **Changes the owner did not approve.** Codex works in a sandbox that only reads, with a policy
   that asks before anything else (`CODEX-4`, `CODEX-5`). Every request of Codex for a command, a
   change of files or more permissions goes to the owner, and the adapter answers it only with the
-  owner's choice (`CODEX-8`). A request to change files shows the change (`CODEX-13`).
+  owner's choice (`CODEX-8`). Codex can also let an agent of its own decide instead of asking
+  (`approvals_reviewer` `auto_review`), and the configuration of a repository the owner trusts can
+  turn that on; the adapter sets the owner as the reviewer over it (`CODEX-5`). A request to change
+  files shows the change (`CODEX-13`).
 - **A rule that outlives the session.** The adapter offers no answer that leaves a rule behind for
   later commands or network hosts, even when Codex proposes one (`CODEX-12`); such rules are made in
   Codex CLI itself.
@@ -242,16 +245,20 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
 ### Sessions and texts
 
 - **CODEX-4.** A session MUST be one thread of Codex, started with `thread/start` with the working
-  folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request` and `threadSource`
-  `crawdad`, and without `ephemeral` `true`, so that Codex keeps the thread. The id of the thread is
-  the external id of the session ([`ADAPTER-23`](agent-adapters.md)).
+  folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request`, `approvalsReviewer` `user`
+  and `threadSource` `crawdad`, and without `ephemeral` `true`, so that Codex keeps the thread. The
+  id of the thread is the external id of the session ([`ADAPTER-23`](agent-adapters.md)).
 - **CODEX-5.** The adapter MUST NOT start or resume a thread, or start a turn, with `approvalPolicy`
-  `never`, or with a sandbox other than `read-only`.
+  `never`, with a sandbox other than `read-only`, or without `approvalsReviewer` `user`. When the
+  answer to `thread/start` or `thread/resume` does not name `user` as its `approvalsReviewer`, as when
+  an administrator of Codex CLI requires another, the adapter MUST let go of the thread, and the texts
+  of the session MUST fail ([`MSG-9`](conversation.md)).
 - **CODEX-17.** The adapter MUST resume a session with `thread/resume` with the external id as
-  `threadId`, the working folder as `cwd`, `sandbox` `read-only` and `approvalPolicy` `on-request`,
-  and MUST send every `turn/start`, of a new thread or a resumed one, with the working folder as
-  `cwd`, `sandboxPolicy` `{type: "readOnly"}` and `approvalPolicy` `on-request`. These come from the
-  run of the service ([`ADAPTER-26`](agent-adapters.md)), never from the thread.
+  `threadId`, the working folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request` and
+  `approvalsReviewer` `user`, and MUST send every `turn/start`, of a new thread or a resumed one,
+  with the working folder as `cwd`, `sandboxPolicy` `{type: "readOnly"}`, `approvalPolicy`
+  `on-request` and `approvalsReviewer` `user`. These come from the run of the service
+  ([`ADAPTER-26`](agent-adapters.md)), never from the thread.
 - **CODEX-18.** When `thread/resume` is answered with an error that the thread already has an active
   writer, the adapter MUST report the session as busy; when it is answered that no rollout was found
   for the thread, as gone ([`ADAPTER-27`](agent-adapters.md)). Any other error, or no answer in time
@@ -368,11 +375,11 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 |---|---|
 | the service creates the adapter | `initialize` `{clientInfo}`, `initialized`, `account/read` |
 | not signed in | `account/read` → `account: null` |
-| a session starts | `thread/start` `{cwd, sandbox: "read-only", approvalPolicy: "on-request", threadSource: "crawdad"}` → `thread.id`, the external id |
-| a session is resumed | `thread/resume` `{threadId, cwd, sandbox: "read-only", approvalPolicy: "on-request"}` |
+| a session starts | `thread/start` `{cwd, sandbox: "read-only", approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` → `thread.id`, the external id, and `approvalsReviewer` |
+| a session is resumed | `thread/resume` `{threadId, cwd, sandbox: "read-only", approvalPolicy: "on-request", approvalsReviewer: "user"}` |
 | the session is busy | `thread/resume` → error `thread … already has an active writer` |
 | the session is gone | `thread/resume` → error `no rollout found for thread id …` |
-| a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, sandboxPolicy: {type: "readOnly"}, approvalPolicy: "on-request"}` |
+| a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, sandboxPolicy: {type: "readOnly"}, approvalPolicy: "on-request", approvalsReviewer: "user"}` |
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
 | an agent message ends | `item/completed` `{item: {type: "agentMessage", id}}` (`CODEX-16`) |
 | the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |
@@ -418,4 +425,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-4`, `CODEX-5`, `CODEX-17`–`CODEX-19` | Threads are started `ephemeral` and never resumed; `turn/start` carries only `threadId` and the input; `codex app-server` runs with the mask of the service. | #109 |
+| `CODEX-4`, `CODEX-5`, `CODEX-17`–`CODEX-19` | Threads are started `ephemeral` and never resumed; `turn/start` carries only `threadId`, the input and `approvalsReviewer`; `codex app-server` runs with the mask of the service. | #109 |

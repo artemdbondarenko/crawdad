@@ -16,14 +16,16 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p>The last argument picks how it starts: {@code ok}, {@code not-signed-in} ({@code account: null}),
  * {@code init-error} (an error for {@code initialize}), {@code silent} (never answers), {@code exit} (ends at once),
- * {@code thread-error} (an error for {@code thread/start}), {@code thread-silent} (no answer to {@code thread/start}).
+ * {@code thread-error} (an error for {@code thread/start}), {@code thread-silent} (no answer to {@code thread/start}),
+ * {@code auto-review} and {@code no-reviewer} (a thread whose requests somebody else than the owner decides on, or
+ * that does not say who).
  * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
  * {@code tick} notification every 20 ms while it reads, and tells every line it reads back as an {@code echo}
  * notification; {@code ask-and-exit} sends a request of the server and ends.
  * The text of a turn picks how it answers:
  * <ul>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
- *   <li>{@code show-initialize}, {@code show-thread}, {@code show-cwd} — what it got, as the answer;</li>
+ *   <li>{@code show-initialize}, {@code show-thread}, {@code show-turn}, {@code show-cwd} — what it got, as the answer;</li>
  *   <li>a method of a request of the server, such as {@code item/fileChange/requestApproval} — sends that request
  *       and answers with the reply it got; requests for approval carry the fields Codex 0.172.0 sends, and a change
  *       of files is started with {@code item/started} first. {@code close:<method>} sends the request and then
@@ -159,6 +161,9 @@ public final class StandInCodex {
                     } else {
                         ObjectNode result = object();
                         result.putObject("thread").put("id", "thread-" + ++threads);
+                        if (!mode.equals("no-reviewer")) {
+                            result.put("approvalsReviewer", mode.equals("auto-review") ? "auto_review" : "user");
+                        }
                         result(id, result);
                     }
                 }
@@ -221,6 +226,7 @@ public final class StandInCodex {
             }
             case "show-unsubscribed" -> delta(thread, turnId, "msg-1", String.join(",", unsubscribed));
             case "show-initialize" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(initialize));
+            case "show-turn" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(params));
             case "show-thread" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadStart));
             case "show-cwd" -> delta(thread, turnId, "msg-1", Path.of("").toAbsolutePath().toString());
             case "die" -> {
