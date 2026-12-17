@@ -93,14 +93,14 @@ class CodexAdapterProviderTest {
 
     @Test
     @Tag("CODEX-1")
-    void theJarIsBuiltForTheVersionOfTheAdapterInterface() throws IOException {
+    void theJarIsBuiltForTheVersionOfTheAdapterContract() throws IOException {
         Properties build = new Properties();
         try (InputStream in = getClass().getResourceAsStream("/codex-adapter-build.properties")) {
             build.load(in);
         }
 
         assertThat(build.getProperty("name")).isEqualTo("codex");
-        assertThat(build.getProperty("api.version")).isEqualTo(String.valueOf(AdapterApi.VERSION));
+        assertThat(build.getProperty("api.version")).isEqualTo(AdapterApi.VERSION);
         assertThat(AdapterApi.isValidName(build.getProperty("name"))).isTrue();
     }
 }

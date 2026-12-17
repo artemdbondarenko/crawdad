@@ -12,8 +12,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 class AdapterApiTest {
 
     @Test
-    void describesVersionOne() {
-        assertThat(AdapterApi.VERSION).isEqualTo(1);
+    void belongsToContractOneZero() {
+        assertThat(AdapterApi.VERSION).isEqualTo("1.0");
+        assertThat(AdapterApi.isValidVersion(AdapterApi.VERSION)).isTrue();
     }
 
     @ParameterizedTest
@@ -30,14 +31,15 @@ class AdapterApiTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "1", "42", "999999999"})
-    void takesWholeNumbers(String version) {
+    @ValueSource(strings = {"0.3", "1.0", "1.10", "42.0", "999999999.999999999"})
+    void takesMajorAndMinor(String version) {
         assertThat(AdapterApi.isValidVersion(version)).isTrue();
     }
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"", "01", "-1", "1.0", " 1", "v1", "1234567890"})
+    @ValueSource(strings = {"", "1", "1.", ".0", "1.0.0", "01.0", "1.00", "-1.0", " 1.0", "1.0\n", "1,0", "v1.0",
+            "1234567890.0", "1.1234567890", "١.٠"})
     void refusesOtherVersions(String version) {
         assertThat(AdapterApi.isValidVersion(version)).isFalse();
     }

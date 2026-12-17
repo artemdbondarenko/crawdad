@@ -31,13 +31,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AgentAdaptersTest {
 
     private static final String SERVICES = "META-INF/services/" + AgentAdapterProvider.class.getName();
 
-    /** The version of the adapter interface the service implements, as a manifest gives it. */
-    private static final String API = String.valueOf(AdapterApi.VERSION);
+    /** The version of the adapter contract the service implements, as a manifest gives it. */
+    private static final String API = AdapterApi.VERSION;
 
     @TempDir
     Path temp;
@@ -248,23 +250,25 @@ class AgentAdaptersTest {
     @Test
     @Tag("ADAPTER-7")
     @Tag("ADAPTER-8")
-    void anAdapterForAnOlderInterfaceIsRefusedBeforeItsCodeIsLoaded() throws Exception {
+    void anAdapterForAnOlderContractIsRefusedBeforeItsCodeIsLoaded() throws Exception {
         // The services file names a class the jar does not hold: loading it would be another refusal.
         Path jar = jar("echo-adapter-0.9.jar", Map.of(AdapterApi.NAME_ATTRIBUTE, "echo",
-                AdapterApi.VERSION_ATTRIBUTE, "0"), List.of(), "com.example.Missing\n");
+                AdapterApi.VERSION_ATTRIBUTE, "0.3"), List.of(), "com.example.Missing\n");
 
         assertThatThrownBy(() -> choose("echo")).isInstanceOf(RefusedAdapterException.class)
-                .hasMessage("The agent adapter echo in " + jar + " is built for version 0 of the adapter interface,"
-                        + " and the service needs version 1; the adapter is older: use a build of it for version 1");
+                .hasMessage("The agent adapter echo in " + jar + " is built for version 0.3 of the adapter contract,"
+                        + " and the service implements version 1.0; the adapter is older: use a build of it for"
+                        + " version 1.0");
     }
 
-    @Test
+    @ParameterizedTest
     @Tag("ADAPTER-7")
-    void anAdapterForANewerInterfaceSaysTheServiceIsOlder() throws Exception {
-        adapterJar("echo.jar", "echo", "2", TestAdapterProvider.class);
+    @ValueSource(strings = {"1.1", "2.0"})
+    void anAdapterForANewerContractSaysTheServiceIsOlder(String version) throws Exception {
+        adapterJar("echo.jar", "echo", version, TestAdapterProvider.class);
 
         assertThatThrownBy(() -> choose("echo")).isInstanceOf(RefusedAdapterException.class)
-                .hasMessageContaining("built for version 2").hasMessageContaining("the service is older");
+                .hasMessageContaining("built for version " + version + " ").hasMessageContaining("the service is older");
     }
 
     @Test
@@ -278,7 +282,7 @@ class AgentAdaptersTest {
                 AdapterApi.VERSION_ATTRIBUTE, API), List.of(), null);
         Path noVersion = jar("no-version.jar", Map.of(AdapterApi.NAME_ATTRIBUTE, "echo"), List.of(), null);
         Path badVersion = jar("bad-version.jar", Map.of(AdapterApi.NAME_ATTRIBUTE, "echo",
-                AdapterApi.VERSION_ATTRIBUTE, "1.0"), List.of(), null);
+                AdapterApi.VERSION_ATTRIBUTE, "1"), List.of(), null);
         Path broken = folder.resolve("broken.jar");
         Files.writeString(broken, "not a zip");
         Files.writeString(folder.resolve("notes.txt"), "ignored");
@@ -291,7 +295,7 @@ class AgentAdaptersTest {
                 .anySatisfy(w -> assertThat(w).contains(noName.toString(), "no Crawdad-Adapter-Name"))
                 .anySatisfy(w -> assertThat(w).contains(badName.toString(), "name in its manifest is not valid: Echo"))
                 .anySatisfy(w -> assertThat(w).contains(noVersion.toString(), "no Crawdad-Adapter-API-Version"))
-                .anySatisfy(w -> assertThat(w).contains(badVersion.toString(), "not a whole number: 1.0"))
+                .anySatisfy(w -> assertThat(w).contains(badVersion.toString(), "not MAJOR.MINOR, such as 1.0: 1"))
                 .anySatisfy(w -> assertThat(w).contains(broken.toString(), "cannot be read as a jar"))
                 .noneSatisfy(w -> assertThat(w).contains("notes.txt"))
                 .noneSatisfy(w -> assertThat(w).contains("dir.jar"));

@@ -430,6 +430,5 @@ declares.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `ADAPTER-7`, `ADAPTER-8` | The service reads `Crawdad-Adapter-API-Version` as a whole number and requires it to equal `AdapterApi.VERSION`, the `int` `1`; a manifest with `1.0` is not an adapter. | |
 | `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
 | `ADAPTER-23`–`ADAPTER-29` | The adapter interface has no external id and no `resumeSession`; `SessionStart`, `SessionBusyException` and `SessionGoneException` do not exist. | #109 |

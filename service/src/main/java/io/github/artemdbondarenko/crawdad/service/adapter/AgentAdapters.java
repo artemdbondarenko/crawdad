@@ -78,7 +78,7 @@ public final class AgentAdapters {
     }
 
     /** An adapter found before any of its code is loaded: built in, or a jar with a valid manifest. */
-    private record Found(String name, Optional<Path> jar, int apiVersion) {
+    private record Found(String name, Optional<Path> jar, ContractVersion version) {
 
         String source() {
             return jar.map(Path::toString).orElse(BUILT_IN);
@@ -140,7 +140,7 @@ public final class AgentAdapters {
         Path folder = dataDirectory.resolve(FOLDER);
         List<Found> found = new ArrayList<>();
         BUILT_IN_ADAPTERS.keySet().forEach(builtIn -> found.add(new Found(builtIn, Optional.empty(),
-                AdapterApi.VERSION)));
+                ContractVersion.OWN)));
         if (Files.exists(folder)) {
             if (!Files.isDirectory(folder)) {
                 throw new NotDirectoryException(folder.toString());
@@ -170,14 +170,14 @@ public final class AgentAdapters {
         }
         Path jar = chosen.jar().get();
         requireOwnersOnly(jar, "agent adapter", owner);
-        if (chosen.apiVersion() != AdapterApi.VERSION) {
-            boolean adapterOlder = chosen.apiVersion() < AdapterApi.VERSION;
+        if (!ContractVersion.OWN.accepts(chosen.version())) {
+            boolean adapterOlder = chosen.version().compareTo(ContractVersion.OWN) < 0;
             throw new RefusedAdapterException("The agent adapter " + name + " in " + LogText.safe(jar.toString())
-                    + " is built for version " + chosen.apiVersion() + " of the adapter interface, and the service"
-                    + " needs version " + AdapterApi.VERSION + "; " + (adapterOlder
-                            ? "the adapter is older: use a build of it for version " + AdapterApi.VERSION
+                    + " is built for version " + chosen.version() + " of the adapter contract, and the service"
+                    + " implements version " + ContractVersion.OWN + "; " + (adapterOlder
+                            ? "the adapter is older: use a build of it for version " + ContractVersion.OWN
                             : "the service is older: use a newer Crawdad or a build of the adapter for version "
-                                    + AdapterApi.VERSION));
+                                    + ContractVersion.OWN));
         }
         return new Chosen(name, load(jar, new Context(workingDirectory)), Optional.of(jar), workingDirectory);
     }
@@ -203,9 +203,9 @@ public final class AgentAdapters {
                     } else if (version == null) {
                         why = "its manifest has no " + AdapterApi.VERSION_ATTRIBUTE;
                     } else if (!AdapterApi.isValidVersion(version)) {
-                        why = "the version in its manifest is not a whole number: " + version;
+                        why = "the version in its manifest is not MAJOR.MINOR, such as " + AdapterApi.VERSION + ": " + version;
                     } else {
-                        found.add(new Found(name, Optional.of(entry), Integer.parseInt(version)));
+                        found.add(new Found(name, Optional.of(entry), ContractVersion.parse(version)));
                     }
                 } catch (IOException | SecurityException e) {
                     why = "it cannot be read as a jar: " + e.getMessage();
