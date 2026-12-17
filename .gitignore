@@ -6,6 +6,9 @@
 # Local Claude Code settings
 .claude/settings.local.json
 
+# Git worktrees of the branches (see CLAUDE.md)
+.claude-trees/
+
 # Build output
 target/
 node_modules/
