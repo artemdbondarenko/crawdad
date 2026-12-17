@@ -129,6 +129,11 @@ Covers: `LOG-3`.
 | The session of a chat is busy | INFO | chat | — | `SES-9`, `SES-26` |
 | The live session of a chat is ended | INFO | chat, why: idle, limit, no client, revoked device | — | `SES-13`–`SES-15`, `SES-25` |
 | Chats are marked interrupted at start | INFO | number of chats | — | `SES-10` |
+| The mode of a chat changes | INFO | chat, old and new id of the mode, by the owner or the agent, device | — | `SES-28`, `SES-33`, `SES-26` |
+| The mode of a new chat is set | INFO | old and new id of the mode, device | — | `SES-34` |
+| Free modes are reset | INFO | number of chats and settings reset, at revocation or at start | — | `SES-35` |
+| The modes of the adapter at start | INFO | id of each mode, available or why not | — | `SES-31` |
+| A mode of a chat or a setting is taken as the safe one | INFO | chat or setting, the id that was there | — | `SES-32` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
@@ -159,3 +164,4 @@ Covers: `LOG-3`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LOG-2` | The events of chats (`SES-*`) are not written: there are no chats. | #108 |
+| `LOG-2` | The events of modes are not written: there are no modes. | #128 |

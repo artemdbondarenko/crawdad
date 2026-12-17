@@ -29,14 +29,15 @@ The adapter `codex` of this repository is a complete example: its specification 
    `AgentAdapterProvider.create(AdapterContext)` with the working folder (`ADAPTER-12`). An adapter
    whose agent cannot run throws `AdapterStartException` with one line for the owner
    (`ADAPTER-13`). The service then asks `executesRepositoryConfiguration()` (`ADAPTER-9`) and
-   writes the adapter to its log (`ADAPTER-10`).
+   `modes()` (`ADAPTER-30`, `ADAPTER-31`), and writes the adapter to its log (`ADAPTER-10`).
 2. **Session.** A chat of the owner gets a live session of the adapter when the owner writes to it
-   ([Chats](../specs/sessions.md)). `startSession()` returns the id of a new session and, for an
-   adapter that resumes sessions, its external id (`ADAPTER-23`); `resumeSession(externalId)` gives the
+   ([Chats](../specs/sessions.md)). `startSession(modeId)` returns the id of a new session and, for an
+   adapter that resumes sessions, its external id (`ADAPTER-23`); `resumeSession(externalId, modeId)` gives the
    agent the context of an earlier session back, or reports it busy or gone (`ADAPTER-24`–`ADAPTER-29`).
    `canStop()` says whether answers can be stopped (`ADAPTER-18`), and the client is told, with the
    version of the Markdown dialect of the adapter's contract (`MSG-3`).
-3. **Answer.** `sendMessage(sessionId, text, listener)` starts an answer; the adapter reports it
+3. **Answer.** `sendMessage(sessionId, text, modeId, listener)` starts an answer in the mode of the chat,
+   which the adapter checks the agent took (`ADAPTER-35`); the adapter reports it
    through the listener as `Start`, any number of `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
    (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`).
 4. **Request for approval.** Whatever the agent asks to do goes to the owner as an
@@ -117,13 +118,23 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-23` | a new session comes with an external id if the adapter resumes sessions, with none if not | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-24` | what is needed to resume a session is kept after it ends and after the service stops | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-25` | only external ids the service gives are resumed; no other session of the agent is listed or opened | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-26` | every resume and every turn get the folder, sandbox and approval policy of the current run | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-26` | every resume and every turn get the folder of the current run and the mode of the chat | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-27` | a session held elsewhere is busy, a missing one is gone; nothing is resumed in their place | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-28` | what is written to resume a session is open to the owner only | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-29` | the external id never reaches a client | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-30` | modes: 0 to 8, each with an id, a label, a description and its properties | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-31` | exactly one safe mode, and it is not free | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-32` | the description names what goes without asking unseen, and instructions changed without asking | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-33` | no allow rule of the owner's settings of the agent applies; if it cannot, no modes | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-34` | the agent's rules of permissions in the working folder change only on a request; if not, no modes | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-35` | the mode is given on start, resume and every text, and checked; another mode fails or stops the turn | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-36` | dropping grants forgets every "for the session" answer before it returns, or throws | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-37` | an option that changes the mode names it; the agent changes mode only after the owner chose it | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-38` | no modes means one mode of unknown properties that the owner cannot change | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-39` | a new meaning of a mode gets a new id | [agent-adapters.md](../specs/agent-adapters.md) |
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
-| `MSG-3` | `can_stop` in `service.ready` comes from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
+| `MSG-3` | `can_stop` and `modes` in `service.ready` come from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
 | `MSG-4` | an answer is start, any number of parts and end, or stopped | [conversation.md](../specs/conversation.md) |
 | `MSG-5` | the parts joined in order are the whole answer | [conversation.md](../specs/conversation.md) |
 | `MSG-9` | a failed answer reaches the client as `error`; the cause stays in the log | [conversation.md](../specs/conversation.md) |
@@ -171,6 +182,9 @@ least:
   fails; whether the adapter resumes sessions, and how it meets `ADAPTER-23`–`ADAPTER-29`: its external
   id, the settings it gives on every resume and turn, what busy and gone are, and where the agent
   keeps a session and with which permissions.
+- **Modes** — the modes of the agent with their properties and descriptions, how each maps onto the
+  agent's own settings, how the adapter checks that the agent took one and drops the grants of a
+  session, and what keeps the owner's own rules out (`ADAPTER-30`–`ADAPTER-39`).
 - **What the agent asks** — how the agent's requests become requests for approval and their
   options, and which tool calls are reported (`ADAPTER-15`, `ADAPTER-16`).
 - **The answer of `<agent>`** — which forms of the agent's answers the adapter changes, and into
@@ -189,3 +203,4 @@ least:
 - [ADR-0012](adr/0012-session-registry.md) — chats in the service's registry; resuming sessions.
 - [ADR-0011](adr/0011-one-markdown-dialect.md) — one Markdown dialect, and one version of the adapter
   contract.
+- [ADR-0013](adr/0013-approval-modes.md) — approval modes: named by the adapter, kept per chat.

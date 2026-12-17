@@ -37,8 +37,12 @@ outside the agent's text (`UI-19`), so an answer cannot pass itself off as the o
 notice of the client. When the last client of the owner is gone, nothing stays allowed: every open
 request is declined and every answer stopped ([`SES-13`](sessions.md)).
 
+A free mode, in which the agent does more without asking, is never chosen by a click alone: the client
+shows what the mode lets go without asking and asks to confirm it with a warning (`UI-29`), also when
+the agent proposes it in a request (`UI-31`).
+
 Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
-agent asks.
+agent asks, and choose a free mode without the confirmation of the client.
 
 How a device is paired is in
 [Pairing and the device key](pairing.md); where the service listens, and how the network address is
@@ -378,7 +382,10 @@ Covers: `HTTP-3`.
   Markdown dialect of the answers: the dialect of the contract version the adapter declares
   ([Contract versions](agent-adapters.md#contract-versions)); for a built-in adapter, the dialect of
   the contract version the service implements. Both hold for every chat of the connection, and the
-  version MUST NOT change within the connection ([`MD-19`](markdown.md)).
+  version MUST NOT change within the connection ([`MD-19`](markdown.md)). It MUST also list in
+  `modes` the modes of the adapter ([`ADAPTER-30`](agent-adapters.md)) with whether each is available
+  and why not ([`SES-31`](sessions.md)), and name in `new_chat_mode` the mode of a new chat
+  ([`SES-27`](sessions.md)).
 - **MSG-4.** An answer MUST be `agent.message.start`, any number of `agent.message.delta` and
   `agent.message.end`, all with the same `message_id`. Each answer MUST have its own `message_id`.
   An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
@@ -544,6 +551,42 @@ How the page is put together from widgets, and what a UI package may change, is 
   each kind MUST have a border of their own. The kind comes from the type of the message, never from
   its text. Tool calls and requests belong to the answer they are in.
 
+#### Modes
+
+These rules say what the client does with the modes of [Chats](sessions.md#modes); where it shows them
+is the layout's ([The client page](client-ui.md)).
+
+- **UI-27.** The client MUST show, next to the input of a chat, the label of the mode of the chat, and
+  for an empty chat the label of the mode of a new chat, before its first text. It MUST send that mode
+  as `mode_id` with every text ([`SES-30`](sessions.md)).
+- **UI-28.** The owner MUST be able to change the mode of a chat from a list of the modes in the order
+  of `service.ready`. Before a mode is chosen, the client MUST show its description and its
+  properties in words: what goes without asking, who decides the rest, what confines the agent. A mode
+  that is not available MUST be shown disabled, with the reason. A mode whose properties are not known
+  ([`ADAPTER-38`](agent-adapters.md)) MUST be shown as one that may do anything without asking, and
+  without a way to change it.
+- **UI-29.** Before the client sends a free mode ([`ADAPTER-31`](agent-adapters.md)) — for a chat, a new
+  chat, or as an option of a request — it MUST ask the owner to confirm, with a warning that holds
+  every line of this table that applies, and send nothing when the owner does not confirm:
+
+  | When | Line |
+  |---|---|
+  | always | **Files the agent changes, and the hooks of the repository, may run without asking.** |
+  | always | **The agent goes on working while any client is open.** |
+  | `edit` goes without asking | **The agent changes the files of its own instructions without asking.** |
+  | `bounded_by` is not `os_sandbox`, and `change_command` goes without asking or `decides` is `model` | **A command of the agent may pair a new device and change the files of Crawdad.** |
+- **UI-30.** When the mode of a chat changes while an answer is under way, the client MUST show
+  **Now: <label of the old mode>. From the next message: <label of the new mode>.** until the answer
+  ends.
+- **UI-31.** An option of a request that carries a `mode_id` MUST show, besides its label, the label and
+  the properties of that mode, and MUST ask as `UI-29` says before it sends a free one.
+- **UI-32.** The owner MUST be able to set the mode of a new chat, as `UI-28` and `UI-29` say for a
+  chat, and the client MUST say that it holds for this agent and this folder.
+- **UI-33.** A `mode` entry of the timeline MUST be shown as a **Notice** entry (`UI-19`):
+  **Mode: <label>, set from <device>.** for `owner`, **Mode: <label>, as the owner chose in the request
+  above.** for `agent`, and **Mode: <label>: free modes were reset when a device was unpaired.** for
+  `reset`. The label and the device name are text (`UI-11`).
+
 #### The list of chats
 
 These rules say what the client does with the chats of [Chats](sessions.md); where the list is on the
@@ -612,6 +655,14 @@ the service is being built.
 - **FAKE-8.** For a text `refuse: <rest>`, the fake agent MUST report a tool call of the kind
   `execute` titled `<rest>` as `declined` without asking, and answer `Declined: <rest>`, split as in
   `FAKE-2`.
+- **FAKE-9.** The fake agent MUST report two modes: `ask`, labelled **Ask**, safe, in which
+  `read_command` goes without asking; and `sandbox`, labelled **Sandbox**, in which `read_command` and
+  `change_command` go without asking. In both the owner decides the rest and `bounded_by` is
+  `os_sandbox`. The fake agent does nothing either way, and the modes change none of its answers.
+- **FAKE-10.** For a text `plan: <rest>`, the fake agent MUST ask for approval with the title
+  `Go on in Sandbox`, empty details and two options: `sandbox` (**Go on in Sandbox**, `allow_once`,
+  mode `sandbox`) and `keep` (**Keep the mode**, `reject_once`). When the owner chooses `sandbox`, it
+  MUST report the change of mode to `sandbox`; either way it then answers `You said: <rest>`.
 
 ## Messages
 
@@ -620,8 +671,8 @@ The exact format of each message is the JSON Schema
 
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
-| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)) |
-| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty) | a text for the agent |
+| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`), `modes` (at least one [mode](#mode)), `new_chat_mode` (the id of a mode) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)); the modes and the mode of a new chat (`MSG-3`) |
+| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty); `mode_id` | a text for the agent, in the mode the client showed ([`SES-30`](sessions.md)) |
 | `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
 | `"turn.stop"` | client → service | `session_id` | stop the answer under way |
 | `"agent.message.start"` | service → client | `session_id`, `message_id` | the agent starts an answer |
@@ -629,11 +680,24 @@ The exact format of each message is the JSON Schema
 | `"agent.message.end"` | service → client | `session_id`, `message_id` | the answer is complete |
 | `"agent.message.stopped"` | service → client | `session_id`, `message_id` | the answer was stopped by the owner |
 | `"agent.tool"` | service → client | `session_id`, `message_id`, `tool_id`, `kind`, `title`, `status` | a tool call of the agent starts or changes its status |
-| `"agent.approval.request"` | service → client | `session_id`, `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details` (may be empty), `options` (at least one `{id, label, kind}`) | the agent asks the owner |
+| `"agent.approval.request"` | service → client | `session_id`, `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details` (may be empty), `options` (at least one `{id, label, kind}`, with `mode_id` when the option changes the mode, [`SES-33`](sessions.md)) | the agent asks the owner |
 | `"agent.approval.closed"` | service → client | `session_id`, `message_id`, `request_id` | a request was closed without the owner's answer |
 | `"error"` | service → client | `session_id` or `draft_id` (may be absent, `MSG-8`), `message` | the last message from the client was rejected |
 
-The messages of the list of chats and of the timeline are in [Chats](sessions.md#messages).
+The messages of the list of chats, of the timeline and of the mode of a chat are in
+[Chats](sessions.md#messages).
+
+### Mode
+
+| Field | Value |
+|---|---|
+| `id`, `label`, `description` | as the adapter gives them ([`ADAPTER-30`](agent-adapters.md)) |
+| `unasked` | an array of `edit`, `read_command`, `change_command`, `outside`; `null` when not known |
+| `decides` | `owner`, `model`, `nobody`; `null` when not known |
+| `bounded_by` | `os_sandbox`, `agent_rules`, `none`; `null` when not known |
+| `safe` | boolean |
+| `available` | boolean ([`SES-31`](sessions.md)) |
+| `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder` or `pairing_unconfirmed` |
 
 ## Implementation status
 
@@ -641,4 +705,5 @@ The messages of the list of chats and of the timeline are in [Chats](sessions.md
 |---|---|---|
 | `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has `service.ready` and `draft_id`, but the service sends neither and answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md), with `error`. | #110 |
 | `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
+| `MSG-3`, `UI-27`–`UI-33`, `FAKE-9`, `FAKE-10` | `service.ready`, `user.message` and the options of a request have no modes, and neither has the schema; the client shows none, and the fake agent has none. | #110, #128 |
 | `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |
