@@ -243,7 +243,35 @@ class CodexAdapterTest {
         assertThat(thread.path("cwd").asString()).isEqualTo(workingDirectory.toString());
         assertThat(thread.path("sandbox").asString()).isEqualTo("read-only");
         assertThat(thread.path("approvalPolicy").asString()).isEqualTo("on-request");
+        assertThat(thread.path("approvalsReviewer").asString()).isEqualTo("user");
         assertThat(thread.path("ephemeral").asBoolean()).isTrue();
+    }
+
+    @Test
+    @Tag("CODEX-5")
+    @Tag("CODEX-17")
+    void everyTurnLeavesTheRequestsForApprovalToTheOwner() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession();
+
+        for (int turn = 0; turn < 2; turn++) {
+            JsonNode params = AppServer.JSON.readTree(answer(ask(adapter, session, "show-turn")));
+            assertThat(params.path("approvalsReviewer").asString()).isEqualTo("user");
+        }
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-5")
+    @CsvSource({"auto-review, approvalsReviewer is auto_review", "no-reviewer, approvalsReviewer is missing"})
+    void aThreadThatWouldNotAskTheOwnerIsNotUsed(String mode, String why) throws Exception {
+        CodexAdapter adapter = start(mode);
+        String session = adapter.startSession();
+        List<AgentEvent> events = new ArrayList<>();
+
+        assertThatThrownBy(() -> adapter.sendMessage(session, "hello", events::add))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining(why);
+
+        assertThat(events).isEmpty();
     }
 
     @Test

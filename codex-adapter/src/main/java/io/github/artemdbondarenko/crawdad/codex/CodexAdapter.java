@@ -47,6 +47,12 @@ final class CodexAdapter implements AgentAdapter {
     /** Put before the first part of every agent message of a turn but the first ({@code CODEX-6}). */
     static final String BETWEEN_MESSAGES = "\n\n";
 
+    /**
+     * Who decides on the requests for approval: the owner, whatever the configuration of Codex or of the repository
+     * says ({@code CODEX-5}). With {@code auto_review} Codex would approve by itself and not ask.
+     */
+    private static final String REVIEWER = "user";
+
     static final String SIGN_IN = "printenv OPENAI_API_KEY | codex login --with-api-key";
 
     /**
@@ -119,8 +125,10 @@ final class CodexAdapter implements AgentAdapter {
     /** The {@code fileChange} items Codex has started, by item id, for the diff of a request ({@code CODEX-13}). */
     private final Map<String, FileChange> fileChanges = new ConcurrentHashMap<>();
 
-    /** Sessions by id: the thread of Codex, or empty when {@code thread/start} failed. */
+    /** Sessions by id: the thread of Codex, or empty when it has none, for the reason in {@link #noThread}. */
     private final Map<String, Optional<String>> sessions = new ConcurrentHashMap<>();
+    /** Why a session has no thread, by session id. */
+    private final Map<String, String> noThread = new ConcurrentHashMap<>();
     /** The id Codex gave the turn under way in each thread, once {@code turn/start} has answered. */
     private final Map<String, String> turnIds = new ConcurrentHashMap<>();
     /** Threads whose turn under way the owner has stopped ({@code CODEX-15}). */
@@ -453,24 +461,37 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * Starts a thread of Codex in the working folder, read-only, asking before anything else, not kept by Codex
-     * ({@code CODEX-4}). When it cannot be started, the session still gets an id, and its texts fail.
+     * Starts a thread of Codex in the working folder, read-only, asking the owner before anything else, not kept by
+     * Codex ({@code CODEX-4}). When it cannot be started, or Codex says that somebody else than the owner decides on
+     * its requests ({@code CODEX-5}), the session still gets an id, and its texts fail.
      */
     @Override
     public String startSession() {
         String sessionId = UUID.randomUUID().toString();
         ObjectNode params = AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString())
-                .put("sandbox", "read-only").put("approvalPolicy", "on-request").put("ephemeral", true);
-        Optional<String> thread;
+                .put("sandbox", "read-only").put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER)
+                .put("ephemeral", true);
+        Optional<String> thread = Optional.empty();
+        String why = "Codex could not start a thread for this session";
         try {
-            thread = Optional.of(server.request("thread/start", params)
-                    .get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS).path("thread").path("id").asString())
-                    .filter(id -> !id.isEmpty());
+            JsonNode started = server.request("thread/start", params)
+                    .get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
+            thread = Optional.of(started.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
+            String reviewer = started.path("approvalsReviewer").asString("");
+            if (thread.isPresent() && !reviewer.equals(REVIEWER)) {
+                // Requirements of an administrator can overrule what the adapter asked for.
+                server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
+                thread = Optional.empty();
+                why = "Codex would not leave its requests for approval to the owner: approvalsReviewer is "
+                        + (reviewer.isEmpty() ? "missing" : reviewer) + "; check the requirements of Codex CLI";
+            }
         } catch (ExecutionException | TimeoutException e) {
-            thread = Optional.empty();
+            // The session has no thread; its texts fail.
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            thread = Optional.empty();
+        }
+        if (thread.isEmpty()) {
+            noThread.put(sessionId, why);
         }
         sessions.put(sessionId, thread);
         return sessionId;
@@ -497,7 +518,7 @@ final class CodexAdapter implements AgentAdapter {
             throw new IllegalStateException("Codex CLI has stopped; restart the service");
         }
         if (thread.isEmpty()) {
-            throw new IllegalStateException("Codex could not start a thread for this session");
+            throw new IllegalStateException(noThread.getOrDefault(sessionId, "The session has ended"));
         }
         String threadId = thread.get();
         BlockingQueue<TurnEvent> turn = new LinkedBlockingQueue<>();
@@ -509,7 +530,8 @@ final class CodexAdapter implements AgentAdapter {
                 // It stopped after the check above; the turn is not started.
                 throw new IllegalStateException("Codex CLI has stopped; restart the service");
             }
-            ObjectNode params = AppServer.JSON.createObjectNode().put("threadId", threadId);
+            ObjectNode params = AppServer.JSON.createObjectNode().put("threadId", threadId)
+                    .put("approvalsReviewer", REVIEWER);
             params.putArray("input").addObject().put("type", "text").put("text", text);
             String turnId;
             CompletableFuture<JsonNode> accepted = server.request("turn/start", params);
@@ -746,6 +768,7 @@ final class CodexAdapter implements AgentAdapter {
     @Override
     public void endSession(String sessionId) {
         Optional<String> thread = sessions.remove(sessionId);
+        noThread.remove(sessionId);
         if (thread == null || thread.isEmpty()) {
             return;
         }
