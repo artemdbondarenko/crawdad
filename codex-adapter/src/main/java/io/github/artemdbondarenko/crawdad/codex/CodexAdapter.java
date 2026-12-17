@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.codex;
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -466,7 +467,7 @@ final class CodexAdapter implements AgentAdapter {
      * its requests ({@code CODEX-5}), the session still gets an id, and its texts fail.
      */
     @Override
-    public String startSession() {
+    public SessionStart startSession() {
         String sessionId = UUID.randomUUID().toString();
         ObjectNode params = AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString())
                 .put("sandbox", "read-only").put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER)
@@ -494,7 +495,7 @@ final class CodexAdapter implements AgentAdapter {
             noThread.put(sessionId, why);
         }
         sessions.put(sessionId, thread);
-        return sessionId;
+        return SessionStart.withoutExternalId(sessionId);
     }
 
     /**

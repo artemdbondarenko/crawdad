@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
@@ -476,7 +477,7 @@ class WalkingSkeletonTest {
         }
 
         @Override
-        public String startSession() {
+        public SessionStart startSession() {
             calls.incrementAndGet();
             return delegate.startSession();
         }

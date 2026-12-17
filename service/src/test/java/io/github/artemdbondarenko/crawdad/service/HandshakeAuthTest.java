@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.NetworkCertificate;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
@@ -444,7 +445,7 @@ class HandshakeAuthTest {
         final AtomicInteger calls = new AtomicInteger();
 
         @Override
-        public String startSession() {
+        public SessionStart startSession() {
             calls.incrementAndGet();
             return delegate.startSession();
         }

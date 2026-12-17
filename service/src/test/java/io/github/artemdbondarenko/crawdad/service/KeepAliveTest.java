@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
@@ -129,8 +130,8 @@ class KeepAliveTest {
         long pause = SHORT.idleTimeout().multipliedBy(3).toMillis();
         AgentAdapter slow = new AgentAdapter() {
             @Override
-            public String startSession() {
-                return "slow";
+            public SessionStart startSession() {
+                return SessionStart.withoutExternalId("slow");
             }
 
             @Override

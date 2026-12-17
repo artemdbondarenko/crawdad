@@ -4,6 +4,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.util.function.Consumer;
 
 /**
@@ -18,8 +19,8 @@ public final class TestAdapterProvider implements AgentAdapterProvider, AgentAda
     }
 
     @Override
-    public String startSession() {
-        return "session";
+    public SessionStart startSession() {
+        return SessionStart.withoutExternalId("session");
     }
 
     @Override

@@ -63,7 +63,7 @@ final class ClientConnection {
 
     /** Starts the session and tells the client its id and whether an answer can be stopped. */
     void open() {
-        String id = adapter.startSession();
+        String id = adapter.startSession().id();
         boolean stoppable = adapter.canStop();
         boolean endedMeanwhile;
         synchronized (this) {

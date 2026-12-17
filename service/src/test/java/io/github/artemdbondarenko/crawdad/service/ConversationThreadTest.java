@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
@@ -42,8 +43,8 @@ class ConversationThreadTest {
         final CountDownLatch release = new CountDownLatch(1);
 
         @Override
-        public String startSession() {
-            return "s";
+        public SessionStart startSession() {
+            return SessionStart.withoutExternalId("s");
         }
 
         @Override
@@ -113,8 +114,8 @@ class ConversationThreadTest {
         final CountDownLatch answerEnded = new CountDownLatch(1);
 
         @Override
-        public String startSession() {
-            return "s";
+        public SessionStart startSession() {
+            return SessionStart.withoutExternalId("s");
         }
 
         @Override
