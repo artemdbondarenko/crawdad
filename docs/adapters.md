@@ -125,7 +125,6 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-30` | modes: 0 to 8, each with an id, a label, a description and its properties | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-31` | exactly one safe mode, and it is not free | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-32` | the description names what goes without asking unseen, and instructions changed without asking | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-33` | no allow rule of the owner's settings of the agent applies; if it cannot, no modes | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-34` | the agent's rules of permissions in the working folder change only on a request; if not, no modes | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-35` | the mode is given on start, resume and every text, and checked; another mode fails or stops the turn | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-36` | dropping grants forgets every "for the session" answer before it returns, or throws | [agent-adapters.md](../specs/agent-adapters.md) |
@@ -184,7 +183,7 @@ least:
   keeps a session and with which permissions.
 - **Modes** — the modes of the agent with their properties and descriptions, how each maps onto the
   agent's own settings, how the adapter checks that the agent took one and drops the grants of a
-  session, and what keeps the owner's own rules out (`ADAPTER-30`–`ADAPTER-39`).
+  session, and which rules of the agent's own settings are stronger than a mode (`ADAPTER-30`–`ADAPTER-39`).
 - **What the agent asks** — how the agent's requests become requests for approval and their
   options, and which tool calls are reported (`ADAPTER-15`, `ADAPTER-16`).
 - **The answer of `<agent>`** — which forms of the agent's answers the adapter changes, and into

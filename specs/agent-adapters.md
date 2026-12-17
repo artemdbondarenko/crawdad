@@ -59,9 +59,9 @@ How to write, build and test an adapter, with a checklist of the rules it follow
   without asking, who decides the rest, what confines the agent — so the service and the client can
   tell a safe mode from a free one without knowing the agent (`ADAPTER-30`, `ADAPTER-31`). The adapter
   checks that the agent took the mode it was given (`ADAPTER-35`), drops what the owner allowed for a
-  session when the mode changes (`ADAPTER-36`), keeps the owner's own allow rules of the agent and its
-  rules in the working folder out of every mode (`ADAPTER-33`, `ADAPTER-34`), and lets the agent change
-  its mode only through an option the owner chose (`ADAPTER-37`).
+  session when the mode changes (`ADAPTER-36`), keeps the agent from changing its rules in the working
+  folder without asking (`ADAPTER-34`), and lets the agent change its mode only through an option the
+  owner chose (`ADAPTER-37`).
 - **A client that trusts the text of an adapter.** An adapter puts the answer of its agent into the
   Markdown dialect for its look only (`ADAPTER-19`, `ADAPTER-20`); every rule of safety of the
   dialect is held by the client on any text ([`MD-16`](markdown.md)).
@@ -71,6 +71,10 @@ Not protected against:
 - **An adapter the owner chose.** Once the owner names an adapter and put its jar in the folder, the
   service trusts it as the owner trusts any program they install: its code runs in the service's
   process. The properties of its modes are the adapter's word; the service does not check them.
+- **Settings of the agent that are stronger than the mode.** An agent may keep rules of its own on disk
+  — the owner's, or the repository's once the folder is trusted — that let a call go without asking in
+  any mode. They are settings of the agent: the service does not see them, and the spec of an adapter
+  says which apply.
 
 ## Scenarios
 
@@ -358,9 +362,8 @@ keep to them. Why is in [ADR-0013](../docs/adr/0013-approval-modes.md).
 - **ADAPTER-32.** The description of a mode MUST name what goes without asking in it that the clients
   are not told of as a tool call ([`MSG-15`](conversation.md)), and, when edits go without asking, that
   the files of the agent's instructions in the working folder change without asking too.
-- **ADAPTER-33.** An adapter MUST start its agent so that no allow rule of the owner's own settings of
-  the agent lets a call go without asking. An adapter that cannot MUST report no modes
-  (`ADAPTER-38`).
+- **ADAPTER-33.** Removed: rules of the agent's own settings that let a call go without asking are the
+  agent's, not the mode's (see [What this protects against](#what-this-protects-against)).
 - **ADAPTER-34.** In every mode, the agent MUST ask the owner before it changes a file in the working
   folder that holds its own rules of permissions. An adapter whose agent does not MUST report no modes
   (`ADAPTER-38`).
