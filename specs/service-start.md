@@ -151,7 +151,7 @@ certificate and the agent adapter.
 | The folder of adapters or the chosen jar is not the owner's or others can write to it | `1` | `ADAPTER-4` |
 | No adapter has the name of `--agent` | `1` | `ADAPTER-5` |
 | More than one adapter has the name of `--agent` | `1` | `ADAPTER-6` |
-| The chosen adapter is built for another version of the adapter interface | `1` | `ADAPTER-7` |
+| The chosen adapter is built for a version of the adapter contract the service does not accept | `1` | `ADAPTER-7` |
 | The working folder does not exist or is not a directory | `1` | `ADAPTER-12` |
 | The adapter reports that it cannot start, with a line of its own | `1` | `ADAPTER-13` |
 | The chosen jar does not hold exactly one provider, or the provider fails | `1` | `ADAPTER-8`, `START-8` |

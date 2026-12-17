@@ -37,7 +37,7 @@
     <coverage.line.minimum>0.80</coverage.line.minimum>
 
     <!-- AdapterApi.VERSION, for the manifests of the adapter jars; a test of each adapter compares the two. -->
-    <crawdad.adapter.api.version>1</crawdad.adapter.api.version>
+    <crawdad.adapter.api.version>1.0</crawdad.adapter.api.version>
 
     <junit.version>6.1.3</junit.version>
     <assertj.version>3.27.7</assertj.version>
