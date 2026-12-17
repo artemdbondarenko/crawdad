@@ -545,7 +545,6 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
-| `ADAPTER-23`–`ADAPTER-29` | The adapter interface has `SessionStart`, `resumeSession`, `SessionBusyException` and `SessionGoneException`, but no adapter of this repository resumes sessions yet: each gives no external id and reports every session to resume as gone, and the service never asks to resume one. | #109 |
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` | The adapter interface has no modes: every adapter applies one mode of its own, and the service has no mode to give it. | #128 |
 | `ADAPTER-40`–`ADAPTER-44` | The adapter interface has no list of the repository's configuration. | #128 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created, and cannot list what Codex reads. | #136 |

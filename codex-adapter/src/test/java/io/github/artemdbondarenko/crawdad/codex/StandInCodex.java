@@ -26,7 +26,9 @@ import tools.jackson.databind.node.ObjectNode;
  * The text of a turn picks how it answers:
  * <ul>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
- *   <li>{@code show-initialize}, {@code show-thread}, {@code show-turn}, {@code show-cwd} — what it got, as the answer;
+ *   <li>{@code show-initialize}, {@code show-thread}, {@code show-resume}, {@code show-turn}, {@code show-cwd} — what
+ *       it got, as the answer; {@code show-methods} — the methods of the requests it got; {@code show-previous} —
+ *       the last other text of the thread, kept across a resume;
  *       {@code write-files} — creates {@code kept/sessions/rollout.jsonl} in its folder, as Codex keeps a thread;</li>
  *   <li>a method of a request of the server, such as {@code item/fileChange/requestApproval} — sends that request
  *       and answers with the reply it got; requests for approval carry the fields Codex 0.172.0 sends, and a change
@@ -67,6 +69,11 @@ public final class StandInCodex {
     private final String mode;
     private JsonNode initialize;
     private JsonNode threadStart;
+    private JsonNode threadResume;
+    /** Every method of a request the adapter sent, once each, in the order of the first. */
+    private final java.util.Set<String> methods = new java.util.LinkedHashSet<>();
+    /** The last text of each thread, which {@code show-previous} answers with after a resume. */
+    private final java.util.Map<String, String> previous = new java.util.HashMap<>();
     private JsonNode interrupt;
     private int turns;
     private String lateTurn;
@@ -135,6 +142,7 @@ public final class StandInCodex {
             }
             JsonNode id = message.get("id");
             JsonNode params = message.path("params");
+            methods.add(message.get("method").asString());
             switch (message.get("method").asString()) {
                 case "initialize" -> {
                     initialize = params;
@@ -169,6 +177,7 @@ public final class StandInCodex {
                         result(id, result);
                     }
                 }
+                case "thread/resume" -> resume(id, params);
                 case "turn/start" -> turn(id, params);
                 case "thread/unsubscribe" -> unsubscribe(id, params);
                 case "turn/interrupt" -> {
@@ -195,6 +204,9 @@ public final class StandInCodex {
             pause(1500);
         }
         String turnId = "turn-" + ++turns;
+        if (!text.startsWith("show-")) {
+            previous.put(thread, text);
+        }
         ObjectNode turn = object();
         turn.putObject("turn").put("id", turnId).put("status", "inProgress");
         result(id, turn);
@@ -230,6 +242,9 @@ public final class StandInCodex {
             case "show-initialize" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(initialize));
             case "show-turn" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(params));
             case "show-thread" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadStart));
+            case "show-resume" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadResume));
+            case "show-methods" -> delta(thread, turnId, "msg-1", String.join(",", methods));
+            case "show-previous" -> delta(thread, turnId, "msg-1", previous.getOrDefault(thread, "nothing"));
             case "show-cwd" -> delta(thread, turnId, "msg-1", Path.of("").toAbsolutePath().toString());
             case "write-files" -> {
                 // As Codex keeps a thread: folders and a file, with no permissions of its own asked for.
@@ -345,6 +360,30 @@ public final class StandInCodex {
             }
         }
         return true;
+    }
+
+    /**
+     * Resumes the thread named by {@code threadId}, as Codex 0.172.0 answers: {@code thread-busy} has an active
+     * writer, {@code thread-gone} has no rollout, {@code thread-broken} fails otherwise, {@code thread-mute} gets no
+     * answer and {@code thread-auto} is decided on by somebody else than the owner.
+     */
+    private void resume(JsonNode id, JsonNode params) {
+        threadResume = params;
+        String thread = params.path("threadId").asString("");
+        switch (thread) {
+            case "thread-busy" -> error(id, "thread " + thread + " already has an active writer");
+            case "thread-gone" -> error(id, "no rollout found for thread id " + thread);
+            case "thread-broken" -> error(id, "failed to load rollout");
+            case "thread-mute" -> {
+                // Never answered.
+            }
+            default -> {
+                ObjectNode result = object();
+                result.putObject("thread").put("id", thread);
+                result.put("approvalsReviewer", thread.equals("thread-auto") ? "auto_review" : "user");
+                result(id, result);
+            }
+        }
     }
 
     private void unsubscribe(JsonNode id, JsonNode params) {

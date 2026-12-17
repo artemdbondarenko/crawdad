@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -246,7 +248,8 @@ class CodexAdapterTest {
         assertThat(thread.path("sandbox").asString()).isEqualTo("read-only");
         assertThat(thread.path("approvalPolicy").asString()).isEqualTo("on-request");
         assertThat(thread.path("approvalsReviewer").asString()).isEqualTo("user");
-        assertThat(thread.path("ephemeral").asBoolean()).isTrue();
+        assertThat(thread.path("threadSource").asString()).isEqualTo("crawdad");
+        assertThat(thread.has("ephemeral")).isFalse();
     }
 
     @Test
@@ -310,11 +313,115 @@ class CodexAdapterTest {
 
     @Test
     @Tag("ADAPTER-23")
-    void threadsAreNotKeptSoASessionHasNoExternalIdYet() throws Exception {
+    @Tag("CODEX-4")
+    void theThreadOfASessionIsItsExternalId() throws Exception {
         CodexAdapter adapter = start("ok");
 
+        assertThat(adapter.startSession().externalId()).contains("thread-1");
+        assertThat(adapter.startSession().externalId()).contains("thread-2");
+    }
+
+    @Test
+    @Tag("ADAPTER-23")
+    void aSessionWithoutAThreadHasNoExternalId() throws Exception {
+        CodexAdapter adapter = start("thread-error");
+
         assertThat(adapter.startSession().externalId()).isEmpty();
-        assertThatThrownBy(() -> adapter.resumeSession("thread-1")).isInstanceOf(SessionGoneException.class);
+    }
+
+    @Test
+    @Tag("CODEX-17")
+    @Tag("ADAPTER-26")
+    void aResumedSessionGoesOnInItsThreadWithTheSettingsOfThisRun() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart first = adapter.startSession();
+        assertThat(answer(ask(adapter, first.id(), "hello"))).isEqualTo("You said: hello");
+        adapter.endSession(first.id());
+
+        String resumed = adapter.resumeSession(first.externalId().orElseThrow());
+
+        assertThat(resumed).isNotEqualTo(first.id());
+        // The stand-in kept the thread's last text: the turn went to the same thread.
+        assertThat(answer(ask(adapter, resumed, "show-previous"))).isEqualTo("hello");
+        JsonNode resume = AppServer.JSON.readTree(answer(ask(adapter, resumed, "show-resume")));
+        assertThat(resume.path("threadId").asString()).isEqualTo("thread-1");
+        assertThat(resume.path("cwd").asString()).isEqualTo(workingDirectory.toString());
+        assertThat(resume.path("sandbox").asString()).isEqualTo("read-only");
+        assertThat(resume.path("approvalPolicy").asString()).isEqualTo("on-request");
+        assertThat(resume.path("approvalsReviewer").asString()).isEqualTo("user");
+        JsonNode turn = AppServer.JSON.readTree(answer(ask(adapter, resumed, "show-turn")));
+        assertThat(turn.path("threadId").asString()).isEqualTo("thread-1");
+        assertThat(turn.path("cwd").asString()).isEqualTo(workingDirectory.toString());
+        assertThat(turn.path("sandboxPolicy").path("type").asString()).isEqualTo("readOnly");
+        assertThat(turn.path("approvalPolicy").asString()).isEqualTo("on-request");
+    }
+
+    @Test
+    @Tag("CODEX-18")
+    @Tag("ADAPTER-27")
+    @Tag("ADAPTER-29")
+    void aThreadWithAnotherWriterIsBusyAndOneCodexDoesNotKnowIsGone() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        assertThatThrownBy(() -> adapter.resumeSession("thread-busy"))
+                .isInstanceOf(SessionBusyException.class)
+                .hasMessage("Codex CLI has the thread of this session open elsewhere");
+        assertThatThrownBy(() -> adapter.resumeSession("thread-gone"))
+                .isInstanceOf(SessionGoneException.class)
+                .hasMessage("Codex CLI has no record of the thread of this session");
+    }
+
+    @Test
+    @Tag("CODEX-18")
+    @Tag("MSG-9")
+    void anotherFailureToResumeFailsTheTextsOfTheSession() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        String session = adapter.resumeSession("thread-broken");
+
+        assertThatThrownBy(() -> ask(adapter, session, "hello"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Codex could not resume the thread of this session");
+    }
+
+    @Test
+    @Tag("CODEX-11")
+    void aResumeWithoutAnAnswerInTimeFailsTheTextsOfTheSession() throws Exception {
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        started.add(adapter);
+
+        String session = adapter.resumeSession("thread-mute");
+
+        assertThatThrownBy(() -> ask(adapter, session, "hello"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Codex could not resume the thread of this session");
+    }
+
+    @Test
+    @Tag("CODEX-5")
+    void aResumedThreadThatWouldNotAskTheOwnerIsLetGo() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        String session = adapter.resumeSession("thread-auto");
+
+        assertThatThrownBy(() -> ask(adapter, session, "hello"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Codex would not leave its requests for approval to the owner: approvalsReviewer is "
+                        + "auto_review; check the requirements of Codex CLI");
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-auto");
+    }
+
+    @Test
+    @Tag("ADAPTER-25")
+    @Tag("CODEX-18")
+    void noThreadIsLookedForButTheOneTheServiceNames() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart first = adapter.startSession();
+        adapter.endSession(first.id());
+        String resumed = adapter.resumeSession(first.externalId().orElseThrow());
+
+        assertThat(answer(ask(adapter, resumed, "show-methods")).split(",")).containsExactly("initialize",
+                "account/read", "thread/start", "thread/unsubscribe", "thread/resume", "turn/start");
     }
 
     @Test
