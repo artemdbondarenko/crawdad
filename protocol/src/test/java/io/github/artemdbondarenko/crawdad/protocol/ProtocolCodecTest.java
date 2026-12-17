@@ -71,13 +71,49 @@ class ProtocolCodecTest {
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow\"}]}",
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\",\"color\":\"red\"}]}",
         // an answer whose option is a number
-        "{\"type\":\"approval.answer\",\"session_id\":\"s1\",\"request_id\":\"r1\",\"option_id\":1}"
+        "{\"type\":\"approval.answer\",\"session_id\":\"s1\",\"request_id\":\"r1\",\"option_id\":1}",
+        // a text that names both its chat and a new chat, or neither; an error that names both
+        "{\"type\":\"user.message\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"text\":\"hello\"}",
+        "{\"type\":\"user.message\",\"text\":\"hello\"}",
+        "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"message\":\"bad\"}",
+        // service.ready with a number for the version, or a version that is not MAJOR.MINOR
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":1.0}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0.0\"}",
+        // pages whose cursor is missing: null is a value, absent is not
+        "{\"type\":\"session.list.page\",\"sessions\":[]}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[]}",
+        // a summary with the adapter's id of the session, a time as a number, or of another chat
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"external_id\":\"x\"}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":1765533600,\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\"}}",
+        "{\"type\":\"session.opened\",\"session_id\":\"s2\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\"}}",
+        // entries of no or an unknown kind, an answer without end, a request without outcome
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"song\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"approval\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"other\",\"title\":\"t\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\"}]}],\"before\":null}"
     })
     @Tag("MSG-7")
     void rejectsWhatIsNotAProtocolMessage(String json) {
         assertThatThrownBy(() -> ProtocolCodec.read(json))
                 .isInstanceOf(ProtocolException.class)
                 .hasMessageNotContaining("tools.jackson");
+    }
+
+    @Test
+    @Tag("SES-2")
+    void readsTheFirstTextOfANewChat() {
+        assertThat(ProtocolCodec.read("{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hello\"}"))
+                .isEqualTo(ProtocolMessage.UserMessage.ofDraft("d1", "hello"));
+    }
+
+    @Test
+    @Tag("SES-19")
+    void writesAbsentCursorsAsNoFieldAndNullCursorsAsNull() {
+        assertThat(ProtocolCodec.write(new ProtocolMessage.SessionList(null))).isEqualTo("{\"type\":\"session.list\"}");
+        assertThat(ProtocolCodec.write(new ProtocolMessage.SessionListPage(java.util.List.of(), null)))
+                .isEqualTo("{\"type\":\"session.list.page\",\"sessions\":[],\"next_cursor\":null}");
+        assertThat(ProtocolCodec.write(new ProtocolMessage.Error(null, "bad")))
+                .isEqualTo("{\"type\":\"error\",\"message\":\"bad\"}");
     }
 
     @Test

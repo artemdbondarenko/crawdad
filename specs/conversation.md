@@ -639,6 +639,6 @@ The messages of the list of chats and of the timeline are in [Chats](sessions.md
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has no `service.ready` and no `draft_id`. | #110 |
+| `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has `service.ready` and `draft_id`, but the service sends neither and answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md), with `error`. | #110 |
 | `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
 | `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |

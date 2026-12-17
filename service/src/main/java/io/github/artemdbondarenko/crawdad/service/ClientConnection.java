@@ -120,6 +120,11 @@ final class ClientConnection {
             sendError(e.getMessage());
             return;
         }
+        if (message.sessionId() == null) {
+            // The messages of the list of chats and a new chat's draft_id come with the registry of chats.
+            sendError("A message must name the session of this connection");
+            return;
+        }
         if (!sessionId.equals(message.sessionId())) {
             sendError("Unknown session: " + message.sessionId());
             return;

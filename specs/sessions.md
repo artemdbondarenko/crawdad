@@ -327,9 +327,11 @@ The messages of answers, tool calls and requests are in
 
 ### Timeline entries
 
-Every entry has a `kind`. The texts, titles and details are those the clients were shown.
+Every entry names what it records in `entry`; the `kind` of a `tool` or `approval` entry is the kind
+of the tool call or the request, as in [`agent.tool`](conversation.md). The texts, titles and details
+are those the clients were shown.
 
-| `kind` | Fields | What it records |
+| `entry` | Fields | What it records |
 |---|---|---|
 | `user` | `text`, `at` | a text of the owner |
 | `agent` | `message_id`, `text`, `end`: `end`, `stopped`, `failed`, `interrupted` or `null` while it is under way, `at` | an answer |
@@ -341,4 +343,4 @@ Every entry has a `kind`. The texts, titles and details are those the clients we
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has none of the messages of this file. | #108, #110 |
+| `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has the messages of this file, but the service neither sends them nor accepts them. | #108, #110 |
