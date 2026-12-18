@@ -1,5 +1,6 @@
 package io.github.artemdbondarenko.crawdad.service.session;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
@@ -17,7 +18,8 @@ import java.util.Objects;
     @JsonSubTypes.Type(value = TimelineEntry.Agent.class, name = "agent"),
     @JsonSubTypes.Type(value = TimelineEntry.Tool.class, name = "tool"),
     @JsonSubTypes.Type(value = TimelineEntry.Approval.class, name = "approval"),
-    @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note")
+    @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note"),
+    @JsonSubTypes.Type(value = TimelineEntry.Mode.class, name = "mode")
 })
 public sealed interface TimelineEntry {
 
@@ -92,6 +94,32 @@ public sealed interface TimelineEntry {
             Objects.requireNonNull(note, "note");
             Objects.requireNonNull(at, "at");
         }
+    }
+
+    /** A change of the mode of the chat; {@code device} is the name of the device it came from, null for a reset. */
+    record Mode(String modeId, ChangedBy by, @JsonInclude(JsonInclude.Include.NON_NULL) String device, Instant at)
+            implements TimelineEntry {
+        public Mode {
+            Objects.requireNonNull(modeId, "modeId");
+            Objects.requireNonNull(by, "by");
+            Objects.requireNonNull(at, "at");
+            if ((by == ChangedBy.RESET) != (device == null)) {
+                throw new IllegalArgumentException("A change names its device, and a reset has none");
+            }
+        }
+    }
+
+    /** Who changed the mode. */
+    enum ChangedBy {
+        /** The owner, from a client. */
+        @JsonProperty("owner")
+        OWNER,
+        /** The agent, with an option of its request that the owner chose. */
+        @JsonProperty("agent")
+        AGENT,
+        /** The service, back to the safe mode. */
+        @JsonProperty("reset")
+        RESET
     }
 
     /** How an answer ended. */

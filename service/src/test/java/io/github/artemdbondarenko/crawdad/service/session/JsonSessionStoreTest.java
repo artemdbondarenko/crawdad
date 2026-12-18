@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -65,6 +66,31 @@ class JsonSessionStoreTest {
                 + "\"adapter\":\"codex\",\"workdir\":\"/src/a\",\"external_id\":\"thread-1\",\"title\":\"hello world\","
                 + "\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:05:00Z\","
                 + "\"state\":\"answering\"}]}");
+    }
+
+    @Test
+    @Tag("SES-1")
+    void theModeOfAChatComesBackWithItsDeviceAndTime() throws IOException {
+        SessionEntry chosen = new SessionEntry("one", "codex", "/src/a", null, "hello world", CREATED, LAST_TURN,
+                SessionState.IDLE, new ChosenMode("sandbox", "d1", LAST_TURN));
+        SessionEntry reset = new SessionEntry("two", "codex", "/src/a", null, "hello world", CREATED, LAST_TURN,
+                SessionState.IDLE, new ChosenMode("ask", null, LAST_TURN));
+
+        store.save(List.of(chosen, reset));
+
+        assertThat(Files.readString(file)).contains(
+                "\"mode\":{\"id\":\"sandbox\",\"device\":\"d1\",\"at\":\"2026-12-12T10:05:00Z\"}");
+        assertThat(JsonSessionStore.in(directory).load()).containsExactly(chosen, reset);
+        assertThat(chosen.withState(SessionState.WAITING).mode()).isEqualTo(chosen.mode());
+    }
+
+    @Test
+    @Tag("SES-1")
+    @Tag("SES-32")
+    void aRegistryWrittenBeforeThereWereModesIsReadWithoutThem() throws IOException {
+        Files.writeString(file, "{\"version\":1,\"sessions\":[" + ENTRY + "]}");
+
+        assertThat(store.load()).singleElement().extracting(SessionEntry::mode).isNull();
     }
 
     @Test
@@ -189,6 +215,7 @@ class JsonSessionStoreTest {
     }
 
     private static SessionEntry entry(String id, String externalId, SessionState state) {
-        return new SessionEntry(id, "codex", "/src/a", externalId, "hello world", CREATED, LAST_TURN, state);
+        return new SessionEntry(id, "codex", "/src/a", externalId, "hello world", CREATED, LAST_TURN, state,
+                null);
     }
 }
