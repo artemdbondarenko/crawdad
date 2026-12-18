@@ -668,7 +668,7 @@ The fake agent is built into the service under the name `fake`
 the service is being built.
 
 - **FAKE-1.** The fake agent MUST answer every text with exactly `You said: <text>`, except a text
-  that starts with `approve: ` or `refuse: ` (`FAKE-5`, `FAKE-8`).
+  that starts with `approve: `, `refuse: ` or `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`).
 - **FAKE-2.** The answer MUST be split into parts before each whitespace character (space, tab, line
   feed, carriage return, vertical tab, form feed), so there are always at least two parts and the
   parts joined give the answer back unchanged.
@@ -699,8 +699,8 @@ the service is being built.
   MUST report the change of mode to `sandbox`; either way it then answers `You said: <rest>`.
 - **FAKE-11.** The fake agent MUST list as its configuration ([`ADAPTER-41`](agent-adapters.md)) two files
   of the working folder, when they exist: `FAKE.md`, as `instructions`, and `fake-hooks.txt`, each line
-  `<name>: <command>` of it as a `hook` with that name, and any other line that is not blank as one item of the kind
-  `settings`. It MUST NOT run the commands, and the files change none of its answers.
+  `<name>: <command>` of it as a `hook` with that name, and all other lines that are not blank together as one item
+  of the kind `settings`. It MUST NOT run the commands, and the files change none of its answers.
 
 ## Messages
 
@@ -744,6 +744,6 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 |---|---|---|
 | `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has `service.ready` and `draft_id`, but the service sends neither and answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md), with `error`. | #110 |
 | `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
-| `MSG-3`, `UI-27`–`UI-33`, `FAKE-9`, `FAKE-10` | The service sends no modes in `service.ready` and in the options of a request, and reads none in `user.message`; in the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. The client shows no modes, and the fake agent has none. | #110, #128 |
-| `MSG-3`, `MSG-8`, `UI-34`–`UI-37`, `FAKE-11` | Nothing asks the owner to trust the folder; the fake agent lists nothing. | #128 |
+| `MSG-3`, `UI-27`–`UI-33` | The service sends no modes in `service.ready` and in the options of a request, and reads none in `user.message`; in the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. The client shows no modes. | #110, #128 |
+| `MSG-3`, `MSG-8`, `UI-34`–`UI-37` | Nothing asks the owner to trust the folder. | #128 |
 | `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |
