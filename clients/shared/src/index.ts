@@ -56,6 +56,7 @@ export {
   serviceUrl,
   toolKind,
   type AnswerItem,
+  type ChatMode,
   type ConnectionDependencies,
   type ConnectionState,
   type Conversation,
@@ -71,6 +72,8 @@ export {
   type ToolCallItem,
   type ToolKind,
 } from "./connection";
+
+export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 export {
   pairDevice,

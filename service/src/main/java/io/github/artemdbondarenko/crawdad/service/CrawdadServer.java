@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.service;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
@@ -8,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.log.WarningAggregator;
+import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler.KeyedDevice;
@@ -42,6 +44,7 @@ import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -194,17 +197,19 @@ public final class CrawdadServer {
     /** Null without {@code --host}. */
     private final Network network;
     private final AgentAdapter adapter;
+    private final ModePolicy modes;
     private final DeviceRegistry devices;
     private final ConnectionRegistry connections;
     private final Heartbeat heartbeat;
     private final WarningAggregator refusals = new WarningAggregator(LOG);
 
     private CrawdadServer(Server server, ServerConnector loopback, Network network, AgentAdapter adapter,
-            DeviceRegistry devices, ConnectionRegistry connections, Heartbeat heartbeat) {
+            ModePolicy modes, DeviceRegistry devices, ConnectionRegistry connections, Heartbeat heartbeat) {
         this.server = server;
         this.loopback = loopback;
         this.network = network;
         this.adapter = adapter;
+        this.modes = modes;
         this.devices = devices;
         this.connections = connections;
         this.heartbeat = heartbeat;
@@ -274,7 +279,7 @@ public final class CrawdadServer {
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
             PairingCodes codes, Heartbeat heartbeat) throws Exception {
         return start(config, staticRoot, adapter, certificate, devices, connections, codes, heartbeat,
-                Optional.empty());
+                Optional.empty(), noFreeModes(adapter));
     }
 
     /**
@@ -285,12 +290,20 @@ public final class CrawdadServer {
     static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
             PairingCodes codes, Optional<OwnPackage> ui) throws Exception {
-        return start(config, staticRoot, adapter, certificate, devices, connections, codes, Heartbeat.DEFAULT, ui);
+        return start(config, staticRoot, adapter, certificate, devices, connections, codes, Heartbeat.DEFAULT, ui,
+                noFreeModes(adapter));
     }
 
-    private static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
+    /** For a start that does not say where the data of the service is: no free mode is available. */
+    private static ModePolicy noFreeModes(AgentAdapter adapter) {
+        Path anywhere = Path.of("").toAbsolutePath();
+        return new ModePolicy(Mode.checked(adapter.modes()), anywhere, anywhere, anywhere);
+    }
+
+    /** As the others, with {@code modes}: which modes of {@code adapter} the owner can choose ({@code SES-31}). */
+    static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
-            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui) throws Exception {
+            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui, ModePolicy modes) throws Exception {
         boolean hasNetworkAddress = !config.host().equals(ServiceConfig.DEFAULT_HOST);
         if (hasNetworkAddress != certificate.isPresent()) {
             throw new IllegalArgumentException(hasNetworkAddress
@@ -308,8 +321,8 @@ public final class CrawdadServer {
         if (certificate.isPresent()) {
             network = addNetwork(server, config, certificate.get());
         }
-        CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, devices, connections,
-                heartbeat);
+        CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, modes, devices,
+                connections, heartbeat);
 
         ResourceHandler files = new ResourceHandler();
         Resource root = ResourceFactory.of(files).newClassLoaderResource(staticRoot);
@@ -618,7 +631,7 @@ public final class CrawdadServer {
             if (found.isPresent()) {
                 device = found.get().device();
                 recordLogin(device, address, request.getHeaders().get(HttpHeader.USER_AGENT));
-                endpoint = new Endpoint(adapter, connections, device.id(), server.getScheduler(), heartbeat);
+                endpoint = new Endpoint(adapter, modes, connections, device, server.getScheduler(), heartbeat);
                 connections.register(device.id(), endpoint);
             }
         }
@@ -695,8 +708,9 @@ public final class CrawdadServer {
         private record PendingClose(int statusCode, String reason) {}
 
         private final AgentAdapter adapter;
+        private final ModePolicy modes;
         private final ConnectionRegistry connections;
-        private final String deviceId;
+        private final Device device;
         private final Scheduler scheduler;
         private final Heartbeat heartbeat;
         /** Null until open; guarded by {@code this}, like the fields up to {@link #idleCheck}. */
@@ -715,11 +729,12 @@ public final class CrawdadServer {
         private final ExecutorService conversation =
                 Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-conversation").factory());
 
-        Endpoint(AgentAdapter adapter, ConnectionRegistry connections, String deviceId, Scheduler scheduler,
-                Heartbeat heartbeat) {
+        Endpoint(AgentAdapter adapter, ModePolicy modes, ConnectionRegistry connections, Device device,
+                Scheduler scheduler, Heartbeat heartbeat) {
             this.adapter = adapter;
+            this.modes = modes;
             this.connections = connections;
-            this.deviceId = deviceId;
+            this.device = device;
             this.scheduler = scheduler;
             this.heartbeat = heartbeat;
         }
@@ -739,8 +754,9 @@ public final class CrawdadServer {
                 idleCheck = scheduler.schedule(this::checkIdle, heartbeat.idleTimeout().toNanos(),
                         TimeUnit.NANOSECONDS);
             }
-            connection = new ClientConnection(adapter, text -> session.sendText(text,
-                    org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)));
+            connection = new ClientConnection(adapter, modes, device.name(), InstantSource.system(),
+                    text -> session.sendText(text,
+                            org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)));
             converse(connection::open);
         }
 
@@ -910,7 +926,7 @@ public final class CrawdadServer {
         @Override
         public void onWebSocketClose(int statusCode, String reason, org.eclipse.jetty.websocket.api.Callback callback) {
             end();
-            connections.unregister(deviceId, this);
+            connections.unregister(device.id(), this);
             // The reason comes from the client.
             LOG.log(Level.INFO, "WebSocket closed: {0} {1}", String.valueOf(statusCode), LogText.safe(reason));
             callback.succeed();

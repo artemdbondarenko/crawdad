@@ -1,7 +1,7 @@
 # The client page: widgets, layouts and styles
 
 The client page is put together from **widgets** — the title, the connection status, **New chat**,
-the pairing form, the conversation, the message field — placed by a **layout** and dressed by a
+the pairing form, the conversation, the mode of the chat, the message field — placed by a **layout** and dressed by a
 **style**. A layout and a style come together in a **UI package**, a folder of files that the
 service serves to the page. The service has a built-in package, `default`; the owner can put a
 package of their own next to the service's data and change the arrangement and the look of the page
@@ -115,6 +115,7 @@ Covers: `PAGE-3`.
   | `new-chat` | **New chat** (`UI-16`) | — |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
+  | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`) | `data-role="chat"`, `data-role="stop"` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
@@ -196,6 +197,12 @@ Covers: `PAGE-3`.
   | `data-option-kind` | a button of a request | `allow_once`, `allow_always`, `reject_once`, `reject_always` |
   | `data-chosen` | the chosen button of a request | present or absent |
   | `data-run` | a mark in the details (`UI-12`) | the kind of the run |
+  | `data-role="option-mode"` | the mode an option of a request changes to (`UI-31`) | — |
+  | `data-role="mode-label"`, `"mode-next"`, `"mode-change"` | the mode of the chat, the line of `UI-30`, the button that opens the list | — |
+  | `data-role="mode-list"`, `data-mode` | the list of modes, a mode in it | the id of the mode |
+  | `data-role="mode-choice"`, `"mode-description"`, `"mode-properties"`, `"mode-unavailable"` | parts of a mode in the list | — |
+  | `data-free` | the label or the button of a mode | present for a free mode |
+  | `data-role="mode-confirm"`, `"mode-confirm-title"`, `"mode-warnings"`, `"mode-confirm-yes"`, `"mode-confirm-no"` | the warning before a free mode (`UI-29`) and its parts | — |
 
   The look of a kind of entry MUST come only from `data-kind`, so that a style can show the owner's
   texts and the agent's answers differently.
@@ -245,7 +252,7 @@ Covers: `PAGE-3`.
   of the file.
 - **UIPKG-9.** `default` MUST give the page the arrangement and roughly the look the page had
   before packages: the header with the title, the status and **New chat**, the conversation, the
-  message field under it.
+  mode of the chat and the message field under it.
 
 ## Messages
 
@@ -281,7 +288,7 @@ variant:
         "region": "app",
         "slots": [
           { "slot": "head", "widgets": ["title", "status", "new-chat"] },
-          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["conversation", "composer"] } }
+          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["conversation", "mode", "composer"] } }
         ]
       }
     },
@@ -289,7 +296,7 @@ variant:
       "root": {
         "region": "app",
         "slots": [
-          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["status", "conversation", "composer"] } }
+          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["status", "conversation", "mode", "composer"] } }
         ]
       }
     }

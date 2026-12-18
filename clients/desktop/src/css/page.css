@@ -8,3 +8,4 @@
 
 @import "./base.css" layer(base);
 @import "../widgets/conversation.css" layer(widgets);
+@import "../widgets/mode.css" layer(widgets);

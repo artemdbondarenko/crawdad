@@ -18,6 +18,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import java.lang.reflect.Proxy;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.BlockingQueue;
@@ -86,8 +87,7 @@ class ConversationThreadTest {
     @Test
     void textsQueuedWhenTheConnectionEndsAreNotSentToTheAgent() throws Exception {
         HeldAgent agent = new HeldAgent();
-        CrawdadServer.Endpoint endpoint = new CrawdadServer.Endpoint(agent, new ConnectionRegistry(), "id",
-                Schedulers.idle(), CrawdadServer.Heartbeat.DEFAULT);
+        CrawdadServer.Endpoint endpoint = endpoint(agent);
         endpoint.onWebSocketOpen(session());
 
         // Jetty's thread is not held by the answer: both texts are taken at once.
@@ -185,7 +185,7 @@ class ConversationThreadTest {
     }
 
     private static CrawdadServer.Endpoint endpoint(AgentAdapter agent) {
-        return new CrawdadServer.Endpoint(agent, new ConnectionRegistry(), "id", Schedulers.idle(),
+        return Endpoints.of(agent, new ConnectionRegistry(), "id", Schedulers.idle(),
                 CrawdadServer.Heartbeat.DEFAULT);
     }
 
@@ -298,7 +298,8 @@ class ConversationThreadTest {
     void aSessionThatStartsAfterTheConnectionClosedIsEndedAtOnce() {
         WaitingAgent agent = new WaitingAgent();
         List<String> sent = new CopyOnWriteArrayList<>();
-        ClientConnection connection = new ClientConnection(agent, sent::add);
+        ClientConnection connection = new ClientConnection(agent, Endpoints.safeModes(agent), "laptop",
+                InstantSource.system(), sent::add);
 
         connection.end();
         connection.open();

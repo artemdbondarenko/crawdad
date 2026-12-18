@@ -320,4 +320,4 @@ And these inline links are text whatever their destination:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MD-19` | The version comes in `session.started`, without `markdown_version` yet ([`MSG-3`](conversation.md)). | #110 |
+| `MD-19` | The service always says `1.0`, the dialect of the only contract version there is. | #110 |

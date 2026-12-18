@@ -3,7 +3,7 @@ import type { ConnectionState, Conversation, PairFetch, ServiceConnection } from
 /** The part of the connection the page uses; tests pass a fake one. */
 export type ChatConnection = Pick<
   ServiceConnection,
-  "conversation" | "subscribe" | "send" | "start" | "answer" | "stop"
+  "conversation" | "subscribe" | "send" | "start" | "answer" | "stop" | "setMode"
 >;
 
 /** What every widget gets from the page instead of reaching for globals. */

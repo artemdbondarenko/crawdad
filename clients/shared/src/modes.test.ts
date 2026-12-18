@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import type { Mode } from "./index";
+import { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
+
+const ASK: Mode = {
+  id: "ask",
+  label: "Ask",
+  description: "Asks.",
+  unasked: ["read_command"],
+  decides: "owner",
+  bounded_by: "os_sandbox",
+  safe: true,
+  available: true,
+};
+const UNKNOWN: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, safe: false };
+
+const HOOKS = "Files the agent changes, and the hooks of the repository, may run without asking.";
+const GOES_ON = "The agent goes on working while any client is open.";
+const INSTRUCTIONS = "The agent changes the files of its own instructions without asking.";
+const CRAWDAD = "A command of the agent may pair a new device and change the files of Crawdad.";
+
+describe("modes", () => {
+  it.each<[string, Partial<Mode>, boolean]>([
+    ["reads only and asks the owner", {}, false],
+    ["nothing goes unasked", { unasked: [] }, false],
+    ["edits", { unasked: ["read_command", "edit"] }, true],
+    ["changing commands", { unasked: ["change_command"] }, true],
+    ["outside", { unasked: ["outside"] }, true],
+    ["a model decides", { decides: "model" }, true],
+    ["nobody decides", { decides: "nobody" }, true],
+    ["unasked is not known", { unasked: null }, true],
+    ["who decides is not known", { decides: null }, true],
+    ["what bounds it is not known", { bounded_by: null }, true],
+  ])("UI-29, ADAPTER-31: %s", (_name, change, free) => {
+    expect(isFree({ ...ASK, ...change })).toBe(free);
+  });
+
+  it("UI-28: the properties are told in words", () => {
+    expect(modeProperties({ ...ASK, unasked: ["edit", "outside"], decides: "model" })).toEqual([
+      "Goes without asking: changing files in the folder, reaching outside the folder or the network.",
+      "A model of the agent decides about everything else.",
+      "A sandbox of the operating system holds the agent to this.",
+    ]);
+    expect(modeProperties({ ...ASK, unasked: [], decides: "nobody", bounded_by: "none" })).toEqual([
+      "Nothing goes without asking.",
+      "Nothing else is done.",
+      "Nothing holds the agent to this.",
+    ]);
+  });
+
+  it("UI-28: a mode that is not known may do anything", () => {
+    expect(modeProperties(UNKNOWN)).toEqual(["The agent may do anything without asking."]);
+    expect(modeProperties({ ...ASK, bounded_by: null })).toEqual([
+      "The agent may do anything without asking.",
+    ]);
+  });
+
+  it("UI-28: a mode that is not available says why", () => {
+    const because = (reason: NonNullable<Mode["unavailable_because"]>) =>
+      whyUnavailable({ ...ASK, available: false, unavailable_because: reason });
+
+    expect(whyUnavailable(ASK)).toBeUndefined();
+    expect(because("data_directory")).toContain("the data of Crawdad");
+    expect(because("home_folder")).toContain("home folder");
+    expect(because("pairing_unconfirmed")).toContain("paired without your confirmation");
+    expect(whyUnavailable({ ...ASK, available: false })).toBe("Not available.");
+  });
+
+  it.each<[string, Partial<Mode>, string[]]>([
+    ["always two lines", { unasked: ["change_command"] }, []],
+    ["edits go unasked", { unasked: ["edit"] }, [INSTRUCTIONS]],
+    [
+      "commands go unasked without a sandbox",
+      { unasked: ["change_command"], bounded_by: "agent_rules" },
+      [CRAWDAD],
+    ],
+    ["a model decides without a sandbox", { decides: "model", bounded_by: "none" }, [CRAWDAD]],
+    ["a model decides in a sandbox", { decides: "model" }, []],
+    ["outside goes unasked without a sandbox", { unasked: ["outside"], bounded_by: "none" }, []],
+    [
+      "nothing is known",
+      { unasked: null, decides: null, bounded_by: null },
+      [INSTRUCTIONS, CRAWDAD],
+    ],
+  ])("UI-29: the warning: %s", (_name, change, more) => {
+    expect(modeWarnings({ ...ASK, ...change })).toEqual([HOOKS, GOES_ON, ...more]);
+  });
+});

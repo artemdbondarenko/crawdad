@@ -13,7 +13,7 @@
             "slot": "main",
             "screens": {
               "pairing": ["pairing"],
-              "chat": ["conversation", "composer"]
+              "chat": ["conversation", "mode", "composer"]
             }
           }
         ]

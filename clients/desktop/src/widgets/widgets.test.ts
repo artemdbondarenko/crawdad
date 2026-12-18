@@ -24,6 +24,10 @@ class FakeConnection implements ChatConnection {
     return true;
   }
 
+  setMode(): boolean {
+    return true;
+  }
+
   stop(): boolean {
     return true;
   }

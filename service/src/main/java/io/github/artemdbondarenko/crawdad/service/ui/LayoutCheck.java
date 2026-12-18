@@ -21,7 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 public final class LayoutCheck {
 
     /** The widgets the client has ({@code PAGE-2}). */
-    static final Set<String> WIDGETS = Set.of("title", "status", "new-chat", "pairing", "conversation", "composer");
+    static final Set<String> WIDGETS = Set.of("title", "status", "new-chat", "pairing", "conversation", "mode",
+            "composer");
 
     static final int MAX_VARIANTS = 8;
     static final int MAX_LEVELS = 4;

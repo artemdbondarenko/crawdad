@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
@@ -106,7 +107,12 @@ class WalkingSkeletonTest {
 
         // The page connects to /ws on the same address with the key; the service opens a session and says so.
         Inbox inbox = connect(key);
-        assertThat(inbox.next()).isInstanceOf(SessionStarted.class);
+        assertThat(inbox.first()).isInstanceOfSatisfying(ProtocolMessage.ServiceReady.class, ready -> {
+            assertThat(ready.canStop()).isTrue();
+            assertThat(ready.modes()).extracting(ProtocolMessage.Mode::id).containsExactly("ask", "sandbox");
+            assertThat(ready.newChatMode()).isEqualTo("ask");
+        });
+        assertThat(inbox.first()).isInstanceOf(SessionStarted.class);
     }
 
     @Test
@@ -421,7 +427,13 @@ class WalkingSkeletonTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
+        /** The next message after {@code service.ready}, which every connection starts with. */
         ProtocolMessage next() throws InterruptedException {
+            ProtocolMessage message = first();
+            return message instanceof ProtocolMessage.ServiceReady ? first() : message;
+        }
+
+        ProtocolMessage first() throws InterruptedException {
             String frame = frames.poll(5, TimeUnit.SECONDS);
             assertThat(frame).as("a message from the service within 5 s").isNotNull();
             return ProtocolCodec.read(frame);
@@ -474,6 +486,11 @@ class WalkingSkeletonTest {
 
         CountingAdapter(AgentAdapter delegate) {
             this.delegate = delegate;
+        }
+
+        @Override
+        public List<Mode> modes() {
+            return delegate.modes();
         }
 
         @Override

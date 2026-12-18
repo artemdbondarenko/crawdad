@@ -169,4 +169,4 @@ Covers: `LOG-3`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LOG-2` | The events of chats (`SES-*`) are not written: there are no chats. | #108 |
-| `LOG-2` | The events of modes and of trust are not written: there are none. | #128 |
+| `LOG-2` | Of the events of modes, only the modes at start and a change of the mode of a chat are written; the events of trust are not: there are none. | #128 |

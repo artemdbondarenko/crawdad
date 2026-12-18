@@ -1,0 +1,269 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Conversation, Mode } from "@crawdad/shared";
+import { BUILTIN_LAYOUT } from "../layout/builtin";
+import { mountPage } from "../layout/mount";
+import type { ChatConnection } from "./widget";
+
+const ASK: Mode = {
+  id: "ask",
+  label: "Ask",
+  description: "Asks before anything else.",
+  unasked: ["read_command"],
+  decides: "owner",
+  bounded_by: "os_sandbox",
+  safe: true,
+  available: true,
+};
+const SANDBOX: Mode = {
+  ...ASK,
+  id: "sandbox",
+  label: "Sandbox",
+  description: "Runs commands in a sandbox.",
+  unasked: ["read_command", "change_command"],
+  safe: false,
+};
+const FULL: Mode = {
+  ...SANDBOX,
+  id: "full",
+  label: "Full",
+  available: false,
+  unavailable_because: "home_folder",
+};
+
+/** Plays the connection and records what the page asks of it. */
+class FakeConnection implements ChatConnection {
+  conversation: Conversation = {
+    state: "connected",
+    entries: [],
+    canSend: true,
+    canStop: false,
+    mode: { modes: [ASK, SANDBOX, FULL], current: ASK },
+  };
+  readonly set: string[] = [];
+  readonly answers: Array<[string, string]> = [];
+  private readonly listeners = new Set<(conversation: Conversation) => void>();
+
+  subscribe(listener: (conversation: Conversation) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  send(): boolean {
+    return true;
+  }
+  start(): void {}
+  stop(): boolean {
+    return true;
+  }
+  answer(requestId: string, optionId: string): boolean {
+    this.answers.push([requestId, optionId]);
+    return true;
+  }
+  setMode(modeId: string): boolean {
+    this.set.push(modeId);
+    return true;
+  }
+  change(update: Partial<Conversation>): void {
+    this.conversation = { ...this.conversation, ...update };
+    for (const listener of this.listeners) listener(this.conversation);
+  }
+}
+
+let root: HTMLElement;
+let connection: FakeConnection;
+
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.replaceChildren(root);
+  connection = new FakeConnection();
+  mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+});
+afterEach(() => root.remove());
+
+function role<T extends HTMLElement = HTMLElement>(name: string, within: Element = root): T {
+  const element = within.querySelector<T>(`[data-role="${name}"]`);
+  if (!element) throw new Error(`No ${name}`);
+  return element;
+}
+const has = (name: string): boolean => root.querySelector(`[data-role="${name}"]`) !== null;
+const item = (id: string): HTMLElement => {
+  const element = root.querySelector<HTMLElement>(`[data-mode="${id}"]`);
+  if (!element) throw new Error(`No mode ${id}`);
+  return element;
+};
+const choose = (id: string): void => role("mode-choice", item(id)).click();
+
+describe("the mode widget", () => {
+  it("UI-27: shows the mode of the chat right above the message field", () => {
+    expect(role("mode-label").textContent).toBe("Ask");
+    expect(role("mode-label").dataset["free"]).toBeUndefined();
+    expect(root.querySelector("cd-mode")?.nextElementSibling?.tagName).toBe("CD-COMPOSER");
+
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX } });
+    expect(role("mode-label").textContent).toBe("Sandbox");
+    expect(role("mode-label").dataset["free"]).toBe("");
+  });
+
+  it("UI-27: shows nothing until the service has told the modes", () => {
+    const { state, entries, canSend, canStop } = connection.conversation;
+    connection.conversation = { state, entries, canSend, canStop };
+    connection.change({});
+    expect(role("mode").hidden).toBe(true);
+  });
+
+  it("UI-28: lists the modes in their order with what each allows", () => {
+    expect(has("mode-list")).toBe(false);
+    role("mode-change").click();
+
+    expect(
+      [...role("mode-list").children].map((li) => (li as HTMLElement).dataset["mode"]),
+    ).toEqual(["ask", "sandbox", "full"]);
+    expect(role("mode-description", item("sandbox")).textContent).toBe(
+      "Runs commands in a sandbox.",
+    );
+    expect(role("mode-properties", item("sandbox")).textContent).toContain(
+      "commands that change something",
+    );
+    expect(role("mode-choice", item("ask")).getAttribute("aria-current")).toBe("true");
+
+    role("mode-change").click();
+    expect(has("mode-list")).toBe(false);
+  });
+
+  it("UI-28: a mode that is not available is disabled and says why", () => {
+    role("mode-change").click();
+
+    expect(role<HTMLButtonElement>("mode-choice", item("full")).disabled).toBe(true);
+    expect(role("mode-unavailable", item("full")).textContent).toContain("home folder");
+    expect(item("ask").querySelector("[data-role=mode-unavailable]")).toBeNull();
+  });
+
+  it("UI-28: the one mode of an agent without modes cannot be changed", () => {
+    const only: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, safe: false };
+    connection.change({ mode: { modes: [only], current: only } });
+
+    expect(has("mode-change")).toBe(false);
+    expect(role("mode-properties").textContent).toBe("The agent may do anything without asking.");
+  });
+
+  it("UI-29: a free mode is sent only once the owner confirms the warning", () => {
+    role("mode-change").click();
+    choose("sandbox");
+    expect(connection.set).toEqual([]);
+    expect(role("mode-warnings").children).toHaveLength(2);
+
+    role("mode-confirm-no").click();
+    expect(has("mode-confirm")).toBe(false);
+    expect(connection.set).toEqual([]);
+
+    choose("sandbox");
+    role("mode-confirm-yes").click();
+    expect(connection.set).toEqual(["sandbox"]);
+    expect(has("mode-list")).toBe(false);
+  });
+
+  it("UI-29: a safe mode needs no confirmation", () => {
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX } });
+    role("mode-change").click();
+    choose("ask");
+
+    expect(connection.set).toEqual(["ask"]);
+    expect(has("mode-confirm")).toBe(false);
+  });
+
+  it("UI-28: choosing the mode the chat is in closes the list and sends nothing", () => {
+    role("mode-change").click();
+    choose("ask");
+
+    expect(connection.set).toEqual([]);
+    expect(has("mode-list")).toBe(false);
+  });
+
+  it("UI-30: tells the mode of the answer under way and of the next message", () => {
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, answering: ASK } });
+    expect(role("mode-next").textContent).toBe("Now: Ask. From the next message: Sandbox.");
+
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX } });
+    expect(has("mode-next")).toBe(false);
+  });
+
+  it("UI-28: the list keeps its elements while an answer grows, and closes when the connection is lost", () => {
+    role("mode-change").click();
+    const list = role("mode-list");
+    connection.change({ entries: [{ kind: "user", text: "hi" }] });
+    expect(role("mode-list")).toBe(list);
+
+    connection.change({ state: "lost" });
+    expect(has("mode-list")).toBe(false);
+    expect(role<HTMLButtonElement>("mode-change").disabled).toBe(true);
+  });
+
+  it("UI-11: labels and descriptions are text", () => {
+    const markup = { ...ASK, label: "<b>A</b>", description: "<img src=x>" };
+    connection.change({ mode: { modes: [markup, SANDBOX], current: markup } });
+    role("mode-change").click();
+    expect(role("mode").querySelector("b, img")).toBeNull();
+    expect(role("mode-label").textContent).toBe("<b>A</b>");
+  });
+});
+
+describe("an option of a request that changes the mode", () => {
+  const ask = (modeId: string): void => {
+    connection.change({
+      entries: [
+        {
+          kind: "agent",
+          id: "m1",
+          text: "",
+          complete: false,
+          items: [
+            {
+              kind: "request",
+              requestId: "r1",
+              toolKind: "other",
+              title: "Go on",
+              details: "",
+              state: "open",
+              options: [
+                { id: "go", label: "Go on", kind: "allow_once", mode_id: modeId },
+                { id: "keep", label: "Keep", kind: "reject_once" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  };
+  const press = (id: string): void =>
+    root.querySelector<HTMLButtonElement>(`[data-option="${id}"]`)?.click();
+
+  it("UI-31: shows the mode and asks before it sends a free one", () => {
+    ask("sandbox");
+    expect(role("option-mode").textContent).toContain("Mode: Sandbox");
+    expect(role("option-mode").textContent).toContain("commands that change something");
+
+    press("go");
+    expect(connection.answers).toEqual([]);
+    role("mode-confirm-no").click();
+    expect(has("mode-confirm")).toBe(false);
+
+    press("go");
+    role("mode-confirm-yes").click();
+    expect(connection.answers).toEqual([["r1", "go"]]);
+  });
+
+  it("UI-31: a safe mode and an option without a mode are sent at once", () => {
+    ask("ask");
+    press("go");
+    press("keep");
+    expect(connection.answers).toEqual([
+      ["r1", "go"],
+      ["r1", "keep"],
+    ]);
+  });
+
+  it("UI-31: an option of a mode the client was not told of is never sent", () => {
+    ask("unheard-of");
+    press("go");
+    expect(connection.answers).toEqual([]);
+  });
+});

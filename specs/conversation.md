@@ -742,8 +742,8 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has `service.ready` and `draft_id`, but the service sends neither and answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md), with `error`. | #110 |
+| `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: after `service.ready` the service sends `session.started` with the `session_id` of the connection, and rejects any other `session_id`. It answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md) except `session.mode.set`, with `error`. | #110 |
 | `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
-| `MSG-3`, `UI-27`–`UI-33` | The service sends no modes in `service.ready` and in the options of a request, and reads none in `user.message`; in the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. The client shows no modes. | #110, #128 |
+| `UI-27`, `UI-32`, `UI-33` | The owner cannot set the mode of a new chat, and a change of the mode leaves no entry in the conversation. In the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. | #128 |
 | `MSG-3`, `MSG-8`, `UI-34`–`UI-37` | Nothing asks the owner to trust the folder. | #128 |
 | `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |
