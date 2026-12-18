@@ -70,6 +70,15 @@ class SessionStartTest {
     }
 
     @Test
+    @Tag("ADAPTER-41")
+    @Tag("ADAPTER-43")
+    void anAdapterThatCannotListTheConfigurationSaysSoInsteadOfAnEmptyList() {
+        assertThatThrownBy(() -> new NoResume().repositoryConfiguration())
+                .isInstanceOf(RepositoryConfigurationException.class)
+                .hasMessage("This adapter cannot list what its agent reads from the working folder");
+    }
+
+    @Test
     @Tag("ADAPTER-27")
     void busyAndGoneKeepTheirCause() {
         IllegalStateException cause = new IllegalStateException("writer");
