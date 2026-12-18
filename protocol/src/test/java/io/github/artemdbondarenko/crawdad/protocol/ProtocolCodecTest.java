@@ -143,6 +143,54 @@ class ProtocolCodecTest {
     }
 
     @Test
+    @Tag("MSG-3")
+    void writesWhatIsNotKnownOfAModeAsNull() {
+        String json = ProtocolCodec.write(new ProtocolMessage.ServiceReady(true, "1.0", List.of(new ProtocolMessage.Mode(
+                "default", "Default", "Not known.", null, null, null, false, true, null)), "default", null));
+
+        assertThat(json).isEqualTo("{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\","
+                + "\"modes\":[{\"id\":\"default\",\"label\":\"Default\",\"description\":\"Not known.\",\"unasked\":null,"
+                + "\"decides\":null,\"bounded_by\":null,\"safe\":false,\"available\":true}],\"new_chat_mode\":\"default\"}");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unasked", "decides", "bounded_by"})
+    @Tag("MSG-7")
+    void rejectsAModeThatLeavesOutAProperty(String property) {
+        String mode = "{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks.\",\"unasked\":null,\"decides\":null,"
+                + "\"bounded_by\":null,\"safe\":true,\"available\":true}";
+        String ready = "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[%s]}";
+
+        assertThat(ProtocolCodec.read(ready.replace("%s", mode))).isInstanceOf(ProtocolMessage.ServiceReady.class);
+        String without = mode.replace("\"" + property + "\":null,", "");
+        assertThatThrownBy(() -> ProtocolCodec.read(ready.replace("%s", without))).isInstanceOf(ProtocolException.class);
+    }
+
+    @Test
+    @Tag("TRUST-11")
+    void anItemOfTrustHasNoFingerprint() {
+        String json = ProtocolCodec.write(new ProtocolMessage.FolderTrustPage("fake", "/src", "9c1e", 0, List.of(
+                new ProtocolMessage.TrustItem("hooks", "hook", "lint", "new", null, true, null)), null));
+
+        assertThat(json).isEqualTo("{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\","
+                + "\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"hooks\",\"kind\":\"hook\","
+                + "\"name\":\"lint\",\"change\":\"new\",\"checked\":true}],\"next_cursor\":null}");
+        assertThatThrownBy(() -> ProtocolCodec.read(json.replace("\"checked\":true", "\"checked\":true,\"fingerprint\":\"a\"")))
+                .isInstanceOf(ProtocolException.class)
+                .hasMessage("Unknown field: fingerprint");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"0\"", "true", "0.5", "null", "-1"})
+    @Tag("MSG-7")
+    void rejectsANumberOfTheOthersThatIsNotOne(String unchanged) {
+        String page = "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\","
+                + "\"unchanged\":" + unchanged + ",\"items\":[],\"next_cursor\":null}";
+
+        assertThatThrownBy(() -> ProtocolCodec.read(page)).isInstanceOf(ProtocolException.class);
+    }
+
+    @Test
     void namesTheUnknownMessageKindInTheError() {
         assertThatThrownBy(() -> ProtocolCodec.read("{\"type\":\"user.typing\",\"session_id\":\"s1\"}"))
                 .isInstanceOf(ProtocolException.class)

@@ -14,6 +14,11 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Error;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGet;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Mode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
@@ -22,11 +27,15 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistor
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionList;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.util.ArrayList;
@@ -103,7 +112,28 @@ class ProtocolMessageTest {
                 field("request_id", v -> approval("m1", v, "execute")),
                 field("kind", v -> approval("m1", "r1", v)),
                 field("note", v -> new TimelineEntry.Note(v, AT), "interrupted"),
-                field("at", v -> new TimelineEntry.Note("interrupted", v), AT));
+                field("at", v -> new TimelineEntry.Note("interrupted", v), AT),
+                field("session_id", v -> new SessionModeSet(v, "ask")),
+                field("mode_id", v -> new SessionModeSet("s1", v)),
+                field("mode_id", v -> new SettingsNewChatModeSet(v)),
+                field("new_chat_mode", v -> new SettingsChanged(v)),
+                field("id", v -> mode(v, "Ask", "Asks.")),
+                field("label", v -> mode("ask", v, "Asks.")),
+                field("description", v -> mode("ask", "Ask", v)),
+                field("unavailable_because", v -> mode(List.of(), "owner", "none", false, v), "home_folder"),
+                field("mode_id", v -> new TimelineEntry.Mode(v, "reset", null, AT)),
+                field("by", v -> new TimelineEntry.Mode("ask", v, null, AT), "reset"),
+                field("device", v -> new TimelineEntry.Mode("ask", "owner", v, AT)),
+                field("at", v -> new TimelineEntry.Mode("ask", "reset", null, v), AT),
+                field("adapter", v -> new FolderTrustPage(v, "/src", "9c1e", 0, List.of(), null)),
+                field("folder", v -> new FolderTrustPage("fake", v, "9c1e", 0, List.of(), null)),
+                field("fingerprint", v -> new FolderTrustPage("fake", "/src", v, 0, List.of(), null)),
+                field("adapter", v -> new FolderTrustGive(v, "/src", "9c1e")),
+                field("folder", v -> new FolderTrustGive("fake", v, "9c1e")),
+                field("fingerprint", v -> new FolderTrustGive("fake", "/src", v)),
+                field("path", v -> item(v, "hook", "new", null)),
+                field("kind", v -> item("a", v, "new", null), "hook"),
+                field("change", v -> item("a", "hook", v, null), "new"));
     }
 
     private static final ApprovalOption ALLOW = new ApprovalOption("allow", "Allow", "allow_once");
@@ -249,16 +279,16 @@ class ProtocolMessageTest {
     void aTextNamesExactlyOneOfItsChatAndANewChat() {
         assertThat(new UserMessage("s1", "hello").draftId()).isNull();
         assertThat(UserMessage.ofDraft("d1", "hello").sessionId()).isNull();
-        assertThatThrownBy(() -> new UserMessage(null, null, "hello"))
+        assertThatThrownBy(() -> new UserMessage(null, null, "hello", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: session_id or draft_id");
-        assertThatThrownBy(() -> new UserMessage("s1", "d1", "hello"))
+        assertThatThrownBy(() -> new UserMessage("s1", "d1", "hello", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Both fields: session_id and draft_id");
-        assertThatThrownBy(() -> new UserMessage("", null, "hello"))
+        assertThatThrownBy(() -> new UserMessage("", null, "hello", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Empty field: session_id");
-        assertThatThrownBy(() -> new UserMessage(null, "", "hello"))
+        assertThatThrownBy(() -> new UserMessage(null, "", "hello", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Empty field: draft_id");
     }
@@ -423,6 +453,173 @@ class ProtocolMessageTest {
         assertThat(new SessionList(null).sessionId()).isNull();
         assertThat(new SessionChanged(summary("s1")).sessionId()).isNull();
         assertThat(new SessionBusy("s1").sessionId()).isEqualTo("s1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Ask", "1ask", "-ask", "a_b", "ask ", "abcdefghijabcdefghijabcdefghijabc"})
+    @Tag("MSG-7")
+    void aModeIdIsShortLowerCaseAscii(String id) {
+        assertThat(new SettingsChanged("a-2bcdefghijabcdefghijabcdefghij").newChatMode()).hasSize(32);
+        for (Runnable wrong : List.<Runnable>of(
+                () -> mode(id, "Ask", "Asks."),
+                () -> new SessionModeSet("s1", id),
+                () -> new SettingsNewChatModeSet(id),
+                () -> new SettingsChanged(id),
+                () -> new ServiceReady(true, "1.0", null, id, null),
+                () -> new UserMessage("s1", null, "hello", id),
+                () -> new SessionSummary("s1", "t", AT, AT, "idle", id),
+                () -> new ApprovalOption("a", "Allow", "allow_once", id),
+                () -> new TimelineEntry.Mode(id, "reset", null, AT))) {
+            assertThatThrownBy(wrong::run).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("Wrong format of field: ");
+        }
+    }
+
+    @Test
+    @Tag("MSG-3")
+    void theTextsOfAModeAreCountedInCodePoints() {
+        String astral = new String(Character.toChars(0x1F980));
+
+        assertThat(mode("ask", astral.repeat(40), "x".repeat(1000)).label()).hasSize(80);
+        assertThatThrownBy(() -> mode("ask", "x".repeat(41), "Asks."))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Too long field: label");
+        assertThatThrownBy(() -> mode("ask", "Ask", "x".repeat(1001)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Too long field: description");
+    }
+
+    @Test
+    @Tag("MSG-3")
+    void thePropertiesOfAModeAreListedValuesOrNotKnown() {
+        Mode unknown = mode(null, null, null, true, null);
+        assertThat(unknown.unasked()).isNull();
+        assertThat(unknown.decides()).isNull();
+        assertThat(unknown.boundedBy()).isNull();
+        assertThatThrownBy(() -> mode(List.of("delete"), null, null, true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: unasked");
+        assertThatThrownBy(() -> mode(List.of("edit", "edit"), null, null, true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Repeated value in field: unasked");
+        assertThatThrownBy(() -> mode(null, "agent", null, true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: decides");
+        assertThatThrownBy(() -> mode(null, null, "container", true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: bounded_by");
+    }
+
+    @Test
+    @Tag("MSG-3")
+    void onlyAModeThatIsNotAvailableSaysWhy() {
+        for (String reason : List.of("data_directory", "home_folder", "pairing_unconfirmed")) {
+            assertThat(mode(null, null, null, false, reason).unavailableBecause()).isEqualTo(reason);
+        }
+        assertThatThrownBy(() -> mode(null, null, null, false, "other"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: unavailable_because");
+        assertThatThrownBy(() -> mode(null, null, null, true, "home_folder"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("An available mode has no unavailable_because");
+        assertThatThrownBy(() -> mode(null, null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: available");
+        assertThatThrownBy(() -> new Mode("ask", "Ask", "Asks.", null, null, null, null, true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: safe");
+    }
+
+    @Test
+    @Tag("MSG-3")
+    void serviceReadyHasModesOrDoesNotSay() {
+        assertThat(new ServiceReady(true, "1.0").modes()).isNull();
+        assertThat(new ServiceReady(true, "1.0", List.of(mode("ask", "Ask", "Asks.")), "ask", true).modes()).hasSize(1);
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", List.of(), null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty field: modes");
+    }
+
+    @Test
+    @Tag("SES-28")
+    @Tag("SES-35")
+    void onlyAResetOfTheModeHasNoDevice() {
+        assertThat(new TimelineEntry.Mode("ask", "agent", "Phone", AT).device()).isEqualTo("Phone");
+        assertThatThrownBy(() -> new TimelineEntry.Mode("ask", "reset", "Phone", AT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A reset has no device");
+        assertThatThrownBy(() -> new TimelineEntry.Mode("ask", "service", "Phone", AT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: by");
+    }
+
+    @Test
+    @Tag("TRUST-7")
+    void onlyNewOrChangedInstructionsCarryTheirChangedLines() {
+        assertThat(item("FAKE.md", "instructions", "new", "+a").diff()).isEqualTo("+a");
+        assertThat(item("FAKE.md", "instructions", "changed", "-a").diff()).isEqualTo("-a");
+        assertThatThrownBy(() -> item("FAKE.md", "instructions", "removed", "-a"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Only new or changed instructions have a diff");
+        assertThatThrownBy(() -> item("hooks", "hook", "new", "+a"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Only new or changed instructions have a diff");
+    }
+
+    @Test
+    @Tag("TRUST-7")
+    void anItemTakesOnlyListedValues() {
+        assertThatThrownBy(() -> item("a", "script", "new", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: kind");
+        assertThatThrownBy(() -> item("a", "hook", "same", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: change");
+        assertThatThrownBy(() -> new TrustItem("a", "hook", null, "new", "broken", true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: link");
+        assertThatThrownBy(() -> new TrustItem("a", "hook", "", "new", null, true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty field: name");
+        assertThatThrownBy(() -> new TrustItem("a", "hook", null, "new", null, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: checked");
+    }
+
+    @Test
+    @Tag("TRUST-6")
+    void aPageOfTrustCountsTheOthersAndNeedsItsItems() {
+        assertThat(new FolderTrustPage("fake", "/src", "9c1e", 0, List.of(), null).nextCursor()).isNull();
+        assertThatThrownBy(() -> new FolderTrustPage("fake", "/src", "9c1e", -1, List.of(), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Negative field: unchanged");
+        assertThatThrownBy(() -> new FolderTrustPage("fake", "/src", "9c1e", null, List.of(), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: unchanged");
+        assertThatThrownBy(() -> new FolderTrustPage("fake", "/src", "9c1e", 0, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: items");
+        assertThatThrownBy(() -> new FolderTrustPage("fake", "/src", "9c1e", 0, List.of(), ""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty field: next_cursor");
+        assertThatThrownBy(() -> new FolderTrustGet(""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty field: cursor");
+        assertThatThrownBy(() -> new FolderTrustChanged(null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: trusted");
+    }
+
+    private static Mode mode(String id, String label, String description) {
+        return new Mode(id, label, description, List.of("edit"), "owner", "os_sandbox", true, true, null);
+    }
+
+    private static Mode mode(List<String> unasked, String decides, String boundedBy, Boolean available, String because) {
+        return new Mode("ask", "Ask", "Asks.", unasked, decides, boundedBy, false, available, because);
+    }
+
+    private static TrustItem item(String path, String kind, String change, String diff) {
+        return new TrustItem(path, kind, null, change, null, true, diff);
     }
 
     private static SessionSummary summary(String session) {

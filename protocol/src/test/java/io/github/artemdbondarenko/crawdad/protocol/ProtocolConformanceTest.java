@@ -16,6 +16,11 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Error;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGet;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Mode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
@@ -24,11 +29,15 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistor
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionList;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.io.IOException;
@@ -97,7 +106,36 @@ class ProtocolConformanceTest {
                     new TimelineEntry.Note("no_client", AT)), null),
             new SessionHistoryPage("s1", List.of(), "12:0"),
             new SessionChanged(summary("s1", "waiting")),
-            new SessionBusy("s1"));
+            new SessionBusy("s1"),
+            new SessionModeSet("s1", "sandbox"),
+            new SettingsNewChatModeSet("sandbox"),
+            new SettingsChanged("sandbox"),
+            new ServiceReady(true, "1.0", List.of(
+                    new Mode("ask", "Ask", "Asks first.", List.of("read_command"), "owner", "os_sandbox", true, true, null),
+                    new Mode("all", "All", "Asks nothing.", List.of("edit", "read_command", "change_command", "outside"),
+                            "nobody", "none", false, false, "data_directory"),
+                    new Mode("auto-2", "Auto", "A model decides.", List.of(), "model", "agent_rules", false, true, null),
+                    new Mode("default", "Default", "Not known.", null, null, null, false, true, null)), "ask", false),
+            new UserMessage("s1", null, "hello", "ask"),
+            new UserMessage(null, "d1", "hello", "ask"),
+            new SessionChanged(new SessionSummary("s1", "hello world", AT, AT, "idle", "ask")),
+            new AgentApprovalRequest("s1", "m1", "r3", null, "edit", "Edit", "",
+                    List.of(new ApprovalOption("mode", "Allow all edits", "allow_always", "edit"))),
+            new SessionHistoryPage("s1", List.of(
+                    new TimelineEntry.Mode("sandbox", "owner", "Phone", AT),
+                    new TimelineEntry.Mode("edit", "agent", "Laptop", AT),
+                    new TimelineEntry.Mode("ask", "reset", null, AT)), null),
+            new FolderTrustGet(null),
+            new FolderTrustGet("c2"),
+            new FolderTrustPage("fake", "/src", "9c1e", 3, List.of(
+                    new TrustItem("fake-hooks.txt", "hook", "lint", "new", null, true, null),
+                    new TrustItem("../.env", "environment", "TOKEN", "changed", "outside", false, null),
+                    new TrustItem("FAKE.md", "instructions", null, "changed", "inside", true, "-a\n+b"),
+                    new TrustItem("OLD.md", "instructions", null, "removed", null, true, null)), "c2"),
+            new FolderTrustPage("fake", "/src", "9c1e", 0, List.of(), null),
+            new FolderTrustGive("fake", "/src", "9c1e"),
+            new FolderTrustChanged(true),
+            new FolderTrustChanged(false));
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

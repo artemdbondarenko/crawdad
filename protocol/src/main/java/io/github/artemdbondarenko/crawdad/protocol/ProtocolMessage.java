@@ -27,6 +27,13 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.SessionHistoryPage.class, name = "session.history.page"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionChanged.class, name = "session.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionBusy.class, name = "session.busy"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SessionModeSet.class, name = "session.mode.set"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SettingsNewChatModeSet.class, name = "settings.new_chat_mode.set"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SettingsChanged.class, name = "settings.changed"),
+    @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGet.class, name = "folder.trust.get"),
+    @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustPage.class, name = "folder.trust.page"),
+    @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGive.class, name = "folder.trust.give"),
+    @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustChanged.class, name = "folder.trust.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.UserMessage.class, name = "user.message"),
     @JsonSubTypes.Type(value = ProtocolMessage.ApprovalAnswer.class, name = "approval.answer"),
     @JsonSubTypes.Type(value = ProtocolMessage.TurnStop.class, name = "turn.stop"),
@@ -61,6 +68,31 @@ public sealed interface ProtocolMessage {
     /** The notes of the service in a timeline. */
     Set<String> NOTES = Set.of("context_lost", "interrupted", "no_client", "device_revoked");
 
+    /** What an agent may do without asking in a mode. */
+    Set<String> UNASKED = Set.of("edit", "read_command", "change_command", "outside");
+
+    /** Who decides about what a mode does not let the agent do unasked. */
+    Set<String> DECIDERS = Set.of("owner", "model", "nobody");
+
+    /** What keeps the agent to its mode. */
+    Set<String> BOUNDS = Set.of("os_sandbox", "agent_rules", "none");
+
+    /** Why a mode is not available. */
+    Set<String> UNAVAILABLE_REASONS = Set.of("data_directory", "home_folder", "pairing_unconfirmed");
+
+    /** Who changed the mode of a chat. */
+    Set<String> MODE_CHANGERS = Set.of("owner", "agent", "reset");
+
+    /** Kinds of an item of the configuration the agent reads from the repository. */
+    Set<String> TRUST_KINDS =
+            Set.of("hook", "mcp_server", "rule", "environment", "settings", "skill", "instructions");
+
+    /** What happened to an item since the owner last trusted the folder. */
+    Set<String> TRUST_CHANGES = Set.of("new", "changed", "removed");
+
+    /** Where a symbolic link on the path of an item leads: inside or outside the repository. */
+    Set<String> TRUST_LINKS = Set.of("inside", "outside");
+
     /** Service to client, right after the connection opens; {@code canStop} says whether turn.stop works. */
     record SessionStarted(String sessionId, Boolean canStop) implements ProtocolMessage {
         public SessionStarted {
@@ -71,13 +103,75 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR}. */
-    record ServiceReady(Boolean canStop, String markdownVersion) implements ProtocolMessage {
+    /**
+     * Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR}. The modes,
+     * the mode of a new chat and the trust in the folder are null, and absent in JSON, when the service does not say.
+     */
+    record ServiceReady(
+            Boolean canStop,
+            String markdownVersion,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Mode> modes,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String newChatMode,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean folderTrusted)
+            implements ProtocolMessage {
         public ServiceReady {
             if (canStop == null) {
                 throw new IllegalArgumentException("Missing field: can_stop");
             }
             requireMatching(markdownVersion, "markdown_version", MAJOR_MINOR);
+            if (modes != null) {
+                modes = requireList(modes, "modes");
+                if (modes.isEmpty()) {
+                    throw new IllegalArgumentException("Empty field: modes");
+                }
+            }
+            requireModeIfPresent(newChatMode, "new_chat_mode");
+        }
+
+        /** Without modes and trust. */
+        public ServiceReady(Boolean canStop, String markdownVersion) {
+            this(canStop, markdownVersion, null, null, null);
+        }
+    }
+
+    /**
+     * A mode of the agent. {@code unasked}, {@code decides} and {@code boundedBy} are null when the adapter does not
+     * know them, and are written as null; {@code unavailableBecause} is there only for a mode that is not available.
+     */
+    record Mode(
+            String id,
+            String label,
+            String description,
+            @JsonProperty(required = true) List<String> unasked,
+            @JsonProperty(required = true) String decides,
+            @JsonProperty(required = true) String boundedBy,
+            Boolean safe,
+            Boolean available,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String unavailableBecause) {
+        public Mode {
+            requireMatching(id, "id", MODE_ID);
+            requireLength(label, "label", 40);
+            requireLength(description, "description", 1000);
+            if (unasked != null) {
+                unasked = requireList(unasked, "unasked");
+                unasked.forEach(what -> requireOneOf(what, "unasked", UNASKED));
+                if (Set.copyOf(unasked).size() != unasked.size()) {
+                    throw new IllegalArgumentException("Repeated value in field: unasked");
+                }
+            }
+            if (decides != null) {
+                requireOneOf(decides, "decides", DECIDERS);
+            }
+            if (boundedBy != null) {
+                requireOneOf(boundedBy, "bounded_by", BOUNDS);
+            }
+            requirePresent(safe, "safe");
+            requirePresent(available, "available");
+            if (!available) {
+                requireOneOf(unavailableBecause, "unavailable_because", UNAVAILABLE_REASONS);
+            } else if (unavailableBecause != null) {
+                throw new IllegalArgumentException("An available mode has no unavailable_because");
+            }
         }
     }
 
@@ -163,14 +257,123 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** What the list shows of a chat; times are UTC in RFC 3339 with {@code Z}. */
-    record SessionSummary(String sessionId, String title, String createdAt, String lastTurnAt, String state) {
+    /** Client to service: change the mode of a chat. */
+    record SessionModeSet(String sessionId, String modeId) implements ProtocolMessage {
+        public SessionModeSet {
+            requireNotEmpty(sessionId, "session_id");
+            requireMatching(modeId, "mode_id", MODE_ID);
+        }
+    }
+
+    /** Client to service: set the mode of a new chat. */
+    record SettingsNewChatModeSet(String modeId) implements ProtocolMessage {
+        public SettingsNewChatModeSet {
+            requireMatching(modeId, "mode_id", MODE_ID);
+        }
+    }
+
+    /** Service to client, on every open connection: the mode of a new chat changed. */
+    record SettingsChanged(String newChatMode) implements ProtocolMessage {
+        public SettingsChanged {
+            requireMatching(newChatMode, "new_chat_mode", MODE_ID);
+        }
+    }
+
+    /** Client to service: ask for a page of what the owner is asked to trust; {@code cursor} is null for the first one. */
+    record FolderTrustGet(@JsonInclude(JsonInclude.Include.NON_NULL) String cursor) implements ProtocolMessage {
+        public FolderTrustGet {
+            requireNotEmptyIfPresent(cursor, "cursor");
+        }
+    }
+
+    /**
+     * Service to client: a page of the items that changed since the owner last trusted the folder; {@code unchanged}
+     * counts the others, {@code fingerprint} is of the whole configuration, {@code nextCursor} is null on the last page.
+     */
+    record FolderTrustPage(
+            String adapter,
+            String folder,
+            String fingerprint,
+            Integer unchanged,
+            List<TrustItem> items,
+            @JsonProperty(required = true) String nextCursor)
+            implements ProtocolMessage {
+        public FolderTrustPage {
+            requireNotEmpty(adapter, "adapter");
+            requireNotEmpty(folder, "folder");
+            requireNotEmpty(fingerprint, "fingerprint");
+            requirePresent(unchanged, "unchanged");
+            if (unchanged < 0) {
+                throw new IllegalArgumentException("Negative field: unchanged");
+            }
+            items = requireList(items, "items");
+            requireNotEmptyIfPresent(nextCursor, "next_cursor");
+        }
+    }
+
+    /**
+     * One item of the configuration the agent reads from the repository; it never carries its own fingerprint.
+     * {@code name} and {@code link} may be null; {@code diff} is only for instructions that are new or changed.
+     */
+    record TrustItem(
+            String path,
+            String kind,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String name,
+            String change,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String link,
+            Boolean checked,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String diff) {
+        public TrustItem {
+            requireNotEmpty(path, "path");
+            requireOneOf(kind, "kind", TRUST_KINDS);
+            requireNotEmptyIfPresent(name, "name");
+            requireOneOf(change, "change", TRUST_CHANGES);
+            if (link != null) {
+                requireOneOf(link, "link", TRUST_LINKS);
+            }
+            requirePresent(checked, "checked");
+            if (diff != null && (!kind.equals("instructions") || change.equals("removed"))) {
+                throw new IllegalArgumentException("Only new or changed instructions have a diff");
+            }
+        }
+    }
+
+    /** Client to service: the owner trusts the configuration the client showed. */
+    record FolderTrustGive(String adapter, String folder, String fingerprint) implements ProtocolMessage {
+        public FolderTrustGive {
+            requireNotEmpty(adapter, "adapter");
+            requireNotEmpty(folder, "folder");
+            requireNotEmpty(fingerprint, "fingerprint");
+        }
+    }
+
+    /** Service to client, on every open connection: the working folder became trusted or untrusted. */
+    record FolderTrustChanged(Boolean trusted) implements ProtocolMessage {
+        public FolderTrustChanged {
+            requirePresent(trusted, "trusted");
+        }
+    }
+
+    /** What the list shows of a chat; times are UTC in RFC 3339 with {@code Z}; {@code modeId} may be null. */
+    record SessionSummary(
+            String sessionId,
+            String title,
+            String createdAt,
+            String lastTurnAt,
+            String state,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String modeId) {
         public SessionSummary {
             requireNotEmpty(sessionId, "session_id");
             requirePresent(title, "title");
             requireMatching(createdAt, "created_at", TIME);
             requireMatching(lastTurnAt, "last_turn_at", TIME);
             requireOneOf(state, "state", SESSION_STATES);
+            requireModeIfPresent(modeId, "mode_id");
+        }
+
+        /** Without the mode of the chat. */
+        public SessionSummary(String sessionId, String title, String createdAt, String lastTurnAt, String state) {
+            this(sessionId, title, createdAt, lastTurnAt, state, null);
         }
     }
 
@@ -181,7 +384,8 @@ public sealed interface ProtocolMessage {
         @JsonSubTypes.Type(value = TimelineEntry.Agent.class, name = "agent"),
         @JsonSubTypes.Type(value = TimelineEntry.Tool.class, name = "tool"),
         @JsonSubTypes.Type(value = TimelineEntry.Approval.class, name = "approval"),
-        @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note")
+        @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note"),
+        @JsonSubTypes.Type(value = TimelineEntry.Mode.class, name = "mode")
     })
     sealed interface TimelineEntry {
 
@@ -250,30 +454,50 @@ public sealed interface ProtocolMessage {
                 requireMatching(at, "at", TIME);
             }
         }
+
+        /** A change of the mode of the chat; {@code device} is the name of its device, null for a reset. */
+        record Mode(String modeId, String by, @JsonInclude(JsonInclude.Include.NON_NULL) String device, String at)
+                implements TimelineEntry {
+            public Mode {
+                requireMatching(modeId, "mode_id", MODE_ID);
+                requireOneOf(by, "by", MODE_CHANGERS);
+                if (!by.equals("reset")) {
+                    requireNotEmpty(device, "device");
+                } else if (device != null) {
+                    throw new IllegalArgumentException("A reset has no device");
+                }
+                requireMatching(at, "at", TIME);
+            }
+        }
     }
 
-    /** Client to service: a text for the agent, in the chat of {@code sessionId} or a new chat named by {@code draftId}. */
+    /**
+     * Client to service: a text for the agent, in the chat of {@code sessionId} or a new chat named by {@code draftId};
+     * {@code modeId} is the mode the client showed, or null.
+     */
     record UserMessage(
             @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String draftId,
-            String text)
+            String text,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String modeId)
             implements ProtocolMessage {
         public UserMessage {
             requireExactlyOne(sessionId, draftId);
             requireNotEmptyIfPresent(sessionId, "session_id");
             requireNotEmptyIfPresent(draftId, "draft_id");
             requireNotEmpty(text, "text");
+            requireModeIfPresent(modeId, "mode_id");
         }
 
         /** A text in the chat {@code sessionId}. */
         public UserMessage(String sessionId, String text) {
             requireNotEmpty(sessionId, "session_id");
-            this(sessionId, null, text);
+            this(sessionId, null, text, null);
         }
 
         /** The first text of a new chat. */
         public static UserMessage ofDraft(String draftId, String text) {
-            return new UserMessage(null, requireNotEmpty(draftId, "draft_id"), text);
+            return new UserMessage(null, requireNotEmpty(draftId, "draft_id"), text, null);
         }
     }
 
@@ -342,12 +566,19 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** One answer the owner can give to a request for approval. */
-    record ApprovalOption(String id, String label, String kind) {
+    /** One answer the owner can give to a request for approval; {@code modeId} when it also changes the mode, or null. */
+    record ApprovalOption(
+            String id, String label, String kind, @JsonInclude(JsonInclude.Include.NON_NULL) String modeId) {
         public ApprovalOption {
             requireNotEmpty(id, "id");
             requireNotEmpty(label, "label");
             requireOneOf(kind, "kind", OPTION_KINDS);
+            requireModeIfPresent(modeId, "mode_id");
+        }
+
+        /** An option that leaves the mode of the chat as it is. */
+        public ApprovalOption(String id, String label, String kind) {
+            this(id, label, kind, null);
         }
     }
 
@@ -419,10 +650,13 @@ public sealed interface ProtocolMessage {
     /** {@code MAJOR.MINOR}, as the schema has it. */
     Pattern MAJOR_MINOR = Pattern.compile("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})");
 
+    /** The id of a mode, as the schema has it. */
+    Pattern MODE_ID = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+
     /** A time in UTC as RFC 3339 with {@code Z}, as the schema has it. */
     Pattern TIME = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z");
 
-    private static void requirePresent(String value, String field) {
+    private static void requirePresent(Object value, String field) {
         if (value == null) {
             throw new IllegalArgumentException("Missing field: " + field);
         }
@@ -431,6 +665,20 @@ public sealed interface ProtocolMessage {
     private static void requireNotEmptyIfPresent(String value, String field) {
         if (value != null && value.isEmpty()) {
             throw new IllegalArgumentException("Empty field: " + field);
+        }
+    }
+
+    private static void requireModeIfPresent(String value, String field) {
+        if (value != null) {
+            requireMatching(value, field, MODE_ID);
+        }
+    }
+
+    /** Counts characters as JSON Schema does: by code points. */
+    private static void requireLength(String value, String field, int most) {
+        requireNotEmpty(value, field);
+        if (value.codePointCount(0, value.length()) > most) {
+            throw new IllegalArgumentException("Too long field: " + field);
         }
     }
 

@@ -462,4 +462,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has the messages of this file, but the service neither sends them nor accepts them. | #108, #110 |
-| `SES-27`–`SES-35` | The service has no modes; the adapter applies one of its own. | #128 |
+| `SES-27`–`SES-35` | The service has no modes; the adapter applies one of its own. The schema has the messages of modes, but the service neither sends them nor accepts them, and `mode_id` is optional in it. | #128 |

@@ -40,6 +40,13 @@ class ProtocolSchemaTest {
             Map.entry("SessionHistoryPage", "session.history.page"),
             Map.entry("SessionChanged", "session.changed"),
             Map.entry("SessionBusy", "session.busy"),
+            Map.entry("SessionModeSet", "session.mode.set"),
+            Map.entry("SettingsNewChatModeSet", "settings.new_chat_mode.set"),
+            Map.entry("SettingsChanged", "settings.changed"),
+            Map.entry("FolderTrustGet", "folder.trust.get"),
+            Map.entry("FolderTrustPage", "folder.trust.page"),
+            Map.entry("FolderTrustGive", "folder.trust.give"),
+            Map.entry("FolderTrustChanged", "folder.trust.changed"),
             Map.entry("UserMessage", "user.message"),
             Map.entry("ApprovalAnswer", "approval.answer"),
             Map.entry("TurnStop", "turn.stop"),
@@ -204,6 +211,136 @@ class ProtocolSchemaTest {
     @Tag("MSG-8")
     void acceptsTheChatMessagesOfTheContract(String message) {
         assertThat(validate(withSummary(message))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // an id that is not lower-case ASCII, starts with a digit or is too long
+        "{\"type\":\"session.mode.set\",\"session_id\":\"s1\",\"mode_id\":\"Ask\"}",
+        "{\"type\":\"session.mode.set\",\"session_id\":\"s1\",\"mode_id\":\"1ask\"}",
+        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+        // a change of a mode without its chat or its mode; the mode of a new chat with a chat
+        "{\"type\":\"session.mode.set\",\"mode_id\":\"ask\"}",
+        "{\"type\":\"session.mode.set\",\"session_id\":\"s1\"}",
+        "{\"type\":\"settings.new_chat_mode.set\"}",
+        "{\"type\":\"settings.new_chat_mode.set\",\"session_id\":\"s1\",\"mode_id\":\"ask\"}",
+        "{\"type\":\"settings.changed\"}",
+        // no modes; a label that is empty or too long; a description that is empty
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        // a property that is missing: one that is not known is null
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"safe\":true,\"available\":true}]}",
+        // a property outside its list, or twice in it
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"delete\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"edit\",\"edit\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"agent\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"container\",\"safe\":true,\"available\":true}]}",
+        // a mode without safe; with null for available; unavailable without the reason; available with one; another reason
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":null}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":false}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true,\"unavailable_because\":\"home_folder\"}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":false,\"unavailable_because\":\"other\"}]}",
+        // a text, a summary and an option with an empty mode
+        "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\",\"mode_id\":\"\"}",
+        "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\",\"mode_id\":\"\"}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"\"}}",
+        "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"edit\",\"title\":\"t\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\",\"mode_id\":\"\"}]}",
+        // a change by nobody known, by the owner without the device, by a reset with one
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"service\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"owner\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"reset\",\"device\":\"Phone\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}"
+    })
+    @Tag("MSG-7")
+    void rejectsMessagesOfModesOutsideTheContract(String message) {
+        assertThat(validate(message)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"type\":\"session.mode.set\",\"session_id\":\"s1\",\"mode_id\":\"ask\"}",
+        "{\"type\":\"settings.new_chat_mode.set\",\"mode_id\":\"abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"auto-2\"}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":null,\"decides\":null,\"bounded_by\":null,\"safe\":true,\"available\":true}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":false,\"unavailable_because\":\"data_directory\"}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":false,\"unavailable_because\":\"home_folder\"}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"available\":false,\"unavailable_because\":\"pairing_unconfirmed\"}]}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"folder_trusted\":false}",
+        "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\",\"mode_id\":\"ask\"}",
+        "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\",\"mode_id\":\"ask\"}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"owner\",\"device\":\"Phone\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"agent\",\"device\":\"Phone\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
+        "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"reset\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}"
+    })
+    @Tag("MSG-3")
+    @Tag("SES-28")
+    @Tag("SES-30")
+    @Tag("SES-34")
+    void acceptsTheMessagesOfModesOfTheContract(String message) {
+        assertThat(validate(message)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // the fingerprint of a single item
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"new\",\"checked\":true,\"fingerprint\":\"9c1e\"}],\"next_cursor\":null}",
+        // an item without path, kind, change or checked, or with a value outside its list
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"kind\":\"instructions\",\"change\":\"new\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"\",\"kind\":\"instructions\",\"change\":\"new\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"change\":\"new\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"script\",\"change\":\"new\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"same\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"new\"}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"new\",\"checked\":true,\"link\":\"broken\"}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"new\",\"checked\":true,\"name\":\"\"}],\"next_cursor\":null}",
+        // changed lines of what is not instructions, or of what was removed
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"hook\",\"change\":\"new\",\"checked\":true,\"diff\":\"+x\"}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"removed\",\"checked\":true,\"diff\":\"-x\"}],\"next_cursor\":null}",
+        // a page without its adapter, folder or fingerprint, without next_cursor, or with a wrong number of the others
+        "{\"type\":\"folder.trust.page\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"unchanged\":0,\"items\":[],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[]}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":-1,\"items\":[],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":\"0\",\"items\":[],\"next_cursor\":null}",
+        // trust without what is trusted; a change without its value; a request with an empty cursor
+        "{\"type\":\"folder.trust.give\",\"adapter\":\"fake\",\"folder\":\"/src\"}",
+        "{\"type\":\"folder.trust.give\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"\"}",
+        "{\"type\":\"folder.trust.give\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\"}",
+        "{\"type\":\"folder.trust.give\",\"adapter\":\"fake\",\"fingerprint\":\"9c1e\"}",
+        "{\"type\":\"folder.trust.changed\"}",
+        "{\"type\":\"folder.trust.changed\",\"trusted\":\"yes\"}",
+        "{\"type\":\"folder.trust.get\",\"cursor\":\"\"}"
+    })
+    @Tag("MSG-7")
+    @Tag("TRUST-11")
+    void rejectsMessagesOfTrustOutsideTheContract(String message) {
+        assertThat(validate(message)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"type\":\"folder.trust.get\"}",
+        "{\"type\":\"folder.trust.get\",\"cursor\":\"c2\"}",
+        "{\"type\":\"folder.trust.give\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\"}",
+        "{\"type\":\"folder.trust.changed\",\"trusted\":true}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"new\",\"checked\":true,\"diff\":\"+Be brief.\"}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"FAKE.md\",\"kind\":\"instructions\",\"change\":\"removed\",\"checked\":true}],\"next_cursor\":null}",
+        "{\"type\":\"folder.trust.page\",\"adapter\":\"fake\",\"folder\":\"/src\",\"fingerprint\":\"9c1e\",\"unchanged\":0,\"items\":[{\"path\":\"../.env\",\"kind\":\"environment\",\"change\":\"changed\",\"checked\":false,\"name\":\"TOKEN\",\"link\":\"outside\"}],\"next_cursor\":null}"
+    })
+    @Tag("TRUST-6")
+    @Tag("TRUST-7")
+    @Tag("TRUST-8")
+    void acceptsTheMessagesOfTrustOfTheContract(String message) {
+        assertThat(validate(message)).isEmpty();
     }
 
     /** The message kinds the root accepts: definitions referenced from its {@code oneOf}, by name. */

@@ -16,6 +16,13 @@
     { "$ref": "#/$defs/SessionHistoryPage" },
     { "$ref": "#/$defs/SessionChanged" },
     { "$ref": "#/$defs/SessionBusy" },
+    { "$ref": "#/$defs/SessionModeSet" },
+    { "$ref": "#/$defs/SettingsNewChatModeSet" },
+    { "$ref": "#/$defs/SettingsChanged" },
+    { "$ref": "#/$defs/FolderTrustGet" },
+    { "$ref": "#/$defs/FolderTrustPage" },
+    { "$ref": "#/$defs/FolderTrustGive" },
+    { "$ref": "#/$defs/FolderTrustChanged" },
     { "$ref": "#/$defs/UserMessage" },
     { "$ref": "#/$defs/ApprovalAnswer" },
     { "$ref": "#/$defs/TurnStop" },
@@ -49,15 +56,77 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
     },
+    "ModeId": {
+      "description": "Identifier of a mode, given by the adapter.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "Mode": {
+      "description": "A mode of the agent: what it does without asking, who decides about the rest and what keeps it to that. A property the adapter does not know is null. unavailable_because is there only when available is false.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/ModeId" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "unasked": {
+          "type": ["array", "null"],
+          "items": { "enum": ["edit", "read_command", "change_command", "outside"] },
+          "uniqueItems": true
+        },
+        "decides": { "enum": ["owner", "model", "nobody", null] },
+        "bounded_by": { "enum": ["os_sandbox", "agent_rules", "none", null] },
+        "safe": { "type": "boolean" },
+        "available": { "type": "boolean" },
+        "unavailable_because": { "enum": ["data_directory", "home_folder", "pairing_unconfirmed"] }
+      },
+      "required": ["id", "label", "description", "unasked", "decides", "bounded_by", "safe", "available"],
+      "if": { "properties": { "available": { "const": false } } },
+      "then": { "required": ["unavailable_because"] },
+      "else": { "not": { "required": ["unavailable_because"] } },
+      "additionalProperties": false
+    },
+    "TrustItem": {
+      "description": "One item of the configuration the agent reads from the repository. path is relative to the working folder; name is absent when the item is the whole file; link is there when the path leads through a symbolic link, and says where to; checked is false when a change of the content would not be noticed; diff is there only for instructions that are new or changed.",
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["hook", "mcp_server", "rule", "environment", "settings", "skill", "instructions"] },
+        "name": { "type": "string", "minLength": 1 },
+        "change": { "enum": ["new", "changed", "removed"] },
+        "link": { "enum": ["inside", "outside"] },
+        "checked": { "type": "boolean" },
+        "diff": { "type": "string" }
+      },
+      "required": ["path", "kind", "change", "checked"],
+      "if": { "required": ["diff"] },
+      "then": { "properties": { "kind": { "const": "instructions" }, "change": { "enum": ["new", "changed"] } } },
+      "additionalProperties": false
+    },
+    "AdapterName": {
+      "description": "The name of the adapter the service runs.",
+      "type": "string",
+      "minLength": 1
+    },
+    "Folder": {
+      "description": "The absolute path of the working folder.",
+      "type": "string",
+      "minLength": 1
+    },
+    "Fingerprint": {
+      "description": "One value for the whole configuration the agent reads from the repository; it has no meaning to a client.",
+      "type": "string",
+      "minLength": 1
+    },
     "SessionSummary": {
-      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, and its state.",
+      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state and its mode.",
       "type": "object",
       "properties": {
         "session_id": { "$ref": "#/$defs/SessionId" },
         "title": { "type": "string" },
         "created_at": { "$ref": "#/$defs/Time" },
         "last_turn_at": { "$ref": "#/$defs/Time" },
-        "state": { "enum": ["idle", "answering", "waiting", "interrupted"] }
+        "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
+        "mode_id": { "$ref": "#/$defs/ModeId" }
       },
       "required": ["session_id", "title", "created_at", "last_turn_at", "state"],
       "additionalProperties": false
@@ -71,7 +140,8 @@
         { "$ref": "#/$defs/AgentEntry" },
         { "$ref": "#/$defs/ToolEntry" },
         { "$ref": "#/$defs/ApprovalEntry" },
-        { "$ref": "#/$defs/NoteEntry" }
+        { "$ref": "#/$defs/NoteEntry" },
+        { "$ref": "#/$defs/ModeEntry" }
       ]
     },
     "UserEntry": {
@@ -140,6 +210,22 @@
       "required": ["entry", "note", "at"],
       "additionalProperties": false
     },
+    "ModeEntry": {
+      "description": "A change of the mode of the chat: by the owner, by an option of a request of the agent, or a reset by the service. device is the name of the device it came from, absent for a reset.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "mode" },
+        "mode_id": { "$ref": "#/$defs/ModeId" },
+        "by": { "enum": ["owner", "agent", "reset"] },
+        "device": { "type": "string", "minLength": 1 },
+        "at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["entry", "mode_id", "by", "at"],
+      "if": { "properties": { "by": { "const": "reset" } } },
+      "then": { "not": { "required": ["device"] } },
+      "else": { "required": ["device"] },
+      "additionalProperties": false
+    },
     "MessageId": {
       "description": "Identifier of one agent answer; all events of the answer carry the same value.",
       "type": "string",
@@ -161,12 +247,13 @@
       "minLength": 1
     },
     "ApprovalOption": {
-      "description": "One answer the owner can give to a request for approval. The agent gives the id and the label; the kind tells allowing from declining.",
+      "description": "One answer the owner can give to a request for approval. The agent gives the id and the label; the kind tells allowing from declining; mode_id is there when the option also changes the mode of the chat.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "label": { "type": "string", "minLength": 1 },
-        "kind": { "enum": ["allow_once", "allow_always", "reject_once", "reject_always"] }
+        "kind": { "enum": ["allow_once", "allow_always", "reject_once", "reject_always"] },
+        "mode_id": { "$ref": "#/$defs/ModeId" }
       },
       "required": ["id", "label", "kind"],
       "additionalProperties": false
@@ -184,16 +271,51 @@
       "examples": [{ "type": "session.started", "session_id": "3f2b9c1e", "can_stop": true }]
     },
     "ServiceReady": {
-      "description": "Service to client, first after the connection opens: whether the agent can stop an answer (turn.stop), and the version of the Markdown dialect of the answers.",
+      "description": "Service to client, first after the connection opens: whether the agent can stop an answer (turn.stop), the version of the Markdown dialect of the answers, the modes of the agent, the mode of a new chat, and whether the owner trusts the working folder.",
       "type": "object",
       "properties": {
         "type": { "const": "service.ready" },
         "can_stop": { "type": "boolean" },
-        "markdown_version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$" }
+        "markdown_version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$" },
+        "modes": { "type": "array", "items": { "$ref": "#/$defs/Mode" }, "minItems": 1 },
+        "new_chat_mode": { "$ref": "#/$defs/ModeId" },
+        "folder_trusted": { "type": "boolean" }
       },
       "required": ["type", "can_stop", "markdown_version"],
       "additionalProperties": false,
-      "examples": [{ "type": "service.ready", "can_stop": true, "markdown_version": "1.0" }]
+      "examples": [
+        { "type": "service.ready", "can_stop": true, "markdown_version": "1.0" },
+        {
+          "type": "service.ready",
+          "can_stop": true,
+          "markdown_version": "1.0",
+          "modes": [
+            {
+              "id": "ask",
+              "label": "Ask",
+              "description": "Asks before it changes anything.",
+              "unasked": ["read_command"],
+              "decides": "owner",
+              "bounded_by": "os_sandbox",
+              "safe": true,
+              "available": true
+            },
+            {
+              "id": "default",
+              "label": "Default",
+              "description": "What the agent itself is set to.",
+              "unasked": null,
+              "decides": null,
+              "bounded_by": null,
+              "safe": false,
+              "available": false,
+              "unavailable_because": "home_folder"
+            }
+          ],
+          "new_chat_mode": "ask",
+          "folder_trusted": false
+        }
+      ]
     },
     "SessionList": {
       "description": "Client to service: ask for a page of the list of chats; without cursor, the first one.",
@@ -387,11 +509,112 @@
       "additionalProperties": false,
       "examples": [{ "type": "session.busy", "session_id": "3f2b9c1e" }]
     },
+    "SessionModeSet": {
+      "description": "Client to service: change the mode of a chat.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.mode.set" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "mode_id": { "$ref": "#/$defs/ModeId" }
+      },
+      "required": ["type", "session_id", "mode_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.mode.set", "session_id": "3f2b9c1e", "mode_id": "sandbox" }]
+    },
+    "SettingsNewChatModeSet": {
+      "description": "Client to service: set the mode of a new chat.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "settings.new_chat_mode.set" },
+        "mode_id": { "$ref": "#/$defs/ModeId" }
+      },
+      "required": ["type", "mode_id"],
+      "additionalProperties": false,
+      "examples": [{ "type": "settings.new_chat_mode.set", "mode_id": "sandbox" }]
+    },
+    "SettingsChanged": {
+      "description": "Service to client, on every open connection: the mode of a new chat changed.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "settings.changed" },
+        "new_chat_mode": { "$ref": "#/$defs/ModeId" }
+      },
+      "required": ["type", "new_chat_mode"],
+      "additionalProperties": false,
+      "examples": [{ "type": "settings.changed", "new_chat_mode": "sandbox" }]
+    },
+    "FolderTrustGet": {
+      "description": "Client to service: ask for a page of what the owner is asked to trust; without cursor, the first one of a new listing.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "folder.trust.get" },
+        "cursor": { "$ref": "#/$defs/Cursor" }
+      },
+      "required": ["type"],
+      "additionalProperties": false,
+      "examples": [{ "type": "folder.trust.get" }, { "type": "folder.trust.get", "cursor": "c2" }]
+    },
+    "FolderTrustPage": {
+      "description": "Service to client: a page of the items that are new, changed or removed since the owner last trusted the folder; unchanged is the number of the others; next_cursor is null on the last page.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "folder.trust.page" },
+        "adapter": { "$ref": "#/$defs/AdapterName" },
+        "folder": { "$ref": "#/$defs/Folder" },
+        "fingerprint": { "$ref": "#/$defs/Fingerprint" },
+        "unchanged": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/TrustItem" } },
+        "next_cursor": { "oneOf": [{ "$ref": "#/$defs/Cursor" }, { "type": "null" }] }
+      },
+      "required": ["type", "adapter", "folder", "fingerprint", "unchanged", "items", "next_cursor"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "folder.trust.page",
+          "adapter": "fake",
+          "folder": "/home/owner/src/project",
+          "fingerprint": "9c1e",
+          "unchanged": 0,
+          "items": [
+            { "path": "fake-hooks.txt", "kind": "hook", "name": "lint", "change": "new", "checked": true },
+            { "path": "FAKE.md", "kind": "instructions", "change": "new", "checked": true, "diff": "+Be brief." }
+          ],
+          "next_cursor": null
+        }
+      ]
+    },
+    "FolderTrustGive": {
+      "description": "Client to service: the owner trusts the configuration the client showed, named by its adapter, folder and fingerprint.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "folder.trust.give" },
+        "adapter": { "$ref": "#/$defs/AdapterName" },
+        "folder": { "$ref": "#/$defs/Folder" },
+        "fingerprint": { "$ref": "#/$defs/Fingerprint" }
+      },
+      "required": ["type", "adapter", "folder", "fingerprint"],
+      "additionalProperties": false,
+      "examples": [
+        { "type": "folder.trust.give", "adapter": "fake", "folder": "/home/owner/src/project", "fingerprint": "9c1e" }
+      ]
+    },
+    "FolderTrustChanged": {
+      "description": "Service to client, on every open connection: the working folder became trusted or untrusted.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "folder.trust.changed" },
+        "trusted": { "type": "boolean" }
+      },
+      "required": ["type", "trusted"],
+      "additionalProperties": false,
+      "examples": [{ "type": "folder.trust.changed", "trusted": true }]
+    },
     "UserMessage": {
-      "description": "Client to service: text the owner sends to the agent, in the chat of session_id, or as the first text of a new chat named by draft_id.",
+      "description": "Client to service: text the owner sends to the agent, in the chat of session_id, or as the first text of a new chat named by draft_id; mode_id is the mode the client showed.",
       "oneOf": [{ "$ref": "#/$defs/UserMessageInChat" }, { "$ref": "#/$defs/UserMessageInNewChat" }],
       "examples": [
         { "type": "user.message", "session_id": "3f2b9c1e", "text": "hello" },
+        { "type": "user.message", "session_id": "3f2b9c1e", "text": "hello", "mode_id": "ask" },
         { "type": "user.message", "draft_id": "5d0c41a7", "text": "hello world" }
       ]
     },
@@ -401,7 +624,8 @@
       "properties": {
         "type": { "const": "user.message" },
         "session_id": { "$ref": "#/$defs/SessionId" },
-        "text": { "type": "string", "minLength": 1 }
+        "text": { "type": "string", "minLength": 1 },
+        "mode_id": { "$ref": "#/$defs/ModeId" }
       },
       "required": ["type", "session_id", "text"],
       "additionalProperties": false
@@ -412,7 +636,8 @@
       "properties": {
         "type": { "const": "user.message" },
         "draft_id": { "$ref": "#/$defs/DraftId" },
-        "text": { "type": "string", "minLength": 1 }
+        "text": { "type": "string", "minLength": 1 },
+        "mode_id": { "$ref": "#/$defs/ModeId" }
       },
       "required": ["type", "draft_id", "text"],
       "additionalProperties": false
