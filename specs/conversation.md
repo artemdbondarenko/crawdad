@@ -44,6 +44,9 @@ the agent proposes it in a request (`UI-31`).
 Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
 agent asks, and choose a free mode without the confirmation of the client.
 
+The agent does not work in a folder before the owner trusts it: the client asks first and shows what the
+agent reads there (`UI-34`–`UI-36`, [Trust in the working folder](folder-trust.md)).
+
 How a device is paired is in
 [Pairing and the device key](pairing.md); where the service listens, and how the network address is
 protected, is in [Addresses and TLS](network.md).
@@ -384,8 +387,9 @@ Covers: `HTTP-3`.
   the contract version the service implements. Both hold for every chat of the connection, and the
   version MUST NOT change within the connection ([`MD-19`](markdown.md)). It MUST also list in
   `modes` the modes of the adapter ([`ADAPTER-30`](agent-adapters.md)) with whether each is available
-  and why not ([`SES-31`](sessions.md)), and name in `new_chat_mode` the mode of a new chat
-  ([`SES-27`](sessions.md)).
+  and why not ([`SES-31`](sessions.md)), name in `new_chat_mode` the mode of a new chat
+  ([`SES-27`](sessions.md)), and say in `folder_trusted` whether the owner trusts the working folder
+  ([`TRUST-2`](folder-trust.md)).
 - **MSG-4.** An answer MUST be `agent.message.start`, any number of `agent.message.delta` and
   `agent.message.end`, all with the same `message_id`. Each answer MUST have its own `message_id`.
   An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
@@ -405,6 +409,7 @@ Covers: `HTTP-3`.
     not have open where [`SES-23`](sessions.md) asks for one;
   - an `approval.answer` for a `request_id` this connection was never sent, or with an `option_id`
     that is not one of the options of that request (`MSG-17`);
+  - a `user.message` while the working folder is not trusted ([`TRUST-4`](folder-trust.md));
   - a message past a limit of [`SES-25`](sessions.md).
 
   The `error` MUST carry the `session_id` or the `draft_id` of the message it answers, when that
@@ -587,6 +592,35 @@ is the layout's ([The client page](client-ui.md)).
   above.** for `agent`, and **Mode: <label>: free modes were reset when a device was unpaired.** for
   `reset`. The label and the device name are text (`UI-11`).
 
+#### Trust in the folder
+
+These rules say how the client asks what [Trust in the working folder](folder-trust.md) is about.
+
+- **UI-34.** While the working folder is not trusted, the client MUST show the question of `UI-35` in place
+  of the input, in an empty chat and in every other one, and send no text. What was typed MUST stay in
+  the field, and a text that was answered with `error` because the trust was lost MUST be put back into it. The list of
+  chats, their timelines and the buttons of an open request MUST work.
+- **UI-35.** The question MUST be **Do you trust this folder?** with the name of the adapter and the path of the
+  folder, and, below it:
+  - the items of every page of `folder.trust.page`, in two groups: **Can run or allow commands** for the kinds
+    `hook`, `mcp_server`, `rule`, `environment` and `settings`, then **Instructions and skills**; each with its path,
+    kind, name and change, and **→ outside the repository** when it leads there, and **Not checked** when it is not;
+  - the changed lines of instructions;
+  - the number of unchanged items, or, when there are no items at all, **The agent found no configuration here.**;
+  - always: **Not checked: scripts, imports and files that these refer to, instructions in subfolders, Git
+    hooks and build scripts. The agent may run them.**
+
+  Paths, names and lines are text (`UI-11`) and are shown with the marks of `UI-12`. The buttons come after
+  all of it, and nothing in it is limited in height.
+- **UI-36.** The question MUST have the buttons **Trust** and **Don't trust**. **Trust** MUST be enabled only when
+  every page has arrived and all carried the same fingerprint; it sends `folder.trust.give` with the adapter, the
+  folder and the fingerprint shown. **Don't trust** MUST send nothing and show **The agent does not run in a folder
+  you do not trust.** with a button that shows the question again.
+- **UI-37.** When `folder.trust.give` is answered with `error`, or `folder.trust.changed` says that the folder is
+  not trusted, the client MUST read the question anew. When it says that the folder is trusted, the
+  client MUST close the question, whichever device answered it. When `folder.trust.get` is answered with
+  `error`, the client MUST show its `message` in the question, with a button to try again instead of **Trust**.
+
 #### The list of chats
 
 These rules say what the client does with the chats of [Chats](sessions.md); where the list is on the
@@ -663,6 +697,10 @@ the service is being built.
   `Go on in Sandbox`, empty details and two options: `sandbox` (**Go on in Sandbox**, `allow_once`,
   mode `sandbox`) and `keep` (**Keep the mode**, `reject_once`). When the owner chooses `sandbox`, it
   MUST report the change of mode to `sandbox`; either way it then answers `You said: <rest>`.
+- **FAKE-11.** The fake agent MUST list as its configuration ([`ADAPTER-41`](agent-adapters.md)) two files
+  of the working folder, when they exist: `FAKE.md`, as `instructions`, and `fake-hooks.txt`, each line
+  `<name>: <command>` of it as a `hook` with that name, and any other line that is not blank as one item of the kind
+  `settings`. It MUST NOT run the commands, and the files change none of its answers.
 
 ## Messages
 
@@ -671,7 +709,7 @@ The exact format of each message is the JSON Schema
 
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
-| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`), `modes` (at least one [mode](#mode)), `new_chat_mode` (the id of a mode) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)); the modes and the mode of a new chat (`MSG-3`) |
+| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`), `modes` (at least one [mode](#mode)), `new_chat_mode` (the id of a mode), `folder_trusted` (boolean) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)); the modes and the mode of a new chat; whether the folder is trusted (`MSG-3`) |
 | `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty); `mode_id` | a text for the agent, in the mode the client showed ([`SES-30`](sessions.md)) |
 | `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
 | `"turn.stop"` | client → service | `session_id` | stop the answer under way |
@@ -685,7 +723,8 @@ The exact format of each message is the JSON Schema
 | `"error"` | service → client | `session_id` or `draft_id` (may be absent, `MSG-8`), `message` | the last message from the client was rejected |
 
 The messages of the list of chats, of the timeline and of the mode of a chat are in
-[Chats](sessions.md#messages).
+[Chats](sessions.md#messages); those of trust in the folder are in
+[Trust in the working folder](folder-trust.md#messages).
 
 ### Mode
 
@@ -706,4 +745,5 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: the service sends `session.started` with the `session_id` of the connection and `can_stop`, without `markdown_version`, and rejects any other `session_id`. The schema has `service.ready` and `draft_id`, but the service sends neither and answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md), with `error`. | #110 |
 | `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
 | `MSG-3`, `UI-27`–`UI-33`, `FAKE-9`, `FAKE-10` | `service.ready`, `user.message` and the options of a request have no modes, and neither has the schema; the client shows none, and the fake agent has none. | #110, #128 |
+| `MSG-3`, `MSG-8`, `UI-34`–`UI-37`, `FAKE-11` | Nothing asks the owner to trust the folder; the fake agent lists nothing. | #128 |
 | `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |

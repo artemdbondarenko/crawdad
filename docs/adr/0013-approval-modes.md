@@ -122,8 +122,8 @@ in the agent's own clients. Crawdad does not see them and accepts them.
   the agent; **Stop** ends an answer at once in every agent.
 - **Keeping the session's answers when the mode is lowered.** Rejected: the agent would go on doing
   without a question what was allowed before.
-- **Asking the owner to trust a repository before a free mode.** Not chosen now: the warning of decision
-  6 says what follows, and the trust check of decision 5 of ADR-0002 is a feature of its own.
+- **Asking the owner to trust a repository only before a free mode.** Not chosen: what an agent reads from
+  a folder matters in every mode; trust is asked for before any ([ADR-0014](0014-folder-trust.md)).
 - **Starting the agent without its own rules, or treating every mode as free when it cannot.** Not
   chosen: the agents' own clients let rules stand over modes too, an agent may offer no way to leave
   them out, and leaving out every setting would drop the owner's hooks and servers with them.
@@ -139,7 +139,7 @@ in the agent's own clients. Crawdad does not see them and accepts them.
 - [ADR-0002](0002-service-and-thin-clients.md), [ADR-0009](0009-approvals-and-tool-events.md),
   [ADR-0012](0012-session-registry.md)
 - [Agent adapters](../../specs/agent-adapters.md) (modes), [Chats](../../specs/sessions.md),
-  [Conversation with the service](../../specs/conversation.md), [The codex adapter](../../specs/codex-adapter.md)
+  [Conversation with the service](../../specs/conversation.md)
 - [ACP: Session Modes](https://agentclientprotocol.com/protocol/session-modes) and
   [Session Config Options](https://agentclientprotocol.com/protocol/session-config-options), checked on
   2026-12-17: modes as an id, a name and a description, and their replacement by configuration options.

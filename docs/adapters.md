@@ -29,7 +29,11 @@ The adapter `codex` of this repository is a complete example: its specification 
    `AgentAdapterProvider.create(AdapterContext)` with the working folder (`ADAPTER-12`). An adapter
    whose agent cannot run throws `AdapterStartException` with one line for the owner
    (`ADAPTER-13`). The service then asks `executesRepositoryConfiguration()` (`ADAPTER-9`) and
-   `modes()` (`ADAPTER-30`, `ADAPTER-31`), and writes the adapter to its log (`ADAPTER-10`).
+   `modes()` (`ADAPTER-30`, `ADAPTER-31`), and writes the adapter to its log (`ADAPTER-10`). Nothing may
+   run in the working folder yet (`ADAPTER-40`): the owner is asked to trust it first, and is shown what
+   `repositoryConfiguration()` lists (`ADAPTER-41`–`ADAPTER-44`,
+   [Trust in the working folder](../specs/folder-trust.md)). The service asks for the list again before and
+   after every turn, so it has to be quick.
 2. **Session.** A chat of the owner gets a live session of the adapter when the owner writes to it
    ([Chats](../specs/sessions.md)). `startSession(modeId)` returns the id of a new session and, for an
    adapter that resumes sessions, its external id (`ADAPTER-23`); `resumeSession(externalId, modeId)` gives the
@@ -131,6 +135,11 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-37` | an option that changes the mode names it; the agent changes mode only after the owner chose it | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-38` | no modes means one mode of unknown properties that the owner cannot change | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-39` | a new meaning of a mode gets a new id | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-40` | nothing is started in the working folder, and the agent is not pointed at it, outside a session | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-41` | the adapter lists what its agent reads by itself from the repository when a session starts | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-42` | every item has a fingerprint of its content; links are not entered, and those leading out are named | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-43` | limits of the list; past them an exception, never a part of the list | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-44` | names of items hold no values and no commands; only instructions carry text | [agent-adapters.md](../specs/agent-adapters.md) |
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MSG-3` | `can_stop` and `modes` in `service.ready` come from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
@@ -184,6 +193,8 @@ least:
 - **Modes** — the modes of the agent with their properties and descriptions, how each maps onto the
   agent's own settings, how the adapter checks that the agent took one and drops the grants of a
   session, and which rules of the agent's own settings are stronger than a mode (`ADAPTER-30`–`ADAPTER-39`).
+- **The configuration of the repository** — which files the agent reads by itself, from which folders, and
+  the items they become; where the agent's process runs before a session (`ADAPTER-40`–`ADAPTER-44`).
 - **What the agent asks** — how the agent's requests become requests for approval and their
   options, and which tool calls are reported (`ADAPTER-15`, `ADAPTER-16`).
 - **The answer of `<agent>`** — which forms of the agent's answers the adapter changes, and into
@@ -193,8 +204,8 @@ least:
 
 ## Decisions behind adapters
 
-- [ADR-0002](adr/0002-service-and-thin-clients.md), decision 5 — trusting the configuration of a
-  repository (`ADAPTER-9`).
+- [ADR-0002](adr/0002-service-and-thin-clients.md), decision 5, and
+  [ADR-0014](adr/0014-folder-trust.md) — trusting the working folder (`ADAPTER-40`–`ADAPTER-44`).
 - [ADR-0005](adr/0005-license-policy.md) — the licences of libraries.
 - [ADR-0007](adr/0007-agent-adapter-plugins.md) — adapters as plugins.
 - [ADR-0008](adr/0008-codex-cli-adapter.md) — the adapter `codex`, an example of one agent.
