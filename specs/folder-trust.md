@@ -127,12 +127,14 @@ trusted are asked about when the service next runs there.
   `TRUST-7`, with the adapter, the folder and the fingerprint of the configuration. Without `cursor` the
   service MUST list the configuration anew; the pages after the first MUST come from the same listing. A
   page MUST fit [`MSG-1`](conversation.md). When the adapter cannot list the configuration, the answer MUST be
-  `error` with the reason the adapter gives.
+  `error` with the reason the adapter gives. When an item does not fit a page alone, the answer MUST be
+  `error` too.
 - **TRUST-7.** The pages MUST hold every item that is new, changed or removed since the owner last trusted
   the pair, and the number of the others. They MUST be in the order of the kinds in [Item](#item), by path
   and name within a kind. When the owner never trusted the pair, when its folder is another (`TRUST-3`), or after
   `TRUST-10`, every item is new. An item of the kind `instructions` that is new or changed MUST carry its changed
-  lines; changes longer than 32 KiB MUST be cut and end with the line `[The rest of the changes was cut.]`.
+  lines; changes longer than 32 KiB, as they are written in the message, MUST be cut and end with the line
+  `[The rest of the changes was cut.]`.
 - **TRUST-8.** On `folder.trust.give`, the service MUST list the configuration anew and trust the pair only
   when the adapter, the folder and the fingerprint are the current ones; otherwise it MUST answer with
   `error` and trust nothing. A change MUST be sent to every connection as `folder.trust.changed`. Trusting a
@@ -140,6 +142,8 @@ trusted are asked about when the service next runs there.
 - **TRUST-9.** The service MUST keep in its data directory ([`FILE-3`](owner-commands.md)), for each pair
   the owner trusted, the folder with its file system and inode, the items with their fingerprints, the text
   of the instructions, the device and the time. It MUST NOT keep the value of an environment variable.
+  When the file that keeps this cannot be used, the service MUST write a warning, and every pair is
+  untrusted.
 - **TRUST-10.** When the owner revokes a device, the service MUST delete what `TRUST-9` keeps for every
   pair, whichever device trusted it. At start, it MUST do the same for trust given before the latest
   revocation of a device, so that a deletion that could not be saved is done then.
@@ -175,4 +179,4 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `TRUST-1`–`TRUST-11` | Nothing asks the owner to trust a folder. The schema has the messages of this file, but the service neither sends them nor accepts them, and `folder_trusted` is optional in it. | #128 |
+| `TRUST-1`–`TRUST-11` | Nothing asks the owner to trust a folder: the service can keep, check and compare trust, but does not use it. The schema has the messages of this file, but the service neither sends them nor accepts them, and `folder_trusted` is optional in it. | #128 |
