@@ -10,7 +10,7 @@ import {
   type SocketEvents,
   type Timers,
 } from "./connection";
-import type { AgentApprovalRequest, ProtocolMessage } from "./index";
+import type { AgentApprovalRequest, Mode, ProtocolMessage } from "./index";
 
 /** A socket the test drives by hand: it records what the client sends and plays the service. */
 class FakeSocket {
@@ -1035,5 +1035,183 @@ describe("toolKind", () => {
     }
     expect(toolKind("Execute")).toBe("other");
     expect(toolKind("")).toBe("other");
+  });
+});
+
+describe("the mode of the chat", () => {
+  const ask: Mode = {
+    id: "ask",
+    label: "Ask",
+    description: "Asks.",
+    unasked: ["read_command"],
+    decides: "owner",
+    bounded_by: "os_sandbox",
+    safe: true,
+    available: true,
+  };
+  const sandbox: Mode = { ...ask, id: "sandbox", label: "Sandbox", safe: false };
+  const full: Mode = {
+    ...ask,
+    id: "full",
+    label: "Full",
+    available: false,
+    unavailable_because: "home_folder",
+  };
+  const ready: ProtocolMessage = {
+    type: "service.ready",
+    can_stop: true,
+    markdown_version: "1.0",
+    modes: [ask, sandbox, full],
+    new_chat_mode: "ask",
+  };
+  const changedTo = (mode: string, session = "s1"): ProtocolMessage => ({
+    type: "session.changed",
+    summary: {
+      session_id: session,
+      title: "",
+      created_at: "2026-12-19T10:00:00Z",
+      last_turn_at: "2026-12-19T10:00:00Z",
+      state: "idle",
+      mode_id: mode,
+    },
+  });
+  const error = (message: string): ProtocolMessage => ({
+    type: "error",
+    session_id: "s1",
+    message,
+  });
+
+  async function connectWithModes(): Promise<Parts> {
+    const parts = await connect();
+    parts.socket.receive(ready);
+    parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: true });
+    return parts;
+  }
+
+  it("UI-27: a new chat is in the mode of service.ready, and every text carries it", async () => {
+    const { socket, connection } = await connectWithModes();
+    expect(connection.conversation.mode).toEqual({ modes: [ask, sandbox, full], current: ask });
+
+    connection.send("hi");
+    expect(socket.sent.at(-1)).toEqual({
+      type: "user.message",
+      session_id: "s1",
+      text: "hi",
+      mode_id: "ask",
+    });
+  });
+
+  it("UI-28: a change is shown once the service confirms it, and no text goes before that", async () => {
+    const { socket, connection } = await connectWithModes();
+
+    expect(connection.setMode("sandbox")).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({
+      type: "session.mode.set",
+      session_id: "s1",
+      mode_id: "sandbox",
+    });
+    expect(connection.conversation.mode?.current).toBe(connection.conversation.mode?.modes[0]);
+    expect(connection.conversation.canSend).toBe(false);
+    expect(connection.setMode("sandbox")).toBe(false);
+
+    socket.receive(changedTo("sandbox"));
+    expect(connection.conversation.mode?.current.id).toBe("sandbox");
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-28: a mode that is not there, not available or already set is not sent", async () => {
+    const { socket, connection } = await connectWithModes();
+    expect(connection.setMode("full")).toBe(false);
+    expect(connection.setMode("nothing")).toBe(false);
+    expect(connection.setMode("ask")).toBe(false);
+    socket.drop();
+    expect(connection.setMode("sandbox")).toBe(false);
+    expect(socket.sent).toEqual([]);
+  });
+
+  it("UI-30: a change during an answer keeps the mode of the answer until it ends", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.send("hi");
+    socket.receive(start("m1"));
+    connection.setMode("sandbox");
+    socket.receive(changedTo("sandbox"));
+    expect(connection.conversation.mode).toMatchObject({
+      current: { id: "sandbox" },
+      answering: { id: "ask" },
+    });
+
+    socket.receive(end("m1"));
+    expect(connection.conversation.mode?.answering).toBeUndefined();
+  });
+
+  it("UI-7: a refused change leaves the answer under way alone", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.send("hi");
+    socket.receive(start("m1"));
+    connection.setMode("sandbox");
+    socket.receive(error("The mode of the chat changes too often"));
+    expect(connection.conversation).toMatchObject({ canSend: false, canStop: true });
+    expect(connection.conversation.mode?.current.id).toBe("ask");
+
+    socket.receive(end("m1"));
+    expect(connection.conversation.canSend).toBe(true);
+    expect(connection.setMode("sandbox")).toBe(true);
+  });
+
+  it("UI-7: a refused change with no answer under way accepts input again", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.setMode("sandbox");
+    socket.receive(error("no"));
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-7: an answer that fails while a change is on its way still gives the input back", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.send("hi");
+    connection.setMode("sandbox");
+    socket.receive(error("The agent could not answer"));
+    socket.receive(changedTo("sandbox"));
+    expect(connection.conversation.canSend).toBe(true);
+
+    connection.send("again");
+    connection.setMode("ask");
+    socket.receive(error("The agent could not answer"));
+    socket.receive(error("The mode of the chat changes too often"));
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-31: the answer itself goes on in the mode of the option the owner chose", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.send("plan: go");
+    socket.receive(start("m1"));
+    socket.receive({
+      type: "agent.approval.request",
+      session_id: "s1",
+      message_id: "m1",
+      request_id: "r1",
+      kind: "other",
+      title: "Go on",
+      details: "",
+      options: [{ id: "go", label: "Go on", kind: "allow_once", mode_id: "sandbox" }],
+    });
+    connection.answer("r1", "go");
+    socket.receive(changedTo("sandbox"));
+
+    expect(connection.conversation.mode?.current.id).toBe("sandbox");
+    expect(connection.conversation.mode?.answering).toBeUndefined();
+  });
+
+  it("SES-27: a new connection starts in the mode of a new chat again", async () => {
+    const { socket, timers, connection } = await connectWithModes();
+    connection.setMode("sandbox");
+    socket.receive(changedTo("sandbox", "another"));
+    expect(connection.conversation.mode?.current.id).toBe("ask");
+    socket.receive(changedTo("sandbox"));
+
+    socket.drop();
+    await timers.fire();
+    socket.receive(ready);
+    socket.receive({ type: "session.started", session_id: "s2", can_stop: true });
+    expect(connection.conversation.mode?.current.id).toBe("ask");
   });
 });

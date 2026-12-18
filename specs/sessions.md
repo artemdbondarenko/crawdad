@@ -463,4 +463,5 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has the messages of this file, but the service neither sends them nor accepts them. | #108, #110 |
-| `SES-27`–`SES-35` | The rules of `SES-31` and `SES-32`, the mode of a chat in the registry and the file of `SES-34` are there, but nothing uses them: a chat has no mode of its own. The schema has the messages of modes, but the service neither sends them nor accepts them, and `mode_id` is optional in it. | #128 |
+| `SES-20`, `SES-25`, `SES-27`–`SES-30`, `SES-33` | A chat is a connection, so its mode lasts as long as the connection: it starts in the safe mode, is not written to the registry or a timeline, and `session.changed` goes to that connection only, without a title. A text without `mode_id` is accepted. | #110, #128 |
+| `SES-32`, `SES-34`, `SES-35` | No mode is kept, so there is none to check, to set for new chats or to reset. | #128 |

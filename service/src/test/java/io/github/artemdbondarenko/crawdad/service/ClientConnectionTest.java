@@ -22,10 +22,12 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageS
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.nio.charset.StandardCharsets;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -54,7 +56,8 @@ class ClientConnectionTest {
     /** Opens the connection; {@code canStop} is what the adapter says about stopping. */
     private void open(boolean canStop) {
         adapter.canStop = canStop;
-        connection = new ClientConnection(adapter, sent::add);
+        connection = new ClientConnection(adapter, Endpoints.safeModes(adapter), "laptop", InstantSource.system(),
+                sent::add);
         connection.open();
     }
 
@@ -64,7 +67,10 @@ class ClientConnectionTest {
         open(false);
 
         assertThat(adapter.sessionsStarted).isEqualTo(1);
-        assertThat(received()).containsExactly(new SessionStarted(SESSION, false));
+        ProtocolMessage.Mode asSetUp = new ProtocolMessage.Mode("default", "As the agent is set up",
+                "Crawdad does not know what the agent does without asking.", null, null, null, false, true, null);
+        assertThat(received()).containsExactly(
+                new ServiceReady(false, "1.0", List.of(asSetUp), "default", null), new SessionStarted(SESSION, false));
     }
 
     @Test
@@ -90,28 +96,13 @@ class ClientConnectionTest {
     }
 
     @Test
-    @Tag("ADAPTER-37")
-    void aChangeOfTheModeDoesNotReachTheClientYet() {
-        open(false);
-        sent.clear();
-        adapter.script = (listener, calls) -> {
-            listener.accept(new AgentEvent.Start("m1"));
-            listener.accept(new AgentEvent.ModeChanged("m1", "r1", "free"));
-            listener.accept(new AgentEvent.End("m1"));
-        };
-
-        say("plan");
-
-        assertThat(received()).containsExactly(new AgentMessageStart(SESSION, "m1"), new AgentMessageEnd(SESSION, "m1"));
-    }
-
-    @Test
     @Tag("MSG-3")
     @Tag("MSG-18")
     void tellsTheClientThatTheAgentCanStop() {
         open(true);
 
-        assertThat(received()).containsExactly(new SessionStarted(SESSION, true));
+        assertThat(received()).extracting(message -> message instanceof ServiceReady ready ? ready.canStop()
+                : ((SessionStarted) message).canStop()).containsExactly(true, true);
     }
 
     @Test
@@ -535,8 +526,8 @@ class ClientConnectionTest {
         connection.receive(ProtocolCodec.write(new AgentApprovalClosed(SESSION, "m1", "r1")));
 
         assertThat(errors()).containsExactly(
-                "A client may only send user.message, approval.answer and turn.stop",
-                "A client may only send user.message, approval.answer and turn.stop");
+                "A client may only send user.message, approval.answer, turn.stop and session.mode.set",
+                "A client may only send user.message, approval.answer, turn.stop and session.mode.set");
         assertThat(adapter.texts).isEmpty();
     }
 

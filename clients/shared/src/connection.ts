@@ -4,6 +4,9 @@ import type {
   ApprovalAnswer,
   ApprovalOption,
   CrawdadProtocolMessage as ProtocolMessage,
+  Mode,
+  ServiceReady,
+  SessionModeSet,
   TurnStop,
   UserMessage,
 } from "./generated/protocol";
@@ -136,6 +139,16 @@ type AgentEntry = Extract<ConversationEntry, { kind: "agent" }>;
 export const NEW_SESSION_NOTICE =
   "Reconnected — new session. The agent does not remember the messages above.";
 
+/** The modes of the agent and the one of the chat (`UI-27`, `UI-28`). */
+export interface ChatMode {
+  /** In the order of `service.ready`. */
+  modes: readonly Mode[];
+  /** The mode of the next text. */
+  current: Mode;
+  /** The mode of the answer under way, when it is another one (`UI-30`). */
+  answering?: Mode;
+}
+
 /** Everything a client shows; a new object on every change. */
 export interface Conversation {
   state: ConnectionState;
@@ -144,6 +157,8 @@ export interface Conversation {
   canSend: boolean;
   /** Connected, waiting for an answer, and the agent can stop it (`UI-15`): the page shows **Stop**. */
   canStop: boolean;
+  /** Absent until the service has told the modes. */
+  mode?: ChatMode;
 }
 
 /** Where the page came from, such as `location`. */
@@ -205,6 +220,14 @@ export class ServiceConnection {
   private waitingForAnswer = false;
   /** What `session.started` of this session said (`MSG-3`). */
   private agentCanStop = false;
+  private modes: readonly Mode[] = [];
+  private modeId: string | undefined;
+  /** The mode of the answer under way. */
+  private answerModeId: string | undefined;
+  /** The mode of the option the owner chose in a request: the answer goes on in it (`SES-33`). */
+  private chosenModeId: string | undefined;
+  /** A change of the mode the service has not confirmed; `refused` once an `error` came instead. */
+  private modeRequest: { id: string; refused: boolean } | undefined;
   private running = false;
   /** Bumped on every stop, so a device check or a socket of an earlier run is ignored. */
   private run = 0;
@@ -231,12 +254,28 @@ export class ServiceConnection {
   }
 
   get conversation(): Conversation {
-    return {
+    const conversation: Conversation = {
       state: this.state,
       entries: this.entries.map(copy),
-      canSend: this.state === "connected" && !this.waitingForAnswer,
+      // A text carries the mode the owner sees, so it waits until a change of it is confirmed (`SES-30`).
+      canSend: this.state === "connected" && !this.waitingForAnswer && !this.changingMode,
       canStop: this.state === "connected" && this.waitingForAnswer && this.agentCanStop,
     };
+    const current = this.mode(this.modeId);
+    if (current) {
+      conversation.mode = { modes: this.modes, current };
+      const answering = this.waitingForAnswer ? this.mode(this.answerModeId) : undefined;
+      if (answering && answering !== current) conversation.mode.answering = answering;
+    }
+    return conversation;
+  }
+
+  private mode(id: string | undefined): Mode | undefined {
+    return this.modes.find((mode) => mode.id === id);
+  }
+
+  private get changingMode(): boolean {
+    return this.modeRequest !== undefined && !this.modeRequest.refused;
   }
 
   /** Calls `listener` on every change; returns the function that stops it. */
@@ -249,6 +288,8 @@ export class ServiceConnection {
   send(text: string): boolean {
     if (!this.conversation.canSend || this.sessionId === undefined) return false;
     const message: UserMessage = { type: "user.message", session_id: this.sessionId, text };
+    if (this.modeId !== undefined) message.mode_id = this.modeId;
+    this.answerModeId = this.modeId;
     this.socket?.send(JSON.stringify(message));
     this.entries.push({ kind: "user", text });
     this.waitingForAnswer = true;
@@ -266,7 +307,9 @@ export class ServiceConnection {
     if (request?.state !== "open" || this.sessionId === undefined || this.state !== "connected") {
       return false;
     }
-    if (!request.options.some((option) => option.id === optionId)) return false;
+    const option = request.options.find((item) => item.id === optionId);
+    if (!option) return false;
+    this.chosenModeId = option.mode_id;
     const message: ApprovalAnswer = {
       type: "approval.answer",
       session_id: this.sessionId,
@@ -285,6 +328,27 @@ export class ServiceConnection {
     if (!this.conversation.canStop || this.sessionId === undefined) return false;
     const message: TurnStop = { type: "turn.stop", session_id: this.sessionId };
     this.socket?.send(JSON.stringify(message));
+    return true;
+  }
+
+  /**
+   * Asks the service for another mode of the chat, for the texts to come (`UI-28`); the conversation
+   * shows it once the service confirms. False, and nothing sent, when the mode is not one the owner can
+   * choose now. A free mode is for the caller to confirm first (`UI-29`).
+   */
+  setMode(modeId: string): boolean {
+    if (this.sessionId === undefined || this.state !== "connected" || this.changingMode) {
+      return false;
+    }
+    if (modeId === this.modeId || !this.mode(modeId)?.available) return false;
+    const message: SessionModeSet = {
+      type: "session.mode.set",
+      session_id: this.sessionId,
+      mode_id: modeId,
+    };
+    this.modeRequest = { id: modeId, refused: false };
+    this.socket?.send(JSON.stringify(message));
+    this.changed();
     return true;
   }
 
@@ -346,6 +410,8 @@ export class ServiceConnection {
     this.sessionId = undefined;
     this.waitingForAnswer = false;
     this.agentCanStop = false;
+    this.modeRequest = undefined;
+    this.chosenModeId = undefined;
     // The events of this socket are ignored from now on, so an unfinished answer cannot grow again,
     // and its requests can no longer be answered.
     for (const entry of this.entries) {
@@ -392,6 +458,13 @@ export class ServiceConnection {
       return;
     }
     switch (message.type) {
+      case "service.ready":
+        this.ready(message);
+        break;
+      case "session.changed":
+        if (message.summary.session_id !== this.sessionId) return;
+        this.modeChanged(message.summary.mode_id);
+        break;
       case "session.started":
         if (this.hadSession) this.entries.push({ kind: "notice", text: NEW_SESSION_NOTICE });
         this.hadSession = true;
@@ -428,13 +501,13 @@ export class ServiceConnection {
       }
       case "error":
         this.entries.push({ kind: "error", text: message.message });
-        if (this.waitingForAnswer) {
-          // The answer failed (`MSG-9`): nothing can answer its requests any more.
-          for (const entry of this.entries) {
-            if (entry.kind === "agent" && !entry.complete) closeRequests(entry);
-          }
+        if (this.modeRequest && !this.modeRequest.refused && this.waitingForAnswer) {
+          // Taken as the answer to the change of the mode; modeChanged() tells when it was not.
+          this.modeRequest.refused = true;
+          break;
         }
-        this.waitingForAnswer = false;
+        this.modeRequest = undefined;
+        this.answerFailed();
         break;
       case "user.message":
       case "approval.answer":
@@ -443,6 +516,36 @@ export class ServiceConnection {
         return;
     }
     this.changed();
+  }
+
+  private ready(message: ServiceReady): void {
+    this.modes = message.modes ?? [];
+    // A new session starts in this mode, whatever the one before was in.
+    this.modeId = message.new_chat_mode;
+  }
+
+  private modeChanged(modeId: string | undefined): void {
+    if (modeId === undefined) return;
+    this.modeId = modeId;
+    if (this.chosenModeId === modeId) {
+      this.answerModeId = modeId;
+      this.chosenModeId = undefined;
+    }
+    if (this.modeRequest?.id !== modeId) return;
+    const { refused } = this.modeRequest;
+    this.modeRequest = undefined;
+    // The service did change the mode, so the error that came before was about the answer.
+    if (refused) this.answerFailed();
+  }
+
+  /** The answer failed (`MSG-9`): nothing can answer its requests any more. */
+  private answerFailed(): void {
+    if (this.waitingForAnswer) {
+      for (const entry of this.entries) {
+        if (entry.kind === "agent" && !entry.complete) closeRequests(entry);
+      }
+    }
+    this.waitingForAnswer = false;
   }
 
   /** The answer with this id, created on its first event. */
@@ -459,6 +562,8 @@ export class ServiceConnection {
     entry.complete = true;
     closeRequests(entry);
     this.waitingForAnswer = false;
+    this.chosenModeId = undefined;
+    if (this.modeRequest?.refused) this.modeRequest = undefined;
   }
 
   /** A tool call starts, or a known one changes in place (`UI-14`). */

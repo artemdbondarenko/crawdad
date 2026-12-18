@@ -259,7 +259,7 @@ class HandshakeAuthTest {
     @Test
     @Tag("MSG-14")
     void anEndpointClosedBeforeItOpensClosesOnOpenWithoutAConversation() {
-        CrawdadServer.Endpoint endpoint = new CrawdadServer.Endpoint(adapter, new ConnectionRegistry(), "id", Schedulers.idle(),
+        CrawdadServer.Endpoint endpoint = Endpoints.of(adapter, new ConnectionRegistry(), "id", Schedulers.idle(),
                 CrawdadServer.Heartbeat.DEFAULT);
         List<String> closes = new ArrayList<>();
 
@@ -273,7 +273,7 @@ class HandshakeAuthTest {
     @Test
     @Tag("MSG-14")
     void anOpenEndpointClosesItsSession() {
-        CrawdadServer.Endpoint endpoint = new CrawdadServer.Endpoint(adapter, new ConnectionRegistry(), "id", Schedulers.idle(),
+        CrawdadServer.Endpoint endpoint = Endpoints.of(adapter, new ConnectionRegistry(), "id", Schedulers.idle(),
                 CrawdadServer.Heartbeat.DEFAULT);
         List<String> closes = new ArrayList<>();
         endpoint.onWebSocketOpen(session(closes));
@@ -293,7 +293,7 @@ class HandshakeAuthTest {
     @Tag("MSG-14")
     void aClosedEndpointLeavesTheRegistry() {
         ConnectionRegistry registry = new ConnectionRegistry();
-        CrawdadServer.Endpoint endpoint = new CrawdadServer.Endpoint(adapter, registry, "id", Schedulers.idle(),
+        CrawdadServer.Endpoint endpoint = Endpoints.of(adapter, registry, "id", Schedulers.idle(),
                 CrawdadServer.Heartbeat.DEFAULT);
         registry.register("id", endpoint);
         AtomicBoolean completed = new AtomicBoolean();

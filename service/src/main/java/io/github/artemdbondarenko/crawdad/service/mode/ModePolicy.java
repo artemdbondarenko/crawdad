@@ -48,6 +48,11 @@ public final class ModePolicy {
         this.pairingConfirmed = pairingConfirmed;
     }
 
+    /** The modes of the adapter, in its order. */
+    public List<Mode> modes() {
+        return modes;
+    }
+
     /** Why {@code mode} is not available; empty when it is. */
     public Optional<Reason> unavailable(Mode mode) {
         if (!mode.free() || asSetUp()) {

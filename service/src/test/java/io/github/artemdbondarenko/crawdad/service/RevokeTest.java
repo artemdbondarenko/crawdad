@@ -429,7 +429,13 @@ class RevokeTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
+        /** The next message after {@code service.ready}, which every connection starts with. */
         ProtocolMessage next() throws InterruptedException {
+            ProtocolMessage message = first();
+            return message instanceof ProtocolMessage.ServiceReady ? first() : message;
+        }
+
+        private ProtocolMessage first() throws InterruptedException {
             String frame = frames.poll(5, TimeUnit.SECONDS);
             assertThat(frame).as("a message from the service within 5 s").isNotNull();
             return ProtocolCodec.read(frame);

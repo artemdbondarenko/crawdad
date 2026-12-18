@@ -1,0 +1,70 @@
+/*
+ * The mode widget: the mode of the chat, the list to change it and the warning before a free mode. Like
+ * every widget it takes its values from the tokens of base (STYLE-3).
+ */
+[data-role="mode-line"],
+[data-role="mode-next"],
+[data-role="mode-description"],
+[data-role="mode-unavailable"],
+[data-role="mode-confirm-title"] {
+  margin: calc(var(--cd-space) / 2) 0;
+  overflow-wrap: anywhere;
+}
+
+/* A mode that lets something go without the owner stands out from a safe one. */
+[data-role="mode-label"][data-free],
+[data-role="mode-choice"][data-free] {
+  color: var(--cd-color-notice);
+}
+
+[data-role="mode-next"],
+[data-role="mode-confirm-title"] {
+  font-weight: bold;
+}
+
+[data-role="mode-list"] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+[data-role="mode-list"] > li {
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  margin: var(--cd-space) 0;
+  padding: var(--cd-space);
+}
+
+[data-role="mode-choice"] {
+  font-weight: bold;
+}
+
+[data-role="mode-choice"][aria-current="true"] {
+  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+}
+
+[data-role="mode-choice"]:disabled {
+  opacity: 0.5;
+}
+
+[data-role="mode-properties"] {
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.85);
+  margin: 0;
+  padding-left: calc(var(--cd-space) * 2);
+}
+
+[data-role="mode-unavailable"] {
+  color: var(--cd-color-error);
+}
+
+[data-role="mode-confirm"] {
+  border: var(--cd-border-width) solid var(--cd-color-notice);
+  border-radius: var(--cd-radius);
+  margin: var(--cd-space) 0;
+  padding: var(--cd-space);
+}
+
+[data-role="mode-confirm"] button {
+  margin-right: var(--cd-space);
+}

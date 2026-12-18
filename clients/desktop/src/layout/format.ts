@@ -11,6 +11,7 @@ export const WIDGET_IDS = [
   "new-chat",
   "pairing",
   "conversation",
+  "mode",
   "composer",
 ] as const;
 

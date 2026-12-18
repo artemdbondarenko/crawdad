@@ -1,5 +1,6 @@
 package io.github.artemdbondarenko.crawdad.service;
 
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.CannotListenException;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.NetworkCertificate;
 import io.github.artemdbondarenko.crawdad.service.ServiceConfig.RefusedOptionException;
@@ -13,6 +14,7 @@ import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry.UnusableRegistryException;
 import io.github.artemdbondarenko.crawdad.service.log.LogLine;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
+import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
@@ -44,8 +46,10 @@ import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Entry point of the service:
@@ -247,13 +251,20 @@ public final class CrawdadService {
             // TODO #110: hand the registry to the server once chats are entries of it.
             SessionRegistry.open(JsonSessionStore.in(data));
             AgentAdapters.Chosen agent = chooseAgent(config, data);
+            ModePolicy modes = new ModePolicy(Mode.checked(agent.adapter().modes()), agent.workingDirectory(),
+                    data.data(), Path.of(System.getProperty("user.home")));
+            LOG.log(Level.INFO, "Modes of the agent: " + modes.modes().stream()
+                    .map(mode -> mode.id() + " (" + modes.unavailable(mode)
+                            .map(reason -> "not available: " + reason.name().toLowerCase(Locale.ROOT))
+                            .orElse("available") + ")")
+                    .collect(Collectors.joining(", ")));
             Optional<OwnPackage> ui = UiPackages.choose(data.ui());
             ConnectionRegistry connections = new ConnectionRegistry();
             PairingCodes codes = new PairingCodes();
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
-                        connections, codes, ui);
+                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, modes);
             } catch (Exception e) {
                 control.close();
                 throw e;

@@ -1,6 +1,7 @@
 import type { WidgetId } from "../layout/format";
 import { ComposerWidget } from "./composer";
 import { ConversationWidget } from "./conversation";
+import { ModeWidget } from "./mode";
 import { NewChatWidget } from "./new-chat";
 import { PairingWidget } from "./pairing";
 import { StatusWidget } from "./status";
@@ -14,6 +15,7 @@ export const WIDGETS: Readonly<Record<WidgetId, { tag: string; type: new () => W
   "new-chat": { tag: "cd-new-chat", type: NewChatWidget },
   pairing: { tag: "cd-pairing", type: PairingWidget },
   conversation: { tag: "cd-conversation", type: ConversationWidget },
+  mode: { tag: "cd-mode", type: ModeWidget },
   composer: { tag: "cd-composer", type: ComposerWidget },
 };
 

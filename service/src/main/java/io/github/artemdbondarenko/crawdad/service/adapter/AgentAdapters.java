@@ -203,15 +203,6 @@ public final class AgentAdapters {
         return chosen;
     }
 
-    /**
-     * The id of the mode a session of {@code adapter} runs in until the owner can choose one: the safe mode, or the
-     * only one of an adapter that reports none ({@code ADAPTER-38}).
-     */
-    public static String startingMode(AgentAdapter adapter) {
-        List<Mode> modes = Mode.checked(adapter.modes());
-        return modes.stream().filter(Mode::safe).findFirst().orElse(modes.getFirst()).id();
-    }
-
     /** The adapters in the jars of {@code folder}, read from their manifests without loading a class. */
     private static List<Found> jarsIn(Path folder, Consumer<String> warn) throws IOException {
         List<Found> found = new ArrayList<>();

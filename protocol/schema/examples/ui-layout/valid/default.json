@@ -21,6 +21,7 @@
               ],
               "chat": [
                 "conversation",
+                "mode",
                 "composer"
               ]
             }

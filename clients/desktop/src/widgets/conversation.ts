@@ -1,4 +1,11 @@
-import type { AnswerItem, Conversation, ConversationEntry } from "@crawdad/shared";
+import {
+  isFree,
+  type AnswerItem,
+  type ApprovalOption,
+  type Conversation,
+  type ConversationEntry,
+  type Mode,
+} from "@crawdad/shared";
 import {
   CUT_LINE,
   detailsPieces,
@@ -9,6 +16,7 @@ import {
   withoutCut,
   type Piece,
 } from "../details";
+import { confirmElement, propertiesElement } from "./mode-parts";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /** UI-19: the label each entry starts with; it comes from the kind of the entry, never from its text. */
@@ -19,10 +27,21 @@ const KIND_LABELS: Record<ConversationEntry["kind"], string> = {
   error: "Error",
 };
 
+/** What the requests of an answer need besides themselves: the modes, and how an option is chosen. */
+interface Choices {
+  readonly modes: readonly Mode[];
+  /** The option whose free mode the owner is asked to confirm (`UI-31`). */
+  readonly confirming: { requestId: string; optionId: string } | undefined;
+  choose(requestId: string, option: ApprovalOption): void;
+  confirm(requestId: string, optionId: string): void;
+  cancel(): void;
+}
+
 /** `conversation`: the entries with their tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`). */
 export class ConversationWidget extends Widget {
   private readonly list = this.ownerDocument.createElement("ol");
   private connection: ChatConnection | undefined;
+  private confirming: Choices["confirming"];
 
   protected build({ connection }: WidgetContext): void {
     this.connection = connection;
@@ -34,10 +53,35 @@ export class ConversationWidget extends Widget {
     const connection = this.connection;
     if (!connection) return;
     const doc = this.ownerDocument;
+    const choices = this.choices(connection, conversation.mode?.modes ?? []);
     this.list.replaceChildren(
-      ...conversation.entries.map((entry) => entryElement(doc, entry, connection)),
+      ...conversation.entries.map((entry) => entryElement(doc, entry, choices)),
     );
     this.list.hidden = PAIRING_STATES.has(conversation.state);
+  }
+
+  private choices(connection: ChatConnection, modes: readonly Mode[]): Choices {
+    const ask = (confirming: Choices["confirming"]): void => {
+      this.confirming = confirming;
+      this.show(connection.conversation);
+    };
+    const confirm = (requestId: string, optionId: string): void => {
+      this.confirming = undefined;
+      connection.answer(requestId, optionId);
+    };
+    return {
+      modes,
+      confirming: this.confirming,
+      choose: (requestId, option) => {
+        if (option.mode_id === undefined) return confirm(requestId, option.id);
+        const mode = modes.find(({ id }) => id === option.mode_id);
+        if (mode && !isFree(mode)) return confirm(requestId, option.id);
+        // A mode the client was not told of cannot be explained, so it is never sent.
+        if (mode) ask({ requestId, optionId: option.id });
+      },
+      confirm,
+      cancel: () => ask(undefined),
+    };
   }
 }
 
@@ -46,11 +90,7 @@ export class ConversationWidget extends Widget {
  * calls and requests first (`UI-12`, `UI-14`), then its text; everything the agent sent is a text node,
  * never markup (`UI-11`).
  */
-function entryElement(
-  doc: Document,
-  entry: ConversationEntry,
-  connection: ChatConnection,
-): HTMLLIElement {
+function entryElement(doc: Document, entry: ConversationEntry, choices: Choices): HTMLLIElement {
   const item = doc.createElement("li");
   item.dataset["kind"] = entry.kind;
   item.append(mark(doc, "kind-label", KIND_LABELS[entry.kind]));
@@ -58,7 +98,7 @@ function entryElement(
     item.append(entry.text);
     return item;
   }
-  item.append(...entry.items.map((part) => answerItemElement(doc, part, connection)), entry.text);
+  item.append(...entry.items.map((part) => answerItemElement(doc, part, choices)), entry.text);
   if (entry.interrupted) {
     // Cut off by a lost connection: marked, and no longer shown as still arriving (UI-9).
     item.dataset["interrupted"] = "";
@@ -86,11 +126,7 @@ function mark(doc: Document, role: string, text: string): HTMLSpanElement {
  * (`UI-12`); allowing buttons and declining ones differ by `data-option-kind`. Once the request is answered or
  * closed, all its buttons are disabled and the chosen one is marked (`UI-13`).
  */
-function answerItemElement(
-  doc: Document,
-  part: AnswerItem,
-  connection: ChatConnection,
-): HTMLElement {
+function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): HTMLElement {
   if (part.kind === "tool") {
     const line = doc.createElement("div");
     line.dataset["role"] = "tool";
@@ -137,8 +173,28 @@ function answerItemElement(
       choice.dataset["chosen"] = "";
       choice.setAttribute("aria-pressed", "true");
     }
-    choice.addEventListener("click", () => connection.answer(part.requestId, option.id));
+    choice.addEventListener("click", () => choices.choose(part.requestId, option));
     options.append(choice);
+    const mode = choices.modes.find(({ id }) => id === option.mode_id);
+    if (mode) {
+      // UI-31: what the option changes besides answering the request.
+      const changes = doc.createElement("div");
+      changes.dataset["role"] = "option-mode";
+      changes.append(`Mode: ${mode.label}`, propertiesElement(doc, mode));
+      options.append(changes);
+      const { confirming } = choices;
+      const asked = confirming?.requestId === part.requestId && confirming.optionId === option.id;
+      if (asked && part.state === "open") {
+        options.append(
+          confirmElement(
+            doc,
+            mode,
+            () => choices.confirm(part.requestId, option.id),
+            () => choices.cancel(),
+          ),
+        );
+      }
+    }
   }
   box.append(options);
   return box;
