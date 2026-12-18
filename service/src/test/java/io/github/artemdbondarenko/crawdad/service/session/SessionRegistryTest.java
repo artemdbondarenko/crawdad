@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -76,7 +77,8 @@ class SessionRegistryTest {
     }
 
     private static SessionEntry entry(String id, SessionState state) {
-        return new SessionEntry(id, "fake", "/src/a", null, "title of " + id, AT, AT, state);
+        return new SessionEntry(id, "fake", "/src/a", null, "title of " + id, AT, AT, state,
+                new ChosenMode("sandbox", "d1", AT));
     }
 
     /** A store in memory that remembers every save. */

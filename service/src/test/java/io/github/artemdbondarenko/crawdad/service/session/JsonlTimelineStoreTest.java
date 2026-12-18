@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Agent;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Approval;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.End;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Mode;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Note;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Option;
@@ -15,6 +17,7 @@ import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.User;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.TimelineFullException;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.TimelinePage;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
+import io.github.artemdbondarenko.crawdad.service.storage.JsonText;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -100,7 +103,10 @@ class JsonlTimelineStoreTest {
                 new Agent("m2", "half", null, AT),
                 new Note(NoteKind.INTERRUPTED, AT),
                 new Note(NoteKind.NO_CLIENT, AT),
-                new Note(NoteKind.DEVICE_REVOKED, AT));
+                new Note(NoteKind.DEVICE_REVOKED, AT),
+                new Mode("sandbox", ChangedBy.OWNER, "Phone", AT),
+                new Mode("sandbox", ChangedBy.AGENT, "Phone", AT),
+                new Mode("ask", ChangedBy.RESET, null, AT));
         for (TimelineEntry entry : entries) {
             store.append(CHAT, entry);
         }
@@ -121,6 +127,23 @@ class JsonlTimelineStoreTest {
                 "{\"entry\":\"user\",\"text\":\"hello\",\"at\":\"2026-12-12T10:00:00Z\"}\n"
                         + "{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"You said: hello\",\"end\":\"stopped\","
                         + "\"at\":\"2026-12-12T10:00:00Z\"}\n");
+    }
+
+    @Test
+    @Tag("SES-16")
+    void aChangeOfTheModeNamesItsDeviceAndAResetHasNone() throws IOException {
+        store.append(CHAT, new Mode("sandbox", ChangedBy.OWNER, "Phone", AT));
+        store.append(CHAT, new Mode("ask", ChangedBy.RESET, null, AT));
+
+        assertThat(Files.readString(directory.resolve(CHAT + ".jsonl"))).isEqualTo(
+                "{\"entry\":\"mode\",\"mode_id\":\"sandbox\",\"by\":\"owner\",\"device\":\"Phone\","
+                        + "\"at\":\"2026-12-12T10:00:00Z\"}\n"
+                        + "{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"reset\","
+                        + "\"at\":\"2026-12-12T10:00:00Z\"}\n");
+        assertThatThrownBy(() -> new Mode("ask", ChangedBy.RESET, "Phone", AT))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Mode("ask", ChangedBy.AGENT, null, AT))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -207,9 +230,9 @@ class JsonlTimelineStoreTest {
 
     @Test
     void partsAreCutBetweenCodePoints() {
-        assertThat(JsonlTimelineStore.parts("a😀b", 4)).containsExactly("a", "😀", "b");
-        assertThat(JsonlTimelineStore.parts("", 4)).containsExactly("");
-        assertThat(JsonlTimelineStore.parts("abcdef", 3)).containsExactly("abc", "def");
+        assertThat(JsonText.parts("a😀b", 4)).containsExactly("a", "😀", "b");
+        assertThat(JsonText.parts("", 4)).containsExactly("");
+        assertThat(JsonText.parts("abcdef", 3)).containsExactly("abc", "def");
     }
 
     @Test
@@ -219,7 +242,7 @@ class JsonlTimelineStoreTest {
                 0x800, 0xfffd, 0x10000, 0x1f600}) {
             int written = JSON.writeValueAsBytes(new String(Character.toChars(codePoint))).length - 2;
 
-            assertThat(JsonlTimelineStore.jsonBytes(codePoint)).as("U+%04X", codePoint).isEqualTo(written);
+            assertThat(JsonText.jsonBytes(codePoint)).as("U+%04X", codePoint).isEqualTo(written);
         }
     }
 

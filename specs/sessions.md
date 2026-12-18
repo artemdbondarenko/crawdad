@@ -382,7 +382,8 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
 - **SES-34.** `settings.new_chat_mode.set` MUST set the mode of a new chat for the adapter and the
   working folder of this run only, under the checks of `SES-28` but without its limit. It MUST NOT
   change the mode of any chat. The service MUST keep it in its data directory with the device and the
-  time, write it to the log and send `settings.changed` to every connection.
+  time, write it to the log and send `settings.changed` to every connection. When the file that keeps
+  these modes cannot be used, the service MUST write a warning and go on as if none was set.
 - **SES-35.** When the owner revokes a device, the service MUST set every free mode of a chat or of a
   new chat of this adapter, in every working folder, to the safe mode, and clear every mode of another
   adapter, whose modes it does not know, which `SES-32` then reads as the safe mode. It MUST stop every
@@ -462,4 +463,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has the messages of this file, but the service neither sends them nor accepts them. | #108, #110 |
-| `SES-27`–`SES-35` | The service has no modes; the adapter applies one of its own. The schema has the messages of modes, but the service neither sends them nor accepts them, and `mode_id` is optional in it. | #128 |
+| `SES-27`–`SES-35` | The rules of `SES-31` and `SES-32`, the mode of a chat in the registry and the file of `SES-34` are there, but nothing uses them: a chat has no mode of its own. The schema has the messages of modes, but the service neither sends them nor accepts them, and `mode_id` is optional in it. | #128 |
