@@ -3,11 +3,13 @@ package io.github.artemdbondarenko.crawdad.codex;
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -762,6 +764,17 @@ final class CodexAdapter implements AgentAdapter {
     @Override
     public boolean executesRepositoryConfiguration() {
         return true;
+    }
+
+    /**
+     * A stand-in for the list of {@code ADAPTER-41}: the working folder as one item that is not checked, always the
+     * same. An empty list would tell the owner that Codex reads nothing there.
+     */
+    @Override
+    public List<ConfigurationItem> repositoryConfiguration() {
+        // TODO GH-136: list what Codex reads, with fingerprints that change with it.
+        return List.of(new ConfigurationItem(".", ConfigurationItem.Kind.SETTINGS, null,
+                ConfigurationItem.fingerprintOf("not listed".getBytes(StandardCharsets.UTF_8)), null, false, null));
     }
 
     /**

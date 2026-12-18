@@ -953,6 +953,18 @@ class CodexAdapterTest {
     }
 
     @Test
+    @Tag("ADAPTER-42")
+    void itSaysThatWhatCodexReadsIsNotChecked() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        assertThat(adapter.repositoryConfiguration()).singleElement().satisfies(item -> {
+            assertThat(item.path()).isEqualTo(".");
+            assertThat(item.checked()).isFalse();
+        });
+        assertThat(adapter.repositoryConfiguration()).isEqualTo(adapter.repositoryConfiguration());
+    }
+
+    @Test
     @Tag("CODEX-3")
     void codexThatIsNotSignedInRefusesTheStart() {
         assertThatThrownBy(() -> start("not-signed-in")).isInstanceOf(AdapterStartException.class)
