@@ -137,6 +137,8 @@ Covers: `LOG-3`.
 | The owner trusts the working folder | INFO | adapter, working folder, number of items, fingerprint of the configuration, device | — | `TRUST-8`, `TRUST-11` |
 | The working folder is no longer trusted | INFO | adapter, working folder, why: changed, another folder, revoked device or not listed; number of items and fingerprint when listed | — | `TRUST-5`, `TRUST-11` |
 | Trust is taken back | INFO | number of folders, at revocation or at start | — | `TRUST-10` |
+| The file of the modes of new chats or of trusted folders cannot be used | WARNING | file, why | — | `SES-34`, `TRUST-9` |
+| Trust taken back cannot be saved | WARNING | the failure | — | `TRUST-10` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
