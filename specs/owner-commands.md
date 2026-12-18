@@ -383,7 +383,8 @@ Covers: `CA-5`.
   commands MUST find the socket the same way, without the warning.
 - **FILE-3.** The data directory holds the device registry, the registry of chats and their
   timelines ([`SES-1`, `SES-16`](sessions.md)) — the owner's texts and the agent's answers, commands,
-  paths and output —, the modes of new chats ([`SES-34`](sessions.md)) and, once created ([`TLS-7`](network.md)), the service's own root certificate
+  paths and output —, the modes of new chats ([`SES-34`](sessions.md)), the folders the owner
+  trusted with what the agent reads there ([`TRUST-9`](folder-trust.md)) and, once created ([`TLS-7`](network.md)), the service's own root certificate
   and its private key in `tls/`.
   Deleting `tls/` deletes the root ([`TLS-10`](network.md)). The format of the files and the names
   of the files are not part of the contract.
@@ -461,8 +462,8 @@ Covers: `CA-5`.
 - **DEV-6.** `crawdad revoke <name>` MUST revoke the active device with exactly that name; names are
   compared with case. From then on its key MUST be refused on every address
   ([`KEY-6`](pairing.md), [`WS-5`](conversation.md)), and its open connections MUST be closed
-  ([`MSG-14`](conversation.md)), and every free mode MUST go back to the safe one
-  ([`SES-35`](sessions.md)). The command MUST say that the device was revoked and exit with code
+  ([`MSG-14`](conversation.md)), every free mode MUST go back to the safe one
+  ([`SES-35`](sessions.md)), and no folder stays trusted ([`TRUST-10`](folder-trust.md)). The command MUST say that the device was revoked and exit with code
   `0`.
 - **DEV-7.** When no active device has the name, `crawdad revoke` MUST revoke nothing and exit with
   code `1`. If a revoked device has the name, it MUST say that the device was already revoked, and
@@ -503,5 +504,5 @@ both ends ship in the same program.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
-| `DEV-6` | Revoking a device changes no mode: there are none. | #128 |
-| `FILE-3` | The data directory holds no timelines, and no modes of new chats, and the registry of chats only once a chat is written to it, which nothing does yet. | #108 |
+| `DEV-6` | Revoking a device changes no mode and no trust: there are none. | #128 |
+| `FILE-3` | The data directory holds no timelines, no modes of new chats and no trusted folders, and the registry of chats only once a chat is written to it, which nothing does yet. | #108 |

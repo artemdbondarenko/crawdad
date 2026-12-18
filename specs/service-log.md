@@ -134,6 +134,9 @@ Covers: `LOG-3`.
 | Free modes are reset | INFO | number of chats and settings reset, at revocation or at start | — | `SES-35` |
 | The modes of the adapter at start | INFO | id of each mode, available or why not | — | `SES-31` |
 | A mode of a chat or a setting is taken as the safe one | INFO | chat or setting, the id that was there | — | `SES-32` |
+| The owner trusts the working folder | INFO | adapter, working folder, number of items, fingerprint of the configuration, device | — | `TRUST-8`, `TRUST-11` |
+| The working folder is no longer trusted | INFO | adapter, working folder, why: changed, another folder, revoked device or not listed; number of items and fingerprint when listed | — | `TRUST-5`, `TRUST-11` |
+| Trust is taken back | INFO | number of folders, at revocation or at start | — | `TRUST-10` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
@@ -164,4 +167,4 @@ Covers: `LOG-3`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LOG-2` | The events of chats (`SES-*`) are not written: there are no chats. | #108 |
-| `LOG-2` | The events of modes are not written: there are no modes. | #128 |
+| `LOG-2` | The events of modes and of trust are not written: there are none. | #128 |

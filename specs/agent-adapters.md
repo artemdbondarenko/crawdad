@@ -37,11 +37,9 @@ How to write, build and test an adapter, with a checklist of the rules it follow
 - **An agent working in a folder the owner did not mean.** The working folder is the one the owner
   started the service in or named with `--workdir`, it must exist, and the log says which it is
   (`ADAPTER-10`, `ADAPTER-12`).
-- **Repository configuration running unnoticed.** Every adapter says whether it executes
-  configuration found in the repository it works in (`ADAPTER-9`), which the service needs to ask
-  the owner to trust a repository ([ADR-0002](../docs/adr/0002-service-and-thin-clients.md),
-  decision 5).
-
+- **Repository configuration running unnoticed.** An adapter starts nothing in the working folder before
+  the owner trusts it (`ADAPTER-40`), and lists what its agent reads there (`ADAPTER-41`), so the owner
+  sees it and is asked again when it changes ([Trust in the working folder](folder-trust.md)).
 - **An adapter that allows what the owner did not.** An adapter passes every request for approval of
   its agent to the owner, with the agent's own options, and never allows a call by itself
   (`ADAPTER-15`); the service passes every option on and remembers none
@@ -272,9 +270,9 @@ Covers: `ADAPTER-35`, [`MSG-9`](conversation.md).
 ### What an adapter tells the service
 
 - **ADAPTER-9.** An adapter MUST report whether it executes configuration found in the repository it
-  works in — hooks, MCP servers, permission rules, environment variables in its settings
-  ([ADR-0002](../docs/adr/0002-service-and-thin-clients.md), decision 5). The service MUST ask this
-  once, when it creates the adapter at start.
+  works in — hooks, MCP servers, permission rules, environment variables in its settings. The service
+  MUST ask this once, when it creates the adapter at start, and writes it to its log (`ADAPTER-10`).
+  Whether the owner is asked to trust the folder MUST NOT depend on it ([`TRUST-1`](folder-trust.md)).
 - **ADAPTER-10.** At start the service MUST write an INFO entry with the name of the adapter, where
   it comes from — "built in" or the path of its jar — the working folder (`ADAPTER-12`), and what it
   reported for `ADAPTER-9`.
@@ -289,8 +287,8 @@ Covers: `ADAPTER-35`, [`MSG-9`](conversation.md).
   `--workdir <path>`, or, without it, the current folder of the service. The service MUST make it an
   absolute path with symbolic links resolved, and MUST refuse to start, with the path, when it does
   not exist or is not a directory. It MUST give the folder to the adapter when it creates it
-  ([Adapter interface](#adapter-interface)), and MUST NOT create or change it. An adapter that has no
-  use for a folder, such as the fake agent, ignores it.
+  ([Adapter interface](#adapter-interface)), and MUST NOT create or change it. What the
+  adapter may do with the folder before the owner trusts it is in `ADAPTER-40`.
 
 ### Sessions, requests and stopping
 
@@ -386,6 +384,33 @@ keep to them. Why is in [ADR-0013](../docs/adr/0013-approval-modes.md).
 - **ADAPTER-39.** A mode MUST keep its meaning across versions of the adapter: when what goes without
   asking, who decides or what confines the agent changes, the mode MUST get a new id.
 
+### The configuration of the repository
+
+What an agent reads from the folder it works in is known to its adapter only. The service asks the
+adapter for it, and the owner trusts it or does not ([Trust in the working folder](folder-trust.md)).
+
+- **ADAPTER-40.** The service starts and resumes sessions only while the owner trusts the working folder
+  ([`TRUST-4`](folder-trust.md)). Outside a session, an adapter MUST NOT start a process in the working
+  folder, name the folder to its agent, or run anything from it: an agent that runs longer than a session
+  MUST be started in another folder, one that holds no configuration of a repository. To answer
+  `ADAPTER-41`, the adapter MUST only read files, with its own code.
+- **ADAPTER-41.** Whenever the service asks, an adapter MUST list what its agent reads by itself from the
+  repository when a session starts in the working folder: every item of the kinds of
+  [Item](folder-trust.md#item), from the working folder and from the folders above it where the agent
+  looks there. Every file the agent reads so MUST be covered whole by the items. Files the configuration
+  refers to, and files the agent reads later, such as instructions in a subfolder, are not listed. An agent
+  that reads nothing has an empty list.
+- **ADAPTER-42.** Every item MUST carry a fingerprint, a SHA-256 of its content, that changes whenever what
+  the agent reads of it changes. For a file behind a symbolic link it MUST be that of the target, and the
+  item MUST say whether the target is inside the repository. A folder behind a link MUST NOT be entered: its item has the
+  fingerprint of the path of the target and is reported as not checked. Only regular files are read.
+- **ADAPTER-43.** An adapter MUST list at most 1,000 items, from files of at most 1 MiB each and 16 MiB
+  together, and enter folders at most 16 deep. When the configuration does not fit, or a file of it cannot
+  be read, it MUST throw `RepositoryConfigurationException` with one line that names the file or the limit; it MUST
+  NOT return a part of the list.
+- **ADAPTER-44.** The name of an item MUST NOT hold the value of an environment variable, nor a command.
+  Only an item of the kind `instructions` carries its text.
+
 ### When an adapter refuses
 
 - **ADAPTER-13.** When the provider, while creating the adapter, reports that the adapter cannot
@@ -435,7 +460,7 @@ split in three:
 
 | Name | What it is | Executes repository configuration | Resumes sessions | Rules |
 |---|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | no: it returns no external id (`ADAPTER-23`) | `FAKE-1`–`FAKE-4`, `FAKE-9`, `FAKE-10` ([Conversation](conversation.md)) |
+| `fake` | the fake agent: answers `You said: <text>` | no | no: it returns no external id (`ADAPTER-23`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-11` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -465,7 +490,9 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9` |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41` |
+| `ConfigurationItem` | an item: path, kind, name, fingerprint, where a link leads, whether it is checked, and the text of instructions (`ADAPTER-41`, `ADAPTER-42`, `ADAPTER-44`) |
+| `RepositoryConfigurationException` | a checked exception of `repositoryConfiguration`, whose message is one line for the owner (`ADAPTER-43`) |
 | `Mode` | a mode: id, label, description, the properties of [Mode](#mode) and whether it is safe (`ADAPTER-30`, `ADAPTER-31`) |
 | `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that cannot resume sessions (`ADAPTER-23`) |
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
@@ -500,7 +527,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-39`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-44`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -520,3 +547,5 @@ declares.
 | `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
 | `ADAPTER-23`–`ADAPTER-29` | The adapter interface has `SessionStart`, `resumeSession`, `SessionBusyException` and `SessionGoneException`, but no adapter of this repository resumes sessions yet: each gives no external id and reports every session to resume as gone, and the service never asks to resume one. | #109 |
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` | The adapter interface has no modes: every adapter applies one mode of its own, and the service has no mode to give it. | #128 |
+| `ADAPTER-40`–`ADAPTER-44` | The adapter interface has no list of the repository's configuration. | #128 |
+| `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created, and cannot list what Codex reads. | #136 |

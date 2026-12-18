@@ -270,8 +270,8 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
 
 ### Live sessions
 
-- **SES-9.** When a text arrives in a chat without a live session, the service MUST raise one before
-  the turn: it MUST ask the adapter to resume the session of the chat when the registry holds an id
+- **SES-9.** When a text arrives in a chat without a live session, and the working folder is trusted
+  ([`TRUST-4`](folder-trust.md)), the service MUST raise one before the turn: it MUST ask the adapter to resume the session of the chat when the registry holds an id
   for it ([`ADAPTER-25`](agent-adapters.md)), and start a new session otherwise. When the adapter
   reports the session as gone ([`ADAPTER-27`](agent-adapters.md)), the service MUST start a new
   session and write the note `context_lost` to the timeline before the text. A chat without an id
