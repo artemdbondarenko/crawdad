@@ -4,11 +4,13 @@ import type {
   AgentMessageEnd,
   AgentMessageStart,
   ErrorMessage,
+  Mode,
   ProtocolMessage,
   SessionHistoryPage,
   SessionStarted,
   SessionSummary,
   TimelineEntry,
+  TrustItem,
   UserMessage,
 } from "./index";
 
@@ -61,6 +63,20 @@ function describeMessage(message: ProtocolMessage): string {
       return `changed ${message.summary.session_id}: ${message.summary.state}`;
     case "session.busy":
       return `busy ${message.session_id}`;
+    case "session.mode.set":
+      return `mode of ${message.session_id}: ${message.mode_id}`;
+    case "settings.new_chat_mode.set":
+      return `set new chats: ${message.mode_id}`;
+    case "settings.changed":
+      return `new chats: ${message.new_chat_mode}`;
+    case "folder.trust.get":
+      return `trust ${message.cursor ?? "first"}`;
+    case "folder.trust.page":
+      return `trust page: ${message.items.map((item) => `${item.change} ${item.path}`).join(", ")}, ${message.unchanged} others`;
+    case "folder.trust.give":
+      return `trust ${message.adapter} in ${message.folder} at ${message.fingerprint}`;
+    case "folder.trust.changed":
+      return `trusted ${message.trusted}`;
     default: {
       const unknown: never = message;
       return unknown;
@@ -81,6 +97,8 @@ function describeEntry(entry: TimelineEntry): string {
       return `approval ${entry.kind} ${entry.outcome ?? "open"}`;
     case "note":
       return `note ${entry.note}`;
+    case "mode":
+      return `mode ${entry.mode_id} by ${entry.by} (${entry.device ?? "no device"})`;
     default: {
       const unknown: never = entry;
       return unknown;
@@ -94,6 +112,17 @@ const SUMMARY: SessionSummary = {
   created_at: "2026-12-12T10:00:00Z",
   last_turn_at: "2026-12-12T10:00:00Z",
   state: "idle",
+};
+
+const UNKNOWN_MODE: Mode = {
+  id: "default",
+  label: "Default",
+  description: "What the agent itself is set to.",
+  unasked: null,
+  decides: null,
+  bounded_by: null,
+  safe: false,
+  available: true,
 };
 
 describe("protocol types generated from the schema", () => {
@@ -186,6 +215,37 @@ describe("protocol types generated from the schema", () => {
       } satisfies SessionHistoryPage,
       { type: "session.changed", summary: { ...SUMMARY, state: "waiting" } },
       { type: "session.busy", session_id: "s1" },
+      { type: "session.mode.set", session_id: "s1", mode_id: "ask" },
+      { type: "settings.new_chat_mode.set", mode_id: "ask" },
+      { type: "settings.changed", new_chat_mode: "ask" },
+      { type: "folder.trust.get" },
+      {
+        type: "folder.trust.page",
+        adapter: "fake",
+        folder: "/src",
+        fingerprint: "9c1e",
+        unchanged: 2,
+        items: [
+          { path: "FAKE.md", kind: "instructions", change: "new", checked: true, diff: "+a" },
+        ],
+        next_cursor: null,
+      },
+      { type: "folder.trust.give", adapter: "fake", folder: "/src", fingerprint: "9c1e" },
+      { type: "folder.trust.changed", trusted: true },
+      {
+        type: "service.ready",
+        can_stop: true,
+        markdown_version: "1.1",
+        modes: [UNKNOWN_MODE],
+        new_chat_mode: "default",
+        folder_trusted: false,
+      },
+      {
+        type: "session.history.page",
+        session_id: "s1",
+        entries: [{ entry: "mode", mode_id: "ask", by: "reset", at: "2026-12-12T10:00:00Z" }],
+        before: null,
+      },
     ];
 
     expect(messages.map(describeMessage)).toEqual([
@@ -213,6 +273,15 @@ describe("protocol types generated from the schema", () => {
       "history page: note context_lost, user approve: hello, tool execute done, approval execute open, agent You said (under way)",
       "changed s1: waiting",
       "busy s1",
+      "mode of s1: ask",
+      "set new chats: ask",
+      "new chats: ask",
+      "trust first",
+      "trust page: new FAKE.md, 2 others",
+      "trust fake in /src at 9c1e",
+      "trusted true",
+      "ready 1.1",
+      "history page: mode ask by reset (no device)",
     ]);
   });
 
@@ -240,6 +309,13 @@ describe("protocol types generated from the schema", () => {
       | "session.history.page"
       | "session.changed"
       | "session.busy"
+      | "session.mode.set"
+      | "settings.new_chat_mode.set"
+      | "settings.changed"
+      | "folder.trust.get"
+      | "folder.trust.page"
+      | "folder.trust.give"
+      | "folder.trust.changed"
     >();
     expectTypeOf<
       Extract<ProtocolMessage, { type: "agent.message.delta" }>
@@ -267,6 +343,27 @@ describe("protocol types generated from the schema", () => {
       state: "busy",
     };
 
-    expect([noSession, unknownKind, extraField, noEntry, unknownState]).toHaveLength(5);
+    const { unasked, ...rest } = UNKNOWN_MODE;
+    // @ts-expect-error what is not known of a mode is null, not absent
+    const noProperty: Mode = rest;
+    const itemFingerprint: TrustItem = {
+      path: "FAKE.md",
+      kind: "instructions",
+      change: "new",
+      checked: true,
+      // @ts-expect-error the fingerprint of a single item stays in the service
+      fingerprint: "9c1e",
+    };
+
+    expect(unasked).toBeNull();
+    expect([
+      noSession,
+      unknownKind,
+      extraField,
+      noEntry,
+      unknownState,
+      noProperty,
+      itemFingerprint,
+    ]).toHaveLength(7);
   });
 });
