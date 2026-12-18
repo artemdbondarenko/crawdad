@@ -28,7 +28,7 @@ import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -48,8 +48,8 @@ public final class AgentAdapters {
     /** Where a built-in adapter comes from, in the lines for the owner and the log. */
     static final String BUILT_IN = "built in";
 
-    /** The built-in adapters by name ({@code ADAPTER-2}). */
-    private static final Map<String, Supplier<AgentAdapter>> BUILT_IN_ADAPTERS =
+    /** The built-in adapters by name ({@code ADAPTER-2}), each created to work in a folder. */
+    private static final Map<String, Function<Path, AgentAdapter>> BUILT_IN_ADAPTERS =
             Map.of(FakeAgentAdapter.NAME, FakeAgentAdapter::new);
 
     private static final String API_PACKAGE = AgentAdapter.class.getPackageName();
@@ -167,8 +167,8 @@ public final class AgentAdapters {
         }
         Found chosen = named.getFirst();
         if (chosen.jar().isEmpty()) {
-            // A built-in adapter has no use for the folder: the fake agent runs nothing.
-            return checked(new Chosen(name, BUILT_IN_ADAPTERS.get(name).get(), Optional.empty(), workingDirectory));
+            return checked(new Chosen(name, BUILT_IN_ADAPTERS.get(name).apply(workingDirectory), Optional.empty(),
+                    workingDirectory));
         }
         Path jar = chosen.jar().get();
         requireOwnersOnly(jar, "agent adapter", owner);

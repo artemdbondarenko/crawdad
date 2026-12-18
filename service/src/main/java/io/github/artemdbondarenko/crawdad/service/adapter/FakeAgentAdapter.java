@@ -5,21 +5,28 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
+import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * A stand-in for a real agent: no process, no key, no network. It answers {@code You said: <text>},
  * streamed word by word, so tests can check that the whole answer arrives intact and in order. A text
  * {@code approve: <rest>} plays a tool call that waits for the owner's approval, and {@code refuse: <rest>} one
- * the agent declines by itself ({@code FAKE-5}–{@code FAKE-8}). Built into the service under the name
+ * the agent declines by itself ({@code FAKE-5}–{@code FAKE-8}). A text {@code plan: <rest>} asks to go on in
+ * another mode ({@code FAKE-10}); the modes change nothing else. Built into the service under the name
  * {@value #NAME} ({@code FAKE-4}).
  */
 public final class FakeAgentAdapter implements AgentAdapter {
@@ -31,8 +38,21 @@ public final class FakeAgentAdapter implements AgentAdapter {
     static final String DECLINED_PREFIX = "Declined: ";
     static final String APPROVE = "approve: ";
     static final String REFUSE = "refuse: ";
+    static final String PLAN = "plan: ";
     static final String ALLOW_OPTION = "allow";
     static final String DECLINE_OPTION = "decline";
+    static final String KEEP_OPTION = "keep";
+
+    /** The id of the mode, and of the option of a plan that goes on in it. */
+    static final String SANDBOX = "sandbox";
+
+    /** The modes of {@code FAKE-9}. */
+    private static final List<Mode> MODES = List.of(
+            new Mode("ask", "Ask", "Runs commands that only read. Asks before anything else.",
+                    Set.of(Mode.Unasked.READ_COMMAND), Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, true),
+            new Mode(SANDBOX, "Sandbox", "Runs commands without asking, in a sandbox. Asks before anything else.",
+                    Set.of(Mode.Unasked.READ_COMMAND, Mode.Unasked.CHANGE_COMMAND), Mode.Decider.OWNER,
+                    Mode.Bound.OS_SANDBOX, false));
 
     /** Splits before every whitespace character, so the parts joined back give the exact text. */
     private static final Pattern PARTS = Pattern.compile("(?=\\s)");
@@ -42,14 +62,39 @@ public final class FakeAgentAdapter implements AgentAdapter {
     private static final String ENDED = "\0end";
 
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Path workingDirectory;
+
+    /** A fake agent in the current folder. */
+    public FakeAgentAdapter() {
+        this(Path.of("").toAbsolutePath());
+    }
+
+    public FakeAgentAdapter(Path workingDirectory) {
+        this.workingDirectory = workingDirectory;
+    }
 
     /** The wait of one session for the owner; guarded by itself. */
     private static final class Session {
         private String requestId;
+        private Set<String> options;
         private CompletableFuture<String> choice;
         private boolean answering;
         private boolean stopped;
         private boolean ended;
+    }
+
+    @Override
+    public List<Mode> modes() {
+        return MODES;
+    }
+
+    /** The fake agent remembers no answer of the owner, so there is nothing to forget ({@code ADAPTER-36}). */
+    @Override
+    public void dropSessionGrants(String sessionId) {}
+
+    @Override
+    public List<ConfigurationItem> repositoryConfiguration() throws RepositoryConfigurationException {
+        return FakeConfiguration.list(workingDirectory);
     }
 
     @Override
@@ -81,61 +126,92 @@ public final class FakeAgentAdapter implements AgentAdapter {
             askFirst(session, messageId, text.substring(APPROVE.length()), listener);
             return;
         }
+        if (text.startsWith(PLAN)) {
+            plan(session, messageId, text.substring(PLAN.length()), listener);
+            return;
+        }
         answer(listener, messageId, ANSWER_PREFIX + text);
     }
 
     /** Reports {@code echo <rest>} as running, asks to run it, and goes on as the owner says ({@code FAKE-5}). */
     private static void askFirst(Session session, String messageId, String rest, Consumer<AgentEvent> listener) {
         String toolId = UUID.randomUUID().toString();
-        String requestId = UUID.randomUUID().toString();
         String command = "echo " + rest;
+        String chosen = ask(session, listener,
+                new AgentEvent.ToolCall(messageId, toolId, ToolKind.EXECUTE, command, ToolStatus.RUNNING),
+                new AgentEvent.ApprovalRequest(messageId, UUID.randomUUID().toString(), toolId, ToolKind.EXECUTE,
+                        "Run " + command, "The fake agent asks to run: " + command, List.of(
+                                new AgentEvent.Option(ALLOW_OPTION, "Allow", OptionKind.ALLOW_ONCE),
+                                new AgentEvent.Option(DECLINE_OPTION, "Decline", OptionKind.REJECT_ONCE))));
+        boolean allowed = chosen.equals(ALLOW_OPTION);
+        listener.accept(new AgentEvent.ToolCall(messageId, toolId, ToolKind.EXECUTE, command,
+                allowed ? ToolStatus.DONE : ToolStatus.DECLINED));
+        if (allowed) {
+            answer(listener, messageId, ANSWER_PREFIX + rest);
+        } else if (chosen.equals(DECLINE_OPTION)) {
+            answer(listener, messageId, DECLINED_PREFIX + rest);
+        } else {
+            // Stopped, or the session ended (FAKE-7, ADAPTER-14).
+            listener.accept(new AgentEvent.Stopped(messageId));
+        }
+    }
+
+    /** Asks to go on in the other mode, reports the change when the owner agrees, and answers ({@code FAKE-10}). */
+    private static void plan(Session session, String messageId, String rest, Consumer<AgentEvent> listener) {
+        String requestId = UUID.randomUUID().toString();
+        String chosen = ask(session, listener, null, new AgentEvent.ApprovalRequest(messageId, requestId, null,
+                ToolKind.OTHER, "Go on in Sandbox", "", List.of(
+                        new AgentEvent.Option(SANDBOX, "Go on in Sandbox", OptionKind.ALLOW_ONCE, SANDBOX),
+                        new AgentEvent.Option(KEEP_OPTION, "Keep the mode", OptionKind.REJECT_ONCE))));
+        if (chosen.equals(STOPPED) || chosen.equals(ENDED)) {
+            listener.accept(new AgentEvent.Stopped(messageId));
+            return;
+        }
+        if (chosen.equals(SANDBOX)) {
+            listener.accept(new AgentEvent.ModeChanged(messageId, requestId, SANDBOX));
+        }
+        answer(listener, messageId, ANSWER_PREFIX + rest);
+    }
+
+    /**
+     * Reports {@code before}, if any, and {@code request}, and waits for the owner. Returns the id of the option
+     * chosen, or {@link #STOPPED} or {@link #ENDED} once the request is closed without one.
+     */
+    private static String ask(Session session, Consumer<AgentEvent> listener, AgentEvent.ToolCall before,
+            AgentEvent.ApprovalRequest request) {
         CompletableFuture<String> choice = new CompletableFuture<>();
         synchronized (session) {
             session.answering = true;
             session.stopped = false;
-            session.requestId = requestId;
+            session.requestId = request.requestId();
+            session.options = request.options().stream().map(AgentEvent.Option::id).collect(Collectors.toSet());
             session.choice = choice;
             if (session.ended) {
                 choice.complete(ENDED);
             }
         }
         try {
-            listener.accept(new AgentEvent.ToolCall(messageId, toolId, ToolKind.EXECUTE, command, ToolStatus.RUNNING));
+            if (before != null) {
+                listener.accept(before);
+            }
             synchronized (session) {
                 // A stop that came before the request was asked stops it at once.
                 if (session.stopped) {
                     choice.complete(STOPPED);
                 }
             }
-            listener.accept(new AgentEvent.ApprovalRequest(messageId, requestId, toolId, ToolKind.EXECUTE,
-                    "Run " + command, "The fake agent asks to run: " + command, List.of(
-                            new AgentEvent.Option(ALLOW_OPTION, "Allow", OptionKind.ALLOW_ONCE),
-                            new AgentEvent.Option(DECLINE_OPTION, "Decline", OptionKind.REJECT_ONCE))));
+            listener.accept(request);
             // No time limit: the owner may take as long as the connection is open (FAKE-5).
             String chosen = await(choice);
-            switch (chosen) {
-                case ALLOW_OPTION -> {
-                    listener.accept(new AgentEvent.ToolCall(messageId, toolId, ToolKind.EXECUTE, command,
-                            ToolStatus.DONE));
-                    answer(listener, messageId, ANSWER_PREFIX + rest);
-                }
-                case DECLINE_OPTION -> {
-                    listener.accept(new AgentEvent.ToolCall(messageId, toolId, ToolKind.EXECUTE, command,
-                            ToolStatus.DECLINED));
-                    answer(listener, messageId, DECLINED_PREFIX + rest);
-                }
-                default -> {
-                    // Stopped, or the session ended (FAKE-7, ADAPTER-14).
-                    listener.accept(new AgentEvent.ApprovalClosed(messageId, requestId));
-                    listener.accept(new AgentEvent.ToolCall(messageId, toolId, ToolKind.EXECUTE, command,
-                            ToolStatus.DECLINED));
-                    listener.accept(new AgentEvent.Stopped(messageId));
-                }
+            if (chosen.equals(STOPPED) || chosen.equals(ENDED)) {
+                listener.accept(new AgentEvent.ApprovalClosed(request.messageId(), request.requestId()));
             }
+            return chosen;
         } finally {
             synchronized (session) {
                 session.answering = false;
                 session.requestId = null;
+                session.options = null;
                 session.choice = null;
             }
         }
@@ -169,11 +245,11 @@ public final class FakeAgentAdapter implements AgentAdapter {
     @Override
     public void answer(String sessionId, String requestId, String optionId) {
         Session session = sessions.get(sessionId);
-        if (session == null || !(ALLOW_OPTION.equals(optionId) || DECLINE_OPTION.equals(optionId))) {
+        if (session == null) {
             return;
         }
         synchronized (session) {
-            if (requestId.equals(session.requestId)) {
+            if (requestId.equals(session.requestId) && session.options.contains(optionId)) {
                 session.choice.complete(optionId);
             }
         }

@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Delta;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.End;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalClosed;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalRequest;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ModeChanged;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Start;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Stopped;
@@ -137,7 +139,7 @@ class FakeAgentAdapterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"approve:hello", "refuse:x", "Approve: hello", " approve: hello"})
+    @ValueSource(strings = {"approve:hello", "refuse:x", "Approve: hello", " approve: hello", "plan:x", "Plan: x"})
     @Tag("FAKE-1")
     void repeatsATextThatOnlyLooksLikeAPrefix(String text) {
         assertThat(answer(send(adapter.startSession("default").id(), text))).isEqualTo("You said: " + text);
@@ -276,6 +278,95 @@ class FakeAgentAdapterTest {
         assertThat(events).noneMatch(ApprovalRequest.class::isInstance);
         assertThat(answer(events)).isEqualTo("Declined: curl example.com");
         assertThat(events.getLast()).isInstanceOf(End.class);
+    }
+
+    @Test
+    @Tag("FAKE-9")
+    void hasASafeModeAndAFreeOne() {
+        List<Mode> modes = Mode.checked(adapter.modes());
+
+        assertThat(modes).extracting(Mode::id).containsExactly("ask", "sandbox");
+        assertThat(modes).extracting(Mode::label).containsExactly("Ask", "Sandbox");
+        assertThat(modes).extracting(Mode::safe).containsExactly(true, false);
+        assertThat(modes).extracting(Mode::free).containsExactly(false, true);
+        assertThat(modes).extracting(Mode::decides).containsOnly(Mode.Decider.OWNER);
+        assertThat(modes).extracting(Mode::boundedBy).containsOnly(Mode.Bound.OS_SANDBOX);
+        assertThat(modes.getFirst().unasked()).containsExactly(Mode.Unasked.READ_COMMAND);
+        assertThat(modes.getLast().unasked())
+                .containsExactlyInAnyOrder(Mode.Unasked.READ_COMMAND, Mode.Unasked.CHANGE_COMMAND);
+    }
+
+    @Test
+    @Tag("ADAPTER-36")
+    void hasNoGrantsToDrop() {
+        String session = adapter.startSession("ask").id();
+
+        adapter.dropSessionGrants(session);
+
+        assertThat(answer(send(session, "hello"))).isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("FAKE-10")
+    @Tag("ADAPTER-37")
+    void goesOnInTheOtherModeOnceTheOwnerAgrees() throws Exception {
+        String session = adapter.startSession("ask").id();
+        Turn turn = start(session, "plan: hello world");
+        ApprovalRequest request = turn.next(ApprovalRequest.class);
+        assertThat(request.title()).isEqualTo("Go on in Sandbox");
+        assertThat(request.details()).isEmpty();
+        assertThat(request.toolId()).isNull();
+        assertThat(request.options()).containsExactly(
+                new AgentEvent.Option("sandbox", "Go on in Sandbox", OptionKind.ALLOW_ONCE, "sandbox"),
+                new AgentEvent.Option("keep", "Keep the mode", OptionKind.REJECT_ONCE));
+
+        // An option of another request is none of this one.
+        adapter.answer(session, request.requestId(), "allow");
+        assertThat(turn.events.poll(200, TimeUnit.MILLISECONDS)).isNull();
+        adapter.answer(session, request.requestId(), "sandbox");
+        turn.done.get(5, TimeUnit.SECONDS);
+
+        ModeChanged changed = turn.next(ModeChanged.class);
+        assertThat(changed.requestId()).isEqualTo(request.requestId());
+        assertThat(changed.modeId()).isEqualTo("sandbox");
+        List<AgentEvent> rest = turn.rest();
+        assertThat(answer(rest)).isEqualTo("You said: hello world");
+        assertThat(rest.getLast()).isInstanceOf(End.class);
+    }
+
+    @Test
+    @Tag("FAKE-10")
+    void keepsItsModeWhenTheOwnerSaysSo() throws Exception {
+        String session = adapter.startSession("ask").id();
+        Turn turn = start(session, "plan: hello");
+        adapter.answer(session, turn.next(ApprovalRequest.class).requestId(), "keep");
+        turn.done.get(5, TimeUnit.SECONDS);
+
+        List<AgentEvent> rest = turn.rest();
+        assertThat(rest).noneMatch(ModeChanged.class::isInstance);
+        assertThat(answer(rest)).isEqualTo("You said: hello");
+    }
+
+    @Test
+    @Tag("FAKE-7")
+    @Tag("FAKE-10")
+    @Tag("ADAPTER-14")
+    void aPlanIsStoppedAndEndedLikeAnyWait() throws Exception {
+        for (boolean end : new boolean[] {false, true}) {
+            String session = adapter.startSession("ask").id();
+            Turn turn = start(session, "plan: hello");
+            ApprovalRequest request = turn.next(ApprovalRequest.class);
+
+            if (end) {
+                adapter.endSession(session);
+            } else {
+                adapter.stop(session);
+            }
+            turn.done.get(5, TimeUnit.SECONDS);
+
+            assertThat(turn.next(ApprovalClosed.class).requestId()).isEqualTo(request.requestId());
+            assertThat(turn.rest()).singleElement().isInstanceOf(Stopped.class);
+        }
     }
 
     /** An answer running on another thread; its events arrive in {@link #events}, and all of them in {@link #all}. */

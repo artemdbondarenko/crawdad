@@ -123,7 +123,11 @@ class AgentAdaptersTest {
     @Tag("ADAPTER-3")
     @Tag("FAKE-4")
     void theFakeAgentIsBuiltInAndNeedsNoFolder() throws Exception {
+        Files.writeString(workingDirectory.resolve("FAKE.md"), "Be brief.");
         AgentAdapters.Chosen chosen = choose("fake");
+
+        // It works in the folder the service gives it (ADAPTER-12).
+        assertThat(chosen.adapter().repositoryConfiguration()).hasSize(1);
 
         assertThat(chosen.adapter()).isInstanceOf(FakeAgentAdapter.class);
         assertThat(chosen.jar()).isEmpty();
