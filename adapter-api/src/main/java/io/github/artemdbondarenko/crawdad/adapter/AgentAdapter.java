@@ -86,4 +86,17 @@ public interface AgentAdapter {
      * when it creates the adapter.
      */
     boolean executesRepositoryConfiguration();
+
+    /**
+     * Lists what the agent reads by itself from the repository when a session starts in the working folder
+     * ({@code ADAPTER-41}–{@code ADAPTER-44}); empty when it reads nothing. The adapter only reads files for it, with
+     * its own code, and starts nothing. The service asks before and after every turn, so it has to be quick. The
+     * default is for an adapter that cannot tell: an empty list would promise the owner that there is nothing.
+     *
+     * @throws RepositoryConfigurationException when the list would not be whole; never a part of it
+     */
+    default List<ConfigurationItem> repositoryConfiguration() throws RepositoryConfigurationException {
+        throw new RepositoryConfigurationException(
+                "This adapter cannot list what its agent reads from the working folder");
+    }
 }
