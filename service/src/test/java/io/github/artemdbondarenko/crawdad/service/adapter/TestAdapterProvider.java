@@ -11,7 +11,7 @@ import java.util.function.Consumer;
  * An adapter that {@link AgentAdaptersTest} copies into a jar of its own, the way an adapter from outside the
  * service arrives. Provider and adapter in one class, so the jar needs only this class.
  */
-public final class TestAdapterProvider implements AgentAdapterProvider, AgentAdapter {
+public class TestAdapterProvider implements AgentAdapterProvider, AgentAdapter {
 
     @Override
     public AgentAdapter create(AdapterContext context) {
@@ -19,12 +19,12 @@ public final class TestAdapterProvider implements AgentAdapterProvider, AgentAda
     }
 
     @Override
-    public SessionStart startSession() {
+    public SessionStart startSession(String modeId) {
         return SessionStart.withoutExternalId("session");
     }
 
     @Override
-    public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+    public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
         listener.accept(new AgentEvent.Start("m"));
         listener.accept(new AgentEvent.Delta("m", text));
         listener.accept(new AgentEvent.End("m"));

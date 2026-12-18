@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalClosed;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalRequest;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ModeChanged;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Option;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Stopped;
@@ -58,6 +59,31 @@ class AgentEventTest {
     @Tag("MSG-15")
     void aToolCallMayHaveAnEmptyTitle() {
         assertThatCode(() -> new ToolCall("m1", "t1", ToolKind.EDIT, "", ToolStatus.DONE)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @Tag("ADAPTER-37")
+    void anOptionMayMoveTheAgentToAMode() {
+        assertThat(ALLOW.modeId()).isNull();
+        assertThat(new Option("plan", "Go", OptionKind.ALLOW_ONCE, "sandbox").modeId()).isEqualTo("sandbox");
+        assertThatThrownBy(() -> new Option("plan", "Go", OptionKind.ALLOW_ONCE, ""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty modeId");
+    }
+
+    @Test
+    @Tag("ADAPTER-37")
+    void aChangeOfTheModeNamesItsRequestAndTheMode() {
+        assertThat(new ModeChanged("m1", "r1", "sandbox").modeId()).isEqualTo("sandbox");
+        assertThatThrownBy(() -> new ModeChanged("", "r1", "sandbox"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty messageId");
+        assertThatThrownBy(() -> new ModeChanged("m1", null, "sandbox"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing requestId");
+        assertThatThrownBy(() -> new ModeChanged("m1", "r1", ""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty modeId");
     }
 
     @Test

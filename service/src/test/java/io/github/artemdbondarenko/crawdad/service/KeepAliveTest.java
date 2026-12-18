@@ -130,12 +130,12 @@ class KeepAliveTest {
         long pause = SHORT.idleTimeout().multipliedBy(3).toMillis();
         AgentAdapter slow = new AgentAdapter() {
             @Override
-            public SessionStart startSession() {
+            public SessionStart startSession(String modeId) {
                 return SessionStart.withoutExternalId("slow");
             }
 
             @Override
-            public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+            public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
                 listener.accept(new AgentEvent.Start("m"));
                 try {
                     Thread.sleep(pause);

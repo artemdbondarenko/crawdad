@@ -51,10 +51,22 @@ class SessionStartTest {
     void anAdapterThatCannotResumeReportsEverySessionAsGoneWithoutItsId() {
         AgentAdapter adapter = new NoResume();
 
-        assertThatThrownBy(() -> adapter.resumeSession("thread-7"))
+        assertThatThrownBy(() -> adapter.resumeSession("thread-7", "default"))
                 .isInstanceOf(SessionGoneException.class)
                 .hasMessage("This adapter does not resume sessions")
                 .hasMessageNotContaining("thread-7");
+    }
+
+    @Test
+    @Tag("ADAPTER-36")
+    @Tag("ADAPTER-38")
+    void anAdapterThatSaysNothingOfModesHasNoneAndCannotDropGrants() {
+        AgentAdapter adapter = new NoResume();
+
+        assertThat(adapter.modes()).isEmpty();
+        assertThatThrownBy(() -> adapter.dropSessionGrants("s1"))
+                .isInstanceOf(UnsupportedOperationException.class)
+                .hasMessage("This adapter cannot drop what the owner allowed for a session");
     }
 
     @Test
@@ -71,12 +83,12 @@ class SessionStartTest {
     private static final class NoResume implements AgentAdapter {
 
         @Override
-        public SessionStart startSession() {
+        public SessionStart startSession(String modeId) {
             return new SessionStart("s1", Optional.empty());
         }
 
         @Override
-        public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {}
+        public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {}
 
         @Override
         public void answer(String sessionId, String requestId, String optionId) {}

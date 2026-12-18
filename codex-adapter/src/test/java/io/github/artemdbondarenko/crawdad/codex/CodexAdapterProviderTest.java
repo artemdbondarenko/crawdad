@@ -76,7 +76,7 @@ class CodexAdapterProviderTest {
         CodexAdapter adapter = CodexAdapterProvider.create(context, codex.getParent().toString());
         try {
             List<AgentEvent> events = new ArrayList<>();
-            adapter.sendMessage(adapter.startSession().id(), "hello", events::add);
+            adapter.sendMessage(adapter.startSession("default").id(), "hello", "default", events::add);
 
             assertThat(events).hasSize(4).last().isInstanceOf(AgentEvent.End.class);
         } finally {

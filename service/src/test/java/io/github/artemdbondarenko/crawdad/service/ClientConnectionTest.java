@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
@@ -26,6 +27,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -63,6 +65,44 @@ class ClientConnectionTest {
 
         assertThat(adapter.sessionsStarted).isEqualTo(1);
         assertThat(received()).containsExactly(new SessionStarted(SESSION, false));
+    }
+
+    @Test
+    @Tag("ADAPTER-35")
+    void theSessionAndEveryTextGetTheSafeMode() {
+        adapter.modes = List.of(
+                new Mode("free", "Free", "d", Set.of(Mode.Unasked.EDIT), Mode.Decider.OWNER, Mode.Bound.NONE, false),
+                new Mode("ask", "Ask", "d", Set.of(), Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, true));
+        open(false);
+        say("one");
+        say("two");
+
+        assertThat(adapter.modesGiven).containsExactly("ask", "ask", "ask");
+    }
+
+    @Test
+    @Tag("ADAPTER-38")
+    void anAdapterWithoutModesGetsTheOneOfItsSetUp() {
+        open(false);
+        say("one");
+
+        assertThat(adapter.modesGiven).containsExactly("default", "default");
+    }
+
+    @Test
+    @Tag("ADAPTER-37")
+    void aChangeOfTheModeDoesNotReachTheClientYet() {
+        open(false);
+        sent.clear();
+        adapter.script = (listener, calls) -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.ModeChanged("m1", "r1", "free"));
+            listener.accept(new AgentEvent.End("m1"));
+        };
+
+        say("plan");
+
+        assertThat(received()).containsExactly(new AgentMessageStart(SESSION, "m1"), new AgentMessageEnd(SESSION, "m1"));
     }
 
     @Test
@@ -742,6 +782,14 @@ class ClientConnectionTest {
         final BlockingQueue<String> calls = new LinkedBlockingQueue<>();
         volatile Script script;
         volatile RuntimeException failure;
+        volatile List<Mode> modes = List.of();
+        /** The modes given with the session and with each text. */
+        final List<String> modesGiven = new CopyOnWriteArrayList<>();
+
+        @Override
+        public List<Mode> modes() {
+            return modes;
+        }
 
         @Override
         public boolean executesRepositoryConfiguration() {
@@ -749,18 +797,20 @@ class ClientConnectionTest {
         }
 
         @Override
-        public SessionStart startSession() {
+        public SessionStart startSession(String modeId) {
             sessionsStarted++;
+            modesGiven.add(modeId);
             return SessionStart.withoutExternalId(SESSION);
         }
 
         @Override
-        public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+        public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
             assertThat(sessionId).isEqualTo(SESSION);
             if (failure != null) {
                 throw failure;
             }
             texts.add(text);
+            modesGiven.add(modeId);
             if (script != null) {
                 try {
                     script.run(listener, calls);

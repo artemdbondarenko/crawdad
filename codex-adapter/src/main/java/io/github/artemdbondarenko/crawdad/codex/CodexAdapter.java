@@ -33,7 +33,8 @@ import tools.jackson.databind.node.ObjectNode;
  * The adapter {@code codex}: the owner's own Codex CLI, run as {@code codex app-server} for the whole life of the
  * service ({@code specs/codex-adapter.md}). A session is a thread of Codex, a text is a turn. Codex works in a
  * sandbox that only reads, and every request it makes for approval goes to the owner, so nothing changes without
- * the owner ({@code CODEX-4}, {@code CODEX-5}, {@code CODEX-8}, {@code CODEX-12}).
+ * the owner ({@code CODEX-4}, {@code CODEX-5}, {@code CODEX-8}, {@code CODEX-12}). It reports no modes, so the
+ * mode the service gives is always the one that means "as before" ({@code ADAPTER-38}).
  */
 final class CodexAdapter implements AgentAdapter {
 
@@ -479,7 +480,7 @@ final class CodexAdapter implements AgentAdapter {
      * still gets an id but no external id, and its texts fail.
      */
     @Override
-    public SessionStart startSession() {
+    public SessionStart startSession(String modeId) {
         String sessionId = UUID.randomUUID().toString();
         Optional<String> thread;
         try {
@@ -498,7 +499,7 @@ final class CodexAdapter implements AgentAdapter {
      * session gets an id and its texts fail. No other method looks for a thread ({@code ADAPTER-25}).
      */
     @Override
-    public String resumeSession(String externalId) throws SessionBusyException, SessionGoneException {
+    public String resumeSession(String externalId, String modeId) throws SessionBusyException, SessionGoneException {
         if (externalId == null || externalId.isEmpty()) {
             throw new IllegalArgumentException("No thread to resume");
         }
@@ -564,7 +565,7 @@ final class CodexAdapter implements AgentAdapter {
      *                                  ended, or the session has no thread
      */
     @Override
-    public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+    public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
         Optional<String> thread = sessions.get(sessionId);
         if (thread == null) {
             throw new IllegalArgumentException("Unknown session: " + sessionId);

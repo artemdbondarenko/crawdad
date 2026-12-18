@@ -1,7 +1,7 @@
 package io.github.artemdbondarenko.crawdad.adapter;
 
 /**
- * Thrown by {@link AgentAdapter#resumeSession(String)} when the session of the external id cannot be found, or the
+ * Thrown by {@link AgentAdapter#resumeSession} when the session of the external id cannot be found, or the
  * adapter cannot resume sessions at all ({@code ADAPTER-27}). Nothing was resumed or started in its place. The
  * message must not hold the external id ({@code ADAPTER-29}).
  */

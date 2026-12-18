@@ -43,12 +43,12 @@ class ConversationThreadTest {
         final CountDownLatch release = new CountDownLatch(1);
 
         @Override
-        public SessionStart startSession() {
+        public SessionStart startSession(String modeId) {
             return SessionStart.withoutExternalId("s");
         }
 
         @Override
-        public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+        public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
             texts.add(text);
             firstStarted.countDown();
             try {
@@ -114,12 +114,12 @@ class ConversationThreadTest {
         final CountDownLatch answerEnded = new CountDownLatch(1);
 
         @Override
-        public SessionStart startSession() {
+        public SessionStart startSession(String modeId) {
             return SessionStart.withoutExternalId("s");
         }
 
         @Override
-        public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+        public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
             texts.add(text);
             String id = "m" + texts.size();
             listener.accept(new AgentEvent.Start(id));

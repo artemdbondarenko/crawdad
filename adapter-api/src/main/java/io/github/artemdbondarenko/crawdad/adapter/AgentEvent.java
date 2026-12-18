@@ -8,7 +8,7 @@ import java.util.Set;
 
 /**
  * One event of an agent's answer. An answer is a {@link Start}, then any number of {@link Delta}
- * parts, {@link ToolCall}s, {@link ApprovalRequest}s and {@link ApprovalClosed}, and ends with an
+ * parts, {@link ToolCall}s, {@link ApprovalRequest}s, {@link ApprovalClosed} and {@link ModeChanged}, and ends with an
  * {@link End}, or with {@link Stopped} when the owner stopped it; all with the same message id.
  */
 public sealed interface AgentEvent {
@@ -91,12 +91,35 @@ public sealed interface AgentEvent {
         }
     }
 
-    /** One answer the owner can give to a request; the adapter turns its id into the agent's own answer. */
-    record Option(String id, String label, OptionKind kind) {
+    /**
+     * The agent has changed its mode to {@code modeId}, because the owner chose the option of the request
+     * {@code requestId} that carries it; never for another reason ({@code ADAPTER-37}).
+     */
+    record ModeChanged(String messageId, String requestId, String modeId) implements AgentEvent {
+        public ModeChanged {
+            requireNotEmpty(messageId, "messageId");
+            requireNotEmpty(requestId, "requestId");
+            requireNotEmpty(modeId, "modeId");
+        }
+    }
+
+    /**
+     * One answer the owner can give to a request; the adapter turns its id into the agent's own answer.
+     * {@code modeId} is the mode the option moves the agent to ({@code ADAPTER-37}), null when it moves to none.
+     */
+    record Option(String id, String label, OptionKind kind, String modeId) {
         public Option {
             requireNotEmpty(id, "id");
             requireNotEmpty(label, "label");
             requirePresent(kind, "kind");
+            if (modeId != null) {
+                requireNotEmpty(modeId, "modeId");
+            }
+        }
+
+        /** An option that leaves the agent in its mode. */
+        public Option(String id, String label, OptionKind kind) {
+            this(id, label, kind, null);
         }
     }
 

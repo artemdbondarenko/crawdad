@@ -1,9 +1,10 @@
 package io.github.artemdbondarenko.crawdad.adapter;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * How the service talks to an agent: sessions, started or resumed, texts and their answers, the owner's answers
+ * How the service talks to an agent: its modes, sessions, started or resumed, texts and their answers, the owner's answers
  * to the agent's requests for approval, stopping an answer and ending a session. The service calls
  * {@link #answer}, {@link #stop} and {@link #endSession} from another thread while
  * {@link #sendMessage} of the same session is still running, and does not wait for it to return.
@@ -11,30 +12,50 @@ import java.util.function.Consumer;
 public interface AgentAdapter {
 
     /**
-     * Starts a session and returns its id and, for an adapter that resumes sessions, the external id to resume it
-     * by later ({@code ADAPTER-23}).
+     * The modes of the agent, in the order a client shows them ({@code ADAPTER-30}, {@code ADAPTER-31}). They are
+     * the same for the whole life of the adapter. The default is for an adapter without modes: it has the one mode
+     * {@link Mode#AS_SET_UP} ({@code ADAPTER-38}).
      */
-    SessionStart startSession();
+    default List<Mode> modes() {
+        return List.of();
+    }
 
     /**
-     * Resumes the session of {@code externalId}, an id {@link #startSession()} gave, and returns the id of the live
-     * session. The working folder, the sandbox and the approval policy are those of the current run, never ones kept
-     * with the session ({@code ADAPTER-26}). The default is for an adapter that cannot resume sessions.
+     * Starts a session in the mode {@code modeId} and returns its id and, for an adapter that resumes sessions, the
+     * external id to resume it by later ({@code ADAPTER-23}, {@code ADAPTER-35}).
+     */
+    SessionStart startSession(String modeId);
+
+    /**
+     * Resumes the session of {@code externalId}, an id {@link #startSession} gave, and returns the id of the live
+     * session. The working folder is that of the current run and the mode is {@code modeId}, never ones kept with
+     * the session ({@code ADAPTER-26}). The default is for an adapter that cannot resume sessions.
      *
      * @throws SessionBusyException when another writer holds the session
      * @throws SessionGoneException when the session cannot be found or resumed ({@code ADAPTER-27})
      */
-    default String resumeSession(String externalId) throws SessionBusyException, SessionGoneException {
+    default String resumeSession(String externalId, String modeId) throws SessionBusyException, SessionGoneException {
         throw new SessionGoneException("This adapter does not resume sessions");
     }
 
     /**
      * Sends the user's text to the agent; the answer arrives in {@code listener} as {@link AgentEvent}s.
-     * Returns when the answer has ended.
+     * Returns when the answer has ended. The turn runs in the mode {@code modeId}; when the agent reports that it
+     * is in another one, the text fails ({@code ADAPTER-35}).
      *
      * @throws IllegalArgumentException if the session is unknown or the text is empty
      */
-    void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener);
+    void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener);
+
+    /**
+     * Makes the agent forget every answer of the owner that allowed something for the rest of the session, and
+     * returns once that is done ({@code ADAPTER-36}). The default is for an adapter that cannot.
+     *
+     * @throws RuntimeException when the grants are not dropped; the service then starts no turn of the chat
+     */
+    default void dropSessionGrants(String sessionId) {
+        throw new UnsupportedOperationException("This adapter cannot drop what the owner allowed for a session");
+    }
 
     /**
      * The owner chose the option {@code optionId} of the open request {@code requestId}. The service

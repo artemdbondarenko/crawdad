@@ -473,15 +473,15 @@ class RevokeTest {
         final AtomicInteger calls = new AtomicInteger();
 
         @Override
-        public SessionStart startSession() {
+        public SessionStart startSession(String modeId) {
             calls.incrementAndGet();
-            return delegate.startSession();
+            return delegate.startSession(modeId);
         }
 
         @Override
-        public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+        public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
             calls.incrementAndGet();
-            delegate.sendMessage(sessionId, text, listener);
+            delegate.sendMessage(sessionId, text, modeId, listener);
         }
     }
 }

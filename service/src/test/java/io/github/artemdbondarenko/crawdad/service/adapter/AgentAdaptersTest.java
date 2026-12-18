@@ -8,6 +8,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterApi;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.service.adapter.AgentAdapters.RefusedAdapterException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,7 +67,7 @@ class AgentAdaptersTest {
 
         AgentAdapters.Chosen chosen = choose("folder");
 
-        assertThat(chosen.adapter().startSession().id()).isEqualTo(workingDirectory.toString());
+        assertThat(chosen.adapter().startSession("default").id()).isEqualTo(workingDirectory.toString());
         assertThat(chosen.workingDirectory()).isEqualTo(workingDirectory);
         assertThat(chosen.jar()).contains(jar);
     }
@@ -146,7 +147,7 @@ class AgentAdaptersTest {
         assertThat(chosen.source()).isEqualTo(jar.toString());
         assertThat(chosen.adapter().executesRepositoryConfiguration()).isTrue();
         List<AgentEvent> events = new ArrayList<>();
-        chosen.adapter().sendMessage(chosen.adapter().startSession().id(), "hi", events::add);
+        chosen.adapter().sendMessage(chosen.adapter().startSession("default").id(), "hi", "default", events::add);
         assertThat(events).containsExactly(new AgentEvent.Start("m"), new AgentEvent.Delta("m", "hi"),
                 new AgentEvent.End("m"));
     }
@@ -317,6 +318,37 @@ class AgentAdaptersTest {
                 .hasMessageStartingWith("The agent adapter " + two + " names 2 providers");
         assertThatThrownBy(() -> choose("missing")).isInstanceOf(RefusedAdapterException.class)
                 .hasMessageStartingWith("The agent adapter " + missing + " does not name a usable provider");
+    }
+
+    @Test
+    @Tag("ADAPTER-30")
+    @Tag("ADAPTER-31")
+    void modesThatBreakTheRulesRefuseTheStartWithTheNameOfTheAdapter() throws Exception {
+        Path jar = adapterJar("modes.jar", "modes", API, TwoSafeModesProvider.class, TestAdapterProvider.class);
+
+        assertThatThrownBy(() -> choose("modes")).isInstanceOf(RefusedAdapterException.class)
+                .hasMessage("The agent adapter modes (" + jar + ") reports modes Crawdad cannot use: 2 modes are marked"
+                        + " safe, not one");
+    }
+
+    @Test
+    @Tag("ADAPTER-31")
+    @Tag("START-8")
+    void anAdapterThatFailsToListItsModesIsAFailureWithItsCause() {
+        IllegalStateException cause = new IllegalStateException("no modes today");
+        AgentAdapter failing = new TestAdapterProvider() {
+            @Override
+            public List<Mode> modes() {
+                throw cause;
+            }
+        };
+
+        assertThatThrownBy(() -> AgentAdapters.checked(
+                new AgentAdapters.Chosen("echo", failing, Optional.empty(), workingDirectory)))
+                .isInstanceOf(IllegalStateException.class)
+                .isNotInstanceOf(RefusedAdapterException.class)
+                .hasMessageStartingWith("The agent adapter echo (built in) failed to list its modes")
+                .hasCause(cause);
     }
 
     @Test
