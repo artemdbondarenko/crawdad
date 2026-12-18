@@ -5,6 +5,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapterProvider;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import java.io.IOException;
 import java.net.MalformedURLException;
@@ -56,8 +57,8 @@ public final class AgentAdapters {
     private AgentAdapters() {}
 
     /**
-     * A reason of {@code ADAPTER-4}–{@code ADAPTER-8}, {@code ADAPTER-12} or {@code ADAPTER-13} to refuse the start,
-     * told in one line; exit code {@code 1}.
+     * A reason of {@code ADAPTER-4}–{@code ADAPTER-8}, {@code ADAPTER-12}, {@code ADAPTER-13} or {@code ADAPTER-31} to
+     * refuse the start, told in one line; exit code {@code 1}.
      */
     public static final class RefusedAdapterException extends IllegalStateException {
 
@@ -131,7 +132,8 @@ public final class AgentAdapters {
      * {@code warn} with the reason, and the search goes on ({@code ADAPTER-8}).
      *
      * @throws RefusedAdapterException for a reason the owner fixes ({@code ADAPTER-4}–{@code ADAPTER-8}), or the
-     *                                 line of an adapter that cannot start ({@code ADAPTER-13})
+     *                                 line of an adapter that cannot start ({@code ADAPTER-13}), or modes that
+     *                                 break the rules ({@code ADAPTER-31})
      * @throws IOException             when the folder cannot be read
      * @throws IllegalStateException   when the provider of the chosen jar fails ({@code START-8}), with the cause
      */
@@ -166,7 +168,7 @@ public final class AgentAdapters {
         Found chosen = named.getFirst();
         if (chosen.jar().isEmpty()) {
             // A built-in adapter has no use for the folder: the fake agent runs nothing.
-            return new Chosen(name, BUILT_IN_ADAPTERS.get(name).get(), Optional.empty(), workingDirectory);
+            return checked(new Chosen(name, BUILT_IN_ADAPTERS.get(name).get(), Optional.empty(), workingDirectory));
         }
         Path jar = chosen.jar().get();
         requireOwnersOnly(jar, "agent adapter", owner);
@@ -179,7 +181,35 @@ public final class AgentAdapters {
                             : "the service is older: use a newer Crawdad or a build of the adapter for version "
                                     + ContractVersion.OWN));
         }
-        return new Chosen(name, load(jar, new Context(workingDirectory)), Optional.of(jar), workingDirectory);
+        return checked(new Chosen(name, load(jar, new Context(workingDirectory)), Optional.of(jar), workingDirectory));
+    }
+
+    /** {@code chosen}, once its modes keep to the rules ({@code ADAPTER-30}, {@code ADAPTER-31}). */
+    static Chosen checked(Chosen chosen) {
+        List<Mode> reported;
+        try {
+            reported = chosen.adapter().modes();
+        } catch (RuntimeException | LinkageError e) {
+            throw new IllegalStateException("The agent adapter " + chosen.name() + " (" + chosen.source()
+                    + ") failed to list its modes: " + e, e);
+        }
+        try {
+            Mode.checked(reported);
+        } catch (IllegalArgumentException e) {
+            throw new RefusedAdapterException("The agent adapter " + chosen.name() + " ("
+                    + LogText.safe(chosen.source()) + ") reports modes Crawdad cannot use: "
+                    + LogText.safe(e.getMessage()));
+        }
+        return chosen;
+    }
+
+    /**
+     * The id of the mode a session of {@code adapter} runs in until the owner can choose one: the safe mode, or the
+     * only one of an adapter that reports none ({@code ADAPTER-38}).
+     */
+    public static String startingMode(AgentAdapter adapter) {
+        List<Mode> modes = Mode.checked(adapter.modes());
+        return modes.stream().filter(Mode::safe).findFirst().orElse(modes.getFirst()).id();
     }
 
     /** The adapters in the jars of {@code folder}, read from their manifests without loading a class. */

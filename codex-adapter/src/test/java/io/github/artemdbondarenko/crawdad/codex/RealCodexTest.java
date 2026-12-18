@@ -37,7 +37,7 @@ class RealCodexTest {
         CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
         try {
             List<AgentEvent> events = new ArrayList<>();
-            adapter.sendMessage(adapter.startSession().id(), "Reply with the single word pong.", events::add);
+            adapter.sendMessage(adapter.startSession("default").id(), "Reply with the single word pong.", "default", events::add);
 
             assertThat(events.getFirst()).isInstanceOf(AgentEvent.Start.class);
             assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
@@ -58,7 +58,7 @@ class RealCodexTest {
         String externalId;
         CodexAdapter before = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
         try {
-            SessionStart start = before.startSession();
+            SessionStart start = before.startSession("default");
             externalId = start.externalId().orElseThrow();
             assertThat(text(before, start.id(), "Remember the word aubergine. Reply with OK only.")).isNotBlank();
             before.endSession(start.id());
@@ -68,7 +68,7 @@ class RealCodexTest {
 
         CodexAdapter after = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
         try {
-            String session = after.resumeSession(externalId);
+            String session = after.resumeSession(externalId, "default");
 
             assertThat(text(after, session, "Which word did I ask you to remember? Reply with that word only."))
                     .containsIgnoringCase("aubergine");
@@ -88,7 +88,7 @@ class RealCodexTest {
 
     private static String text(CodexAdapter adapter, String session, String question) {
         List<AgentEvent> events = new ArrayList<>();
-        adapter.sendMessage(session, question, events::add);
+        adapter.sendMessage(session, question, "default", events::add);
         assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
         return events.stream().filter(AgentEvent.Delta.class::isInstance)
                 .map(event -> ((AgentEvent.Delta) event).text()).collect(Collectors.joining());
@@ -103,9 +103,9 @@ class RealCodexTest {
         // S-CODEX-2: in a read-only sandbox Codex has to ask; the owner allows once.
         CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
         try {
-            String session = adapter.startSession().id();
+            String session = adapter.startSession("default").id();
             List<AgentEvent> events = new ArrayList<>();
-            adapter.sendMessage(session, "Create hello.txt with the word hello.", event -> {
+            adapter.sendMessage(session, "Create hello.txt with the word hello.", "default", event -> {
                 events.add(event);
                 if (event instanceof AgentEvent.ApprovalRequest request) {
                     adapter.answer(session, request.requestId(), request.kind() == AgentEvent.ToolKind.OTHER

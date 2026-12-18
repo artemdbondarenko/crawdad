@@ -5,6 +5,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolException;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.service.adapter.AgentAdapters;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -39,6 +40,8 @@ final class ClientConnection {
 
     private final AgentAdapter adapter;
     private final Consumer<String> send;
+    /** The mode of the session and of every text: the owner cannot choose another yet. */
+    private final String modeId;
     private volatile String sessionId;
     private boolean canStop;
 
@@ -59,11 +62,12 @@ final class ClientConnection {
     ClientConnection(AgentAdapter adapter, Consumer<String> send) {
         this.adapter = adapter;
         this.send = send;
+        this.modeId = AgentAdapters.startingMode(adapter);
     }
 
     /** Starts the session and tells the client its id and whether an answer can be stopped. */
     void open() {
-        String id = adapter.startSession().id();
+        String id = adapter.startSession(modeId).id();
         boolean stoppable = adapter.canStop();
         boolean endedMeanwhile;
         synchronized (this) {
@@ -142,7 +146,7 @@ final class ClientConnection {
             answering = true;
         }
         try {
-            adapter.sendMessage(sessionId, text, this::report);
+            adapter.sendMessage(sessionId, text, modeId, this::report);
         } catch (RuntimeException e) {
             // The cause stays in the log: it may hold internals the client has no business seeing.
             LOG.log(Level.WARNING, "The agent failed to answer in session " + LogText.safe(sessionId), e);
@@ -209,6 +213,10 @@ final class ClientConnection {
             // Events after the end of the session reach no client (ADAPTER-14).
             return;
         }
+        if (event instanceof AgentEvent.ModeChanged) {
+            // Clients know no modes yet, and the next text gives the agent the starting mode again.
+            return;
+        }
         send(switch (event) {
             case AgentEvent.Start start -> new ProtocolMessage.AgentMessageStart(sessionId, start.messageId());
             case AgentEvent.Delta delta ->
@@ -244,6 +252,7 @@ final class ClientConnection {
                 openRequests.remove(closed.requestId());
                 yield new ProtocolMessage.AgentApprovalClosed(sessionId, closed.messageId(), closed.requestId());
             }
+            case AgentEvent.ModeChanged changed -> throw new IllegalStateException("Handled above");
         });
     }
 

@@ -53,14 +53,14 @@ public final class FakeAgentAdapter implements AgentAdapter {
     }
 
     @Override
-    public SessionStart startSession() {
+    public SessionStart startSession(String modeId) {
         String sessionId = UUID.randomUUID().toString();
         sessions.put(sessionId, new Session());
         return SessionStart.withoutExternalId(sessionId);
     }
 
     @Override
-    public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+    public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
         Session session = sessions.get(sessionId);
         if (session == null) {
             throw new IllegalArgumentException("Unknown session: " + sessionId);

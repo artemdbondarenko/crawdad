@@ -66,8 +66,8 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("MSG-3")
     void givesEverySessionItsOwnId() {
-        String first = adapter.startSession().id();
-        String second = adapter.startSession().id();
+        String first = adapter.startSession("default").id();
+        String second = adapter.startSession("default").id();
 
         assertThat(first).isNotBlank();
         assertThat(second).isNotBlank().isNotEqualTo(first);
@@ -77,15 +77,15 @@ class FakeAgentAdapterTest {
     @Tag("ADAPTER-23")
     @Tag("ADAPTER-27")
     void theFakeAgentKeepsNothingToResume() {
-        assertThat(adapter.startSession().externalId()).isEmpty();
-        assertThatThrownBy(() -> adapter.resumeSession("anything")).isInstanceOf(SessionGoneException.class);
+        assertThat(adapter.startSession("default").externalId()).isEmpty();
+        assertThatThrownBy(() -> adapter.resumeSession("anything", "default")).isInstanceOf(SessionGoneException.class);
     }
 
     @Test
     @Tag("MSG-4")
     @Tag("FAKE-2")
     void answersWithAStreamOfStartPartsAndEnd() {
-        List<AgentEvent> events = send(adapter.startSession().id(), "hello world");
+        List<AgentEvent> events = send(adapter.startSession("default").id(), "hello world");
 
         assertThat(events.getFirst()).isInstanceOf(Start.class);
         assertThat(events.getLast()).isInstanceOf(End.class);
@@ -96,7 +96,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("FAKE-1")
     void theAssembledAnswerRepeatsTheUserText() {
-        assertThat(answer(send(adapter.startSession().id(), "hello world"))).isEqualTo("You said: hello world");
+        assertThat(answer(send(adapter.startSession("default").id(), "hello world"))).isEqualTo("You said: hello world");
     }
 
     @ParameterizedTest
@@ -104,7 +104,7 @@ class FakeAgentAdapterTest {
     @Tag("FAKE-1")
     @Tag("FAKE-2")
     void keepsTheUserTextExactlyAndSplitsEvenOneWord(String text) {
-        List<AgentEvent> events = send(adapter.startSession().id(), text);
+        List<AgentEvent> events = send(adapter.startSession("default").id(), text);
 
         assertThat(answer(events)).isEqualTo("You said: " + text);
         assertThat(events).filteredOn(Delta.class::isInstance).hasSizeGreaterThanOrEqualTo(2);
@@ -113,7 +113,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("MSG-4")
     void everyAnswerHasItsOwnMessageId() {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         String first = send(session, "one").getFirst().messageId();
         String second = send(session, "two").getFirst().messageId();
@@ -123,16 +123,16 @@ class FakeAgentAdapterTest {
 
     @Test
     void rejectsAnUnknownSession() {
-        assertThatThrownBy(() -> adapter.sendMessage("no-such-session", "hello", event -> {}))
+        assertThatThrownBy(() -> adapter.sendMessage("no-such-session", "hello", "default", event -> {}))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("no-such-session");
     }
 
     @Test
     void rejectsAnEmptyMessage() {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
-        assertThatThrownBy(() -> adapter.sendMessage(session, "", event -> {}))
+        assertThatThrownBy(() -> adapter.sendMessage(session, "", "default", event -> {}))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -140,14 +140,14 @@ class FakeAgentAdapterTest {
     @ValueSource(strings = {"approve:hello", "refuse:x", "Approve: hello", " approve: hello"})
     @Tag("FAKE-1")
     void repeatsATextThatOnlyLooksLikeAPrefix(String text) {
-        assertThat(answer(send(adapter.startSession().id(), text))).isEqualTo("You said: " + text);
+        assertThat(answer(send(adapter.startSession("default").id(), text))).isEqualTo("You said: " + text);
     }
 
     @Test
     @Tag("FAKE-5")
     @Tag("FAKE-6")
     void asksBeforeRunningAndGoesOnWhenAllowed() throws Exception {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         Turn turn = start(session, "approve: hello world");
 
         ToolCall running = turn.next(ToolCall.class);
@@ -182,7 +182,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("FAKE-6")
     void declinesWhenTheOwnerDeclines() throws Exception {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         Turn turn = start(session, "approve: rm -rf build");
         turn.next(ToolCall.class);
         ApprovalRequest request = turn.next(ApprovalRequest.class);
@@ -199,7 +199,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("FAKE-5")
     void ignoresAnAnswerForAnotherRequestOrOption() throws Exception {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         Turn turn = start(session, "approve: hello");
         turn.next(ToolCall.class);
         ApprovalRequest request = turn.next(ApprovalRequest.class);
@@ -217,7 +217,7 @@ class FakeAgentAdapterTest {
     @Tag("FAKE-7")
     void canStopAndStopsTheWaitForTheOwner() throws Exception {
         assertThat(adapter.canStop()).isTrue();
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         Turn turn = start(session, "approve: hello");
         ToolCall running = turn.next(ToolCall.class);
         ApprovalRequest request = turn.next(ApprovalRequest.class);
@@ -239,7 +239,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("FAKE-7")
     void aStopWithoutAWaitDoesNothing() {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         adapter.stop(session);
         adapter.stop("no-such-session");
 
@@ -249,7 +249,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("ADAPTER-14")
     void endingTheSessionEndsTheWaitAndForgetsTheSession() throws Exception {
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         Turn turn = start(session, "approve: hello");
         turn.next(ToolCall.class);
         turn.next(ApprovalRequest.class);
@@ -266,7 +266,7 @@ class FakeAgentAdapterTest {
     @Test
     @Tag("FAKE-8")
     void declinesARefusedCallWithoutAsking() {
-        List<AgentEvent> events = send(adapter.startSession().id(), "refuse: curl example.com");
+        List<AgentEvent> events = send(adapter.startSession("default").id(), "refuse: curl example.com");
 
         assertThat(events.getFirst()).isInstanceOf(Start.class);
         ToolCall call = (ToolCall) events.get(1);
@@ -300,7 +300,7 @@ class FakeAgentAdapterTest {
     /** Starts an answer on another thread; skips its start. */
     private Turn start(String session, String text) throws InterruptedException {
         Turn turn = new Turn();
-        turn.done = CompletableFuture.runAsync(() -> adapter.sendMessage(session, text, event -> {
+        turn.done = CompletableFuture.runAsync(() -> adapter.sendMessage(session, text, "default", event -> {
             turn.all.add(event);
             turn.events.add(event);
         }));
@@ -310,7 +310,7 @@ class FakeAgentAdapterTest {
 
     private List<AgentEvent> send(String session, String text) {
         List<AgentEvent> events = new ArrayList<>();
-        adapter.sendMessage(session, text, events::add);
+        adapter.sendMessage(session, text, "default", events::add);
         return events;
     }
 

@@ -59,7 +59,7 @@ class CodexAdapterTest {
 
     private static List<AgentEvent> ask(CodexAdapter adapter, String session, String text) {
         List<AgentEvent> events = new ArrayList<>();
-        adapter.sendMessage(session, text, events::add);
+        adapter.sendMessage(session, text, "default", events::add);
         return events;
     }
 
@@ -76,7 +76,7 @@ class CodexAdapterTest {
     /** Sends {@code text} and answers every request of the answer with {@code option}, as the owner would. */
     private static List<AgentEvent> askAnswering(CodexAdapter adapter, String session, String text, String option) {
         List<AgentEvent> events = new ArrayList<>();
-        adapter.sendMessage(session, text, event -> {
+        adapter.sendMessage(session, text, "default", event -> {
             events.add(event);
             if (event instanceof AgentEvent.ApprovalRequest request) {
                 adapter.answer(session, request.requestId(), option);
@@ -91,7 +91,7 @@ class CodexAdapterTest {
     }
 
     private static String answer(CodexAdapter adapter, String text) {
-        return answer(ask(adapter, adapter.startSession().id(), text));
+        return answer(ask(adapter, adapter.startSession("default").id(), text));
     }
 
     @Test
@@ -100,7 +100,7 @@ class CodexAdapterTest {
     void aTextIsAnsweredInPartsBetweenAStartAndAnEnd() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), "hello");
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "hello");
 
         String messageId = events.getFirst().messageId();
         assertThat(events).containsExactly(new AgentEvent.Start(messageId), new AgentEvent.Delta(messageId, "You said:"),
@@ -112,7 +112,7 @@ class CodexAdapterTest {
     void twoMessagesOfATurnAreSeparatedByAnEmptyLine() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), "two");
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "two");
 
         assertThat(events).filteredOn(AgentEvent.Delta.class::isInstance).extracting(e -> ((AgentEvent.Delta) e).text())
                 .containsExactly("I will look.", "\n\n", "It is ", "done.");
@@ -126,7 +126,7 @@ class CodexAdapterTest {
     void aLinkToALocalFileSplitBetweenPartsIsConverted() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), "say:See [calc](/p/src/ca‖lc.py:2) now.");
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "say:See [calc](/p/src/ca‖lc.py:2) now.");
 
         assertThat(parts(events)).containsExactly("See ", "calc (`/p/src/calc.py:2`) now.");
         assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
@@ -141,7 +141,7 @@ class CodexAdapterTest {
     void aLinkDoesNotGoOnInTheNextMessage(String end) throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(),
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(),
                 "say:[a](/p/a" + end + ".txt) [b](/p/b.txt)");
 
         assertThat(parts(events)).containsExactly("[a](/p/a", "\n\n", ".txt) b (`/p/b.txt`)");
@@ -153,7 +153,7 @@ class CodexAdapterTest {
     void whatAMessageHeldBackComesBeforeTheToolCallAfterIt() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), "say-tool:I will look at [a");
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "say-tool:I will look at [a");
 
         assertThat(parts(events)).containsExactly("I will look at ", "[a");
         assertThat(events.get(2)).isInstanceOf(AgentEvent.Delta.class);
@@ -166,7 +166,7 @@ class CodexAdapterTest {
     void whatIsHeldBackIsSentBeforeTheEnd() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), "say:See [a](/p/a");
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "say:See [a](/p/a");
 
         assertThat(parts(events)).containsExactly("See ", "[a](/p/a");
         assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
@@ -178,10 +178,10 @@ class CodexAdapterTest {
     @Tag("ADAPTER-22")
     void whatIsHeldBackIsSentBeforeTheAnswerIsStopped() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new ArrayList<>();
 
-        adapter.sendMessage(session, "say-stop:See [a](/p/a", event -> {
+        adapter.sendMessage(session, "say-stop:See [a](/p/a", "default", event -> {
             events.add(event);
             if (event instanceof AgentEvent.Delta delta && delta.text().equals("See ")) {
                 adapter.stop(session);
@@ -200,10 +200,10 @@ class CodexAdapterTest {
     void whatIsHeldBackIsSentBeforeTheAnswerFails(String how) throws Exception {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new ArrayList<>();
 
-        assertThatThrownBy(() -> adapter.sendMessage(session, how + ":See [a](/p/a", events::add))
+        assertThatThrownBy(() -> adapter.sendMessage(session, how + ":See [a](/p/a", "default", events::add))
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(parts(events)).containsExactly("See ", "[a](/p/a");
@@ -215,7 +215,7 @@ class CodexAdapterTest {
     void aTurnWithoutTextIsAnAnswerWithoutParts() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), "no-text");
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "no-text");
 
         assertThat(parts(events)).isEmpty();
         assertThat(events).hasAtLeastOneElementOfType(AgentEvent.ToolCall.class);
@@ -226,7 +226,7 @@ class CodexAdapterTest {
     @Tag("CODEX-6")
     void eachTextOfASessionGetsItsOwnAnswer() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         List<AgentEvent> first = ask(adapter, session, "one");
         List<AgentEvent> second = ask(adapter, session, "two");
@@ -257,7 +257,7 @@ class CodexAdapterTest {
     @Tag("CODEX-17")
     void everyTurnLeavesTheRequestsForApprovalToTheOwner() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         for (int turn = 0; turn < 2; turn++) {
             JsonNode params = AppServer.JSON.readTree(answer(ask(adapter, session, "show-turn")));
@@ -270,7 +270,7 @@ class CodexAdapterTest {
     @Tag("ADAPTER-26")
     void everyTurnCarriesTheFolderTheSandboxAndThePolicyOfThisRun() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         for (int turn = 0; turn < 2; turn++) {
             JsonNode params = AppServer.JSON.readTree(answer(ask(adapter, session, "show-turn")));
@@ -302,10 +302,10 @@ class CodexAdapterTest {
     @CsvSource({"auto-review, approvalsReviewer is auto_review", "no-reviewer, approvalsReviewer is missing"})
     void aThreadThatWouldNotAskTheOwnerIsNotUsed(String mode, String why) throws Exception {
         CodexAdapter adapter = start(mode);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new ArrayList<>();
 
-        assertThatThrownBy(() -> adapter.sendMessage(session, "hello", events::add))
+        assertThatThrownBy(() -> adapter.sendMessage(session, "hello", "default", events::add))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining(why);
 
         assertThat(events).isEmpty();
@@ -317,8 +317,8 @@ class CodexAdapterTest {
     void theThreadOfASessionIsItsExternalId() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        assertThat(adapter.startSession().externalId()).contains("thread-1");
-        assertThat(adapter.startSession().externalId()).contains("thread-2");
+        assertThat(adapter.startSession("default").externalId()).contains("thread-1");
+        assertThat(adapter.startSession("default").externalId()).contains("thread-2");
     }
 
     @Test
@@ -326,7 +326,7 @@ class CodexAdapterTest {
     void aSessionWithoutAThreadHasNoExternalId() throws Exception {
         CodexAdapter adapter = start("thread-error");
 
-        assertThat(adapter.startSession().externalId()).isEmpty();
+        assertThat(adapter.startSession("default").externalId()).isEmpty();
     }
 
     @Test
@@ -334,11 +334,11 @@ class CodexAdapterTest {
     @Tag("ADAPTER-26")
     void aResumedSessionGoesOnInItsThreadWithTheSettingsOfThisRun() throws Exception {
         CodexAdapter adapter = start("ok");
-        SessionStart first = adapter.startSession();
+        SessionStart first = adapter.startSession("default");
         assertThat(answer(ask(adapter, first.id(), "hello"))).isEqualTo("You said: hello");
         adapter.endSession(first.id());
 
-        String resumed = adapter.resumeSession(first.externalId().orElseThrow());
+        String resumed = adapter.resumeSession(first.externalId().orElseThrow(), "default");
 
         assertThat(resumed).isNotEqualTo(first.id());
         // The stand-in kept the thread's last text: the turn went to the same thread.
@@ -363,10 +363,10 @@ class CodexAdapterTest {
     void aThreadWithAnotherWriterIsBusyAndOneCodexDoesNotKnowIsGone() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        assertThatThrownBy(() -> adapter.resumeSession("thread-busy"))
+        assertThatThrownBy(() -> adapter.resumeSession("thread-busy", "default"))
                 .isInstanceOf(SessionBusyException.class)
                 .hasMessage("Codex CLI has the thread of this session open elsewhere");
-        assertThatThrownBy(() -> adapter.resumeSession("thread-gone"))
+        assertThatThrownBy(() -> adapter.resumeSession("thread-gone", "default"))
                 .isInstanceOf(SessionGoneException.class)
                 .hasMessage("Codex CLI has no record of the thread of this session");
     }
@@ -377,7 +377,7 @@ class CodexAdapterTest {
     void anotherFailureToResumeFailsTheTextsOfTheSession() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        String session = adapter.resumeSession("thread-broken");
+        String session = adapter.resumeSession("thread-broken", "default");
 
         assertThatThrownBy(() -> ask(adapter, session, "hello"))
                 .isInstanceOf(IllegalStateException.class)
@@ -390,7 +390,7 @@ class CodexAdapterTest {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
 
-        String session = adapter.resumeSession("thread-mute");
+        String session = adapter.resumeSession("thread-mute", "default");
 
         assertThatThrownBy(() -> ask(adapter, session, "hello"))
                 .isInstanceOf(IllegalStateException.class)
@@ -402,7 +402,7 @@ class CodexAdapterTest {
     void aResumedThreadThatWouldNotAskTheOwnerIsLetGo() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        String session = adapter.resumeSession("thread-auto");
+        String session = adapter.resumeSession("thread-auto", "default");
 
         assertThatThrownBy(() -> ask(adapter, session, "hello"))
                 .isInstanceOf(IllegalStateException.class)
@@ -416,9 +416,9 @@ class CodexAdapterTest {
     @Tag("CODEX-18")
     void noThreadIsLookedForButTheOneTheServiceNames() throws Exception {
         CodexAdapter adapter = start("ok");
-        SessionStart first = adapter.startSession();
+        SessionStart first = adapter.startSession("default");
         adapter.endSession(first.id());
-        String resumed = adapter.resumeSession(first.externalId().orElseThrow());
+        String resumed = adapter.resumeSession(first.externalId().orElseThrow(), "default");
 
         assertThat(answer(ask(adapter, resumed, "show-methods")).split(",")).containsExactly("initialize",
                 "account/read", "thread/start", "thread/unsubscribe", "thread/resume", "turn/start");
@@ -429,8 +429,8 @@ class CodexAdapterTest {
     void eachSessionIsAThreadOfItsOwn() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        String first = adapter.startSession().id();
-        String second = adapter.startSession().id();
+        String first = adapter.startSession("default").id();
+        String second = adapter.startSession("default").id();
 
         assertThat(first).isNotEqualTo(second);
         assertThat(answer(ask(adapter, first, "a"))).isEqualTo("You said: a");
@@ -473,7 +473,7 @@ class CodexAdapterTest {
     void theOlderRequestsForApprovalAreDenied(String request, String reply) throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = ask(adapter, adapter.startSession().id(), request);
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), request);
 
         assertThat(AppServer.JSON.readTree(answer(events))).isEqualTo(AppServer.JSON.readTree(reply));
         assertThat(events).noneMatch(AgentEvent.ApprovalRequest.class::isInstance);
@@ -498,7 +498,7 @@ class CodexAdapterTest {
             """)
     void codexGetsTheOwnersChoice(String request, String option, String reply) throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         List<AgentEvent> events = askAnswering(adapter, session, request, option);
 
@@ -512,7 +512,7 @@ class CodexAdapterTest {
     void aCommandIsShownWithItsFolderAndReasonAndTheFourOptionsOnly() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession().id(),
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession("default").id(),
                 "item/commandExecution/requestApproval", "decline"));
 
         assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.EXECUTE);
@@ -540,7 +540,7 @@ class CodexAdapterTest {
             throws Exception {
         CodexAdapter adapter = start("ok");
 
-        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession().id(),
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession("default").id(),
                 "item/commandExecution/requestApproval?" + extra, "decline"));
 
         assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.EXECUTE);
@@ -553,7 +553,7 @@ class CodexAdapterTest {
     void aChangeOfFilesShowsTheFolderItAlsoOpensForWriting() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession().id(),
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession("default").id(),
                 "item/fileChange/requestApproval?root", "decline"));
 
         assertThat(request.details()).startsWith("Reason: May I write hello.txt?\n"
@@ -565,7 +565,7 @@ class CodexAdapterTest {
     void aChangeOfFilesIsShownWithEveryPathAndDiffOfItsItem() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession().id(),
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession("default").id(),
                 "item/fileChange/requestApproval", "decline"));
 
         assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.EDIT);
@@ -583,7 +583,7 @@ class CodexAdapterTest {
     void morePermissionsAreShownWithTheFoldersAndTheNetwork() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession().id(),
+        AgentEvent.ApprovalRequest request = requestOf(askAnswering(adapter, adapter.startSession("default").id(),
                 "item/permissions/requestApproval", "decline"));
 
         assertThat(request.kind()).isEqualTo(AgentEvent.ToolKind.OTHER);
@@ -602,10 +602,10 @@ class CodexAdapterTest {
     void aRequestWaitsForTheOwnerLongerThanTheSilenceLimitAndNothingIsSentWithoutAnAnswer() throws Exception {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.CompletableFuture<Void> turn = java.util.concurrent.CompletableFuture.runAsync(
-                () -> adapter.sendMessage(session, "item/commandExecution/requestApproval", events::add));
+                () -> adapter.sendMessage(session, "item/commandExecution/requestApproval", "default", events::add));
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (events.stream().noneMatch(AgentEvent.ApprovalRequest.class::isInstance)) {
             assertThat(System.nanoTime()).isLessThan(deadline);
@@ -630,7 +630,7 @@ class CodexAdapterTest {
     void commandsAndChangesOfFilesAreToolCallsAndOtherItemsAreNot(String option, String commandEnd) throws Exception {
         CodexAdapter adapter = start("ok");
 
-        List<AgentEvent> events = askAnswering(adapter, adapter.startSession().id(), "tools", option);
+        List<AgentEvent> events = askAnswering(adapter, adapter.startSession("default").id(), "tools", option);
 
         String messageId = events.getFirst().messageId();
         AgentEvent.ApprovalRequest request = requestOf(events);
@@ -662,7 +662,7 @@ class CodexAdapterTest {
     private static java.util.concurrent.CompletableFuture<Void> inBackground(CodexAdapter adapter, String session,
             String text, List<AgentEvent> events, Class<? extends AgentEvent> until) throws InterruptedException {
         java.util.concurrent.CompletableFuture<Void> turn = java.util.concurrent.CompletableFuture.runAsync(
-                () -> adapter.sendMessage(session, text, events::add));
+                () -> adapter.sendMessage(session, text, "default", events::add));
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (events.stream().noneMatch(until::isInstance)) {
             assertThat(System.nanoTime()).isLessThan(deadline);
@@ -677,7 +677,7 @@ class CodexAdapterTest {
     void stoppingDuringARequestCancelsItInterruptsTheTurnAndEndsTheAnswerAsStopped() throws Exception {
         CodexAdapter adapter = start("ok");
         assertThat(adapter.canStop()).isTrue();
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.CompletableFuture<Void> turn =
                 inBackground(adapter, session, "stoppable", events, AgentEvent.ApprovalRequest.class);
@@ -699,7 +699,7 @@ class CodexAdapterTest {
     @Tag("CODEX-15")
     void stoppingATurnWithoutARequestInterruptsIt() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.CompletableFuture<Void> turn =
                 inBackground(adapter, session, "stoppable-plain", events, AgentEvent.Start.class);
@@ -716,7 +716,7 @@ class CodexAdapterTest {
     @Tag("CODEX-15")
     void aStopWithoutATurnDoesNothing() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         adapter.stop(session);
         adapter.stop("no-such-session");
@@ -729,7 +729,7 @@ class CodexAdapterTest {
     void anInterruptedTurnThatWasNotStoppedStillFails() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        assertThatThrownBy(() -> ask(adapter, adapter.startSession().id(), "interrupted"))
+        assertThatThrownBy(() -> ask(adapter, adapter.startSession("default").id(), "interrupted"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("interrupted");
     }
 
@@ -738,7 +738,7 @@ class CodexAdapterTest {
     @Tag("ADAPTER-14")
     void endingASessionStopsItsTurnUnsubscribesItsThreadAndForgetsIt() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.CompletableFuture<Void> turn =
                 inBackground(adapter, session, "stoppable", events, AgentEvent.ApprovalRequest.class);
@@ -756,7 +756,7 @@ class CodexAdapterTest {
     @Tag("ADAPTER-14")
     void endingASessionWithoutATurnOnlyUnsubscribesItsThread() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         adapter.endSession(session);
 
@@ -767,7 +767,7 @@ class CodexAdapterTest {
     @Tag("MSG-19")
     void aRequestCodexClosesIsClosedForTheOwner() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         List<AgentEvent> events = ask(adapter, session, "close:item/commandExecution/requestApproval");
 
@@ -783,11 +783,11 @@ class CodexAdapterTest {
     @Tag("MSG-3")
     void anotherSessionOrAnUnknownOptionCannotAnswer() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
-        String other = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
+        String other = adapter.startSession("default").id();
         List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-        adapter.sendMessage(session, "item/commandExecution/requestApproval", event -> {
+        adapter.sendMessage(session, "item/commandExecution/requestApproval", "default", event -> {
             events.add(event);
             if (event instanceof AgentEvent.ApprovalRequest request) {
                 adapter.answer(other, request.requestId(), "accept");
@@ -821,7 +821,7 @@ class CodexAdapterTest {
     @Tag("CODEX-7")
     void aTurnThatFailsFailsTheText() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         assertThatThrownBy(() -> ask(adapter, session, "fail")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("failed");
@@ -832,7 +832,7 @@ class CodexAdapterTest {
     @Tag("CODEX-7")
     void aTurnCodexDoesNotStartFailsTheText() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         assertThatThrownBy(() -> ask(adapter, session, "reject")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("turn rejected");
@@ -843,17 +843,17 @@ class CodexAdapterTest {
     @Tag("CODEX-7")
     void afterCodexStopsEveryTextFails() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         List<AgentEvent> events = new ArrayList<>();
 
-        assertThatThrownBy(() -> adapter.sendMessage(session, "die", events::add))
+        assertThatThrownBy(() -> adapter.sendMessage(session, "die", "default", events::add))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(events.getFirst()).isInstanceOf(AgentEvent.Start.class);
         assertThat(events).noneMatch(AgentEvent.End.class::isInstance);
 
         assertThatThrownBy(() -> ask(adapter, session, "again")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("stopped");
-        String later = adapter.startSession().id();
+        String later = adapter.startSession("default").id();
         assertThatThrownBy(() -> ask(adapter, later, "hello")).isInstanceOf(IllegalStateException.class);
     }
 
@@ -861,7 +861,7 @@ class CodexAdapterTest {
     @Tag("CODEX-7")
     void aSessionWithoutAThreadFailsItsTexts() throws Exception {
         CodexAdapter adapter = start("thread-error");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         assertThatThrownBy(() -> ask(adapter, session, "hello")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("thread");
@@ -872,7 +872,7 @@ class CodexAdapterTest {
     void aTurnCodexGoesSilentOnFailsAndIsInterrupted() throws Exception {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         assertThatThrownBy(() -> ask(adapter, session, "hang")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("the turn is stopped");
@@ -887,7 +887,7 @@ class CodexAdapterTest {
     void whatCodexSendsLateAboutAFailedTurnIsNotPartOfTheNextAnswer() throws Exception {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         assertThatThrownBy(() -> ask(adapter, session, "hang")).isInstanceOf(IllegalStateException.class);
 
         // The stand-in sends a part and the interrupted end of the old turn right after it accepts this one.
@@ -903,7 +903,7 @@ class CodexAdapterTest {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
 
-        assertThatThrownBy(() -> ask(adapter, adapter.startSession().id(), "no-turn"))
+        assertThatThrownBy(() -> ask(adapter, adapter.startSession("default").id(), "no-turn"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("did not answer turn/start");
     }
 
@@ -912,7 +912,7 @@ class CodexAdapterTest {
     void aTurnCodexAcceptsTooLateIsStopped() throws Exception {
         CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
         started.add(adapter);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
         assertThatThrownBy(() -> ask(adapter, session, "late-turn")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("did not answer turn/start");
 
@@ -931,7 +931,7 @@ class CodexAdapterTest {
     void aThreadCodexDoesNotStartInTimeFailsTheTextsOfItsSession() throws Exception {
         CodexAdapter adapter = CodexAdapter.start(standIn("thread-silent"), workingDirectory, SHORT);
         started.add(adapter);
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         assertThatThrownBy(() -> ask(adapter, session, "hello")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("thread");
@@ -940,7 +940,7 @@ class CodexAdapterTest {
     @Test
     void anUnknownSessionOrAnEmptyTextIsRefused() throws Exception {
         CodexAdapter adapter = start("ok");
-        String session = adapter.startSession().id();
+        String session = adapter.startSession("default").id();
 
         assertThatThrownBy(() -> ask(adapter, "nobody", "hello")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ask(adapter, session, "")).isInstanceOf(IllegalArgumentException.class);

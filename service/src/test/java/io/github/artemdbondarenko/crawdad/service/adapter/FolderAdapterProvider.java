@@ -29,12 +29,12 @@ public final class FolderAdapterProvider implements AgentAdapterProvider, AgentA
     }
 
     @Override
-    public SessionStart startSession() {
+    public SessionStart startSession(String modeId) {
         return SessionStart.withoutExternalId(folder);
     }
 
     @Override
-    public void sendMessage(String sessionId, String text, Consumer<AgentEvent> listener) {
+    public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
         throw new UnsupportedOperationException();
     }
 

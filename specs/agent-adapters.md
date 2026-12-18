@@ -545,6 +545,6 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
-| `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` | The adapter interface has no modes: every adapter applies one mode of its own, and the service has no mode to give it. | #128 |
+| `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` | The adapter interface has modes, and the service checks them at start. No adapter of this repository reports any, so each applies one mode of its own. The service gives every session and every text the safe mode, never drops grants, and passes neither the mode of an option nor a change of the mode on. | #128 |
 | `ADAPTER-40`–`ADAPTER-44` | The adapter interface has no list of the repository's configuration. | #128 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created, and cannot list what Codex reads. | #136 |
