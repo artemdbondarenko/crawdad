@@ -73,7 +73,12 @@ describe("the page CSS", () => {
   it("STYLE-2: the built entry imports only the client's own CSS, by relative paths", () => {
     const imports = importsOf(entry);
 
-    expect(imports.map((target) => target.layer)).toEqual(["base", "widgets", "widgets"]);
+    expect(imports.map((target) => target.layer)).toEqual([
+      "base",
+      "widgets",
+      "widgets",
+      "widgets",
+    ]);
     expect(imports.every((target) => !target.url.startsWith("/"))).toBe(true);
   });
 

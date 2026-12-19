@@ -4,10 +4,14 @@ import type {
   ApprovalAnswer,
   ApprovalOption,
   CrawdadProtocolMessage as ProtocolMessage,
+  FolderTrustGet,
+  FolderTrustGive,
+  FolderTrustPage,
   Mode,
   ServiceReady,
   SessionModeSet,
   SettingsNewChatModeSet,
+  TrustItem,
   TurnStop,
   UserMessage,
 } from "./generated/protocol";
@@ -152,6 +156,25 @@ export interface ChatMode {
   newChat: Mode;
 }
 
+/** Shown when the folder is trusted again and the agent starts anew in the same chat. */
+export const TRUST_SESSION_NOTICE =
+  "The folder is trusted again. The agent starts anew and does not remember the messages above.";
+
+/** What the owner is asked before the agent works in the folder (`UI-35`). */
+export interface TrustQuestion {
+  /** The adapter and the folder; absent until the first page has arrived. */
+  adapter?: string;
+  folder?: string;
+  /** Of every page so far, in the order of the service. */
+  items: readonly TrustItem[];
+  /** How many more items are as the owner trusted them before. */
+  unchanged: number;
+  /** Every page has arrived, and no answer is on its way: the owner can trust the folder (`UI-36`). */
+  canTrust: boolean;
+  /** Why the last answer was not taken, or, without `adapter`, why there is nothing to show (`UI-37`). */
+  problem?: string;
+}
+
 /** Everything a client shows; a new object on every change. */
 export interface Conversation {
   state: ConnectionState;
@@ -162,6 +185,10 @@ export interface Conversation {
   canStop: boolean;
   /** Absent until the service has told the modes. */
   mode?: ChatMode;
+  /** There while the owner does not trust the folder; no text can be sent then (`UI-34`). */
+  trust?: TrustQuestion;
+  /** The last text the service gave back because the trust was lost; `id` tells two of them apart. */
+  returned?: { id: number; text: string };
 }
 
 /** Where the page came from, such as `location`. */
@@ -232,6 +259,14 @@ export class ServiceConnection {
   private chosenModeId: string | undefined;
   /** A change of the mode the service has not confirmed; `refused` once an `error` came instead. */
   private modeRequest: { id: string; refused: boolean } | undefined;
+  /** What the owner is asked while the folder is not trusted. */
+  private question: TrustQuestion | undefined;
+  private fingerprint: string | undefined;
+  /** The messages about trust the service has not answered yet; it answers them in order. */
+  private trustRequests: Array<"get" | "give"> = [];
+  /** The agent lost its session with the trust, and the owner has not been told. */
+  private lostSession = false;
+  private returned: Conversation["returned"];
   private running = false;
   /** Bumped on every stop, so a device check or a socket of an earlier run is ignored. */
   private run = 0;
@@ -262,9 +297,20 @@ export class ServiceConnection {
       state: this.state,
       entries: this.entries.map(copy),
       // A text carries the mode the owner sees, so it waits until a change of it is confirmed (`SES-30`).
-      canSend: this.state === "connected" && !this.waitingForAnswer && !this.changingMode,
+      canSend:
+        this.state === "connected" &&
+        !this.waitingForAnswer &&
+        !this.changingMode &&
+        this.question === undefined,
       canStop: this.state === "connected" && this.waitingForAnswer && this.agentCanStop,
     };
+    if (this.question) {
+      conversation.trust = {
+        ...this.question,
+        canTrust: this.question.canTrust && this.state === "connected",
+      };
+    }
+    if (this.returned) conversation.returned = this.returned;
     const current = this.mode(this.modeId);
     if (current) {
       conversation.mode = {
@@ -372,6 +418,35 @@ export class ServiceConnection {
     return true;
   }
 
+  /** Sends that the owner trusts what is shown (`UI-36`); false, and nothing sent, when it is not whole. */
+  giveTrust(): boolean {
+    const trust = this.conversation.trust;
+    if (!this.question || !trust?.canTrust) return false;
+    const { adapter, folder } = trust;
+    if (adapter === undefined || folder === undefined || this.fingerprint === undefined) {
+      return false;
+    }
+    const message: FolderTrustGive = {
+      type: "folder.trust.give",
+      adapter,
+      folder,
+      fingerprint: this.fingerprint,
+    };
+    this.trustRequests.push("give");
+    this.question.canTrust = false;
+    this.socket?.send(JSON.stringify(message));
+    this.changed();
+    return true;
+  }
+
+  /** Reads the question again, such as after a failure (`UI-37`); false when there is none. */
+  askAgain(): boolean {
+    if (!this.question || this.state !== "connected") return false;
+    this.ask();
+    this.changed();
+    return true;
+  }
+
   /** Closes the socket and stops reconnecting. */
   close(): void {
     this.stopRunning();
@@ -432,6 +507,8 @@ export class ServiceConnection {
     this.agentCanStop = false;
     this.modeRequest = undefined;
     this.chosenModeId = undefined;
+    this.trustRequests = [];
+    this.lostSession = false;
     // The events of this socket are ignored from now on, so an unfinished answer cannot grow again,
     // and its requests can no longer be answered.
     for (const entry of this.entries) {
@@ -488,6 +565,12 @@ export class ServiceConnection {
       case "settings.changed":
         this.newChatModeId = message.new_chat_mode;
         break;
+      case "folder.trust.page":
+        this.trustPage(message);
+        break;
+      case "folder.trust.changed":
+        this.trustChanged(message.trusted);
+        break;
       case "session.started":
         if (this.hadSession) this.entries.push({ kind: "notice", text: NEW_SESSION_NOTICE });
         this.hadSession = true;
@@ -523,6 +606,11 @@ export class ServiceConnection {
         break;
       }
       case "error":
+        if (message.session_id === undefined && this.trustRequests.length > 0) {
+          this.trustFailed(message.message);
+          break;
+        }
+        if (message.session_id !== undefined && this.takeBackText()) break;
         this.entries.push({ kind: "error", text: message.message });
         // Not about the chat, such as a refused setting: an answer or a change of its mode goes on.
         if (message.session_id === undefined) break;
@@ -548,6 +636,75 @@ export class ServiceConnection {
     // A new session starts in this mode, whatever the one before was in.
     this.modeId = message.new_chat_mode;
     this.newChatModeId = message.new_chat_mode;
+    this.question = undefined;
+    if (message.folder_trusted === false) this.ask();
+  }
+
+  /** Asks for the question from its first page on. */
+  private ask(problem?: string): void {
+    this.question = { items: [], unchanged: 0, canTrust: false };
+    if (problem !== undefined) this.question.problem = problem;
+    this.get();
+  }
+
+  private get(cursor?: string): void {
+    const message: FolderTrustGet = { type: "folder.trust.get" };
+    if (cursor !== undefined) message.cursor = cursor;
+    this.trustRequests.push("get");
+    this.socket?.send(JSON.stringify(message));
+  }
+
+  private trustPage(page: FolderTrustPage): void {
+    this.trustRequests.shift();
+    // Asked anew meanwhile, or trusted: this page is of a question that is no longer shown.
+    if (!this.question || this.trustRequests.length > 0) return;
+    const first = this.question.adapter === undefined;
+    if (!first && page.fingerprint !== this.fingerprint) {
+      this.ask();
+      return;
+    }
+    this.fingerprint = page.fingerprint;
+    this.question = {
+      ...this.question,
+      adapter: page.adapter,
+      folder: page.folder,
+      items: [...this.question.items, ...page.items],
+      unchanged: page.unchanged,
+      canTrust: page.next_cursor === null,
+    };
+    if (page.next_cursor !== null) this.get(page.next_cursor);
+  }
+
+  private trustChanged(trusted: boolean): void {
+    if (!trusted) {
+      if (!this.question && this.entries.length > 0) this.lostSession = true;
+      this.ask();
+      return;
+    }
+    this.question = undefined;
+    // An answer of this device that changed nothing gets no reply.
+    this.trustRequests = this.trustRequests.filter((request) => request === "get");
+    if (this.lostSession && this.entries.length > 0)
+      this.entries.push({ kind: "notice", text: TRUST_SESSION_NOTICE });
+    this.lostSession = false;
+  }
+
+  private trustFailed(problem: string): void {
+    const request = this.trustRequests.shift();
+    if (!this.question || this.trustRequests.length > 0) return;
+    // What was shown is out of date, so it is read anew; what cannot be read waits for the owner.
+    if (request === "give") this.ask(problem);
+    else this.question = { items: [], unchanged: 0, canTrust: false, problem };
+  }
+
+  /** The text that just came back because the folder is not trusted goes to the owner (`UI-34`). */
+  private takeBackText(): boolean {
+    const last = this.entries.at(-1);
+    if (!this.question || !this.waitingForAnswer || last?.kind !== "user") return false;
+    this.entries.pop();
+    this.returned = { id: (this.returned?.id ?? 0) + 1, text: last.text };
+    this.waitingForAnswer = false;
+    return true;
   }
 
   private modeChanged(modeId: string | undefined): void {

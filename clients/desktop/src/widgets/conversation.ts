@@ -6,16 +6,8 @@ import {
   type ConversationEntry,
   type Mode,
 } from "@crawdad/shared";
-import {
-  CUT_LINE,
-  detailsPieces,
-  markText,
-  sizeLine,
-  sizeOf,
-  titlePieces,
-  withoutCut,
-  type Piece,
-} from "../details";
+import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
+import { mark, pieceNodes } from "./marks";
 import { confirmElement, propertiesElement } from "./mode-parts";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
@@ -113,13 +105,6 @@ function entryElement(doc: Document, entry: ConversationEntry, choices: Choices)
   return item;
 }
 
-function mark(doc: Document, role: string, text: string): HTMLSpanElement {
-  const span = doc.createElement("span");
-  span.dataset["role"] = role;
-  span.textContent = text;
-  return span;
-}
-
 /**
  * A tool call is one line, "title — status" (`UI-14`). A request shows the size of its details, its
  * title, all of its details with runs and direction characters as marks, then one button per option
@@ -199,18 +184,4 @@ function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): H
   }
   box.append(options);
   return box;
-}
-
-/** Text pieces as text nodes, marks as elements of their own, so the agent cannot send a mark. */
-function pieceNodes(doc: Document, pieces: readonly Piece[]): Node[] {
-  return pieces.map((piece) => {
-    if (piece.kind === "text") return doc.createTextNode(piece.text);
-    const element = mark(
-      doc,
-      piece.kind === "direction" ? "direction" : "collapsed",
-      markText(piece),
-    );
-    if (piece.kind !== "direction") element.dataset["run"] = piece.kind;
-    return element;
-  });
 }

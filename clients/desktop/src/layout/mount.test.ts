@@ -35,6 +35,12 @@ class FakeConnection implements ChatConnection {
   setNewChatMode(): boolean {
     return true;
   }
+  giveTrust(): boolean {
+    return true;
+  }
+  askAgain(): boolean {
+    return true;
+  }
 
   stop(): boolean {
     return true;

@@ -179,4 +179,4 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `TRUST-1`–`TRUST-11` | Nothing asks the owner to trust a folder: the service can keep, check and compare trust, but does not use it. The schema has the messages of this file, but the service neither sends them nor accepts them, and `folder_trusted` is optional in it. | #128 |
+| `TRUST-5` | A chat whose live session ended with the trust gets a new session with its next text, not the old one resumed, so the agent does not remember what came before; the client says so. | #110 |

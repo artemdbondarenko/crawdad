@@ -2,6 +2,9 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
@@ -22,6 +25,9 @@ import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.ServerCertificate;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.UnusableRootException;
 import io.github.artemdbondarenko.crawdad.service.tls.TlsMaterial;
 import io.github.artemdbondarenko.crawdad.service.tls.TlsMaterial.UnusableFileException;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderTrust;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderTrustStore;
 import io.github.artemdbondarenko.crawdad.service.ui.UiPackageHandler;
 import io.github.artemdbondarenko.crawdad.service.ui.UiPackages.OwnPackage;
 import java.io.IOException;
@@ -202,18 +208,22 @@ public final class CrawdadServer {
     private final Network network;
     private final AgentAdapter adapter;
     private final NewChatMode newChats;
+    private final FolderGate folder;
     private final DeviceRegistry devices;
     private final ConnectionRegistry connections;
     private final Heartbeat heartbeat;
     private final WarningAggregator refusals = new WarningAggregator(LOG);
 
     private CrawdadServer(Server server, ServerConnector loopback, Network network, AgentAdapter adapter,
-            NewChatMode newChats, DeviceRegistry devices, ConnectionRegistry connections, Heartbeat heartbeat) {
+            NewChatMode newChats, FolderTrust trust, DeviceRegistry devices, ConnectionRegistry connections,
+            Heartbeat heartbeat) {
         this.server = server;
         this.loopback = loopback;
         this.network = network;
         this.adapter = adapter;
         this.newChats = newChats;
+        this.folder = new FolderGate(trust, devices::isActive,
+                trusted -> endpoints().forEach(endpoint -> endpoint.trustChanged(trusted)));
         this.devices = devices;
         this.connections = connections;
         this.heartbeat = heartbeat;
@@ -283,7 +293,7 @@ public final class CrawdadServer {
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
             PairingCodes codes, Heartbeat heartbeat) throws Exception {
         return start(config, staticRoot, adapter, certificate, devices, connections, codes, heartbeat,
-                Optional.empty(), noFreeModes(adapter));
+                Optional.empty(), noFreeModes(adapter), trustedFolder());
     }
 
     /**
@@ -295,7 +305,7 @@ public final class CrawdadServer {
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
             PairingCodes codes, Optional<OwnPackage> ui) throws Exception {
         return start(config, staticRoot, adapter, certificate, devices, connections, codes, Heartbeat.DEFAULT, ui,
-                noFreeModes(adapter));
+                noFreeModes(adapter), trustedFolder());
     }
 
     /** For a start that does not say where the data of the service is: no free mode is available. */
@@ -305,13 +315,31 @@ public final class CrawdadServer {
                 NewChatModeStore.inMemory(), "", anywhere, InstantSource.system());
     }
 
+    /** For a start that does not say what the agent reads: a folder that is trusted and lists nothing of the agent. */
+    static FolderTrust trustedFolder() throws IOException {
+        Path anywhere = Path.of("").toAbsolutePath();
+        FolderTrust trust = new FolderTrust("fake", new FakeAgentAdapter(anywhere), anywhere,
+                FolderTrustStore.inMemory(), Clock.systemUTC());
+        Device nobody = new Device("nobody", "nobody", null, Listener.LOOPBACK, Instant.EPOCH, null, null, null, null);
+        try {
+            FolderTrustPage shown = trust.ask().page(null);
+            trust.give(new FolderTrustGive(shown.adapter(), shown.folder(), shown.fingerprint()), nobody, id -> true);
+        } catch (RepositoryConfigurationException e) {
+            throw new IOException(e);
+        }
+        return trust;
+    }
+
     /**
      * As the others, with {@code newChats}: the modes of {@code adapter} the owner can choose ({@code SES-31}) and the
-     * one of a new chat. From now on a revocation in {@code devices} resets the free ones ({@code SES-35}).
+     * one of a new chat; and with {@code trust} in the working folder, without which the agent gets no text. From now
+     * on a revocation in {@code devices} resets the free modes and takes the trust back ({@code SES-35},
+     * {@code TRUST-10}).
      */
     static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
-            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui, NewChatMode newChats) throws Exception {
+            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui, NewChatMode newChats,
+            FolderTrust trust) throws Exception {
         boolean hasNetworkAddress = !config.host().equals(ServiceConfig.DEFAULT_HOST);
         if (hasNetworkAddress != certificate.isPresent()) {
             throw new IllegalArgumentException(hasNetworkAddress
@@ -329,9 +357,9 @@ public final class CrawdadServer {
         if (certificate.isPresent()) {
             network = addNetwork(server, config, certificate.get());
         }
-        CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, newChats, devices,
-                connections, heartbeat);
-        devices.whenRevoked(crawdad::resetModes);
+        CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, newChats, trust,
+                devices, connections, heartbeat);
+        devices.whenRevoked(crawdad::takeBack);
 
         ResourceHandler files = new ResourceHandler();
         Resource root = ResourceFactory.of(files).newClassLoaderResource(staticRoot);
@@ -640,8 +668,8 @@ public final class CrawdadServer {
             if (found.isPresent()) {
                 device = found.get().device();
                 recordLogin(device, address, request.getHeaders().get(HttpHeader.USER_AGENT));
-                endpoint = new Endpoint(adapter, newChats, this::setNewChatMode, connections, device,
-                        server.getScheduler(), heartbeat);
+                endpoint = new Endpoint(adapter, newChats, this::setNewChatMode, folder, connections,
+                        device, server.getScheduler(), heartbeat);
                 connections.register(device.id(), endpoint);
             }
         }
@@ -681,6 +709,12 @@ public final class CrawdadServer {
             endpoints().forEach(endpoint -> endpoint.newChatModeChanged(modeId));
             return Optional.empty();
         }
+    }
+
+    /** What a revoked device may have loosened; called under the registry's monitor. */
+    private void takeBack(Instant revokedAt) {
+        resetModes(revokedAt);
+        folder.takeBackAll();
     }
 
     /** Puts every free mode back to the safe one ({@code SES-35}); called under the registry's monitor. */
@@ -773,6 +807,7 @@ public final class CrawdadServer {
         private final AgentAdapter adapter;
         private final NewChatMode newChats;
         private final BiFunction<Device, String, Optional<String>> setNewChatMode;
+        private final FolderGate folder;
         private final ConnectionRegistry connections;
         private final Device device;
         private final Scheduler scheduler;
@@ -792,13 +827,17 @@ public final class CrawdadServer {
          */
         private final ExecutorService conversation =
                 Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-conversation").factory());
+        /** Runs the questions about trust in the folder, which the client may ask while the agent answers. */
+        private final ExecutorService questions =
+                Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-trust").factory());
 
         Endpoint(AgentAdapter adapter, NewChatMode newChats,
-                BiFunction<Device, String, Optional<String>> setNewChatMode, ConnectionRegistry connections,
-                Device device, Scheduler scheduler, Heartbeat heartbeat) {
+                BiFunction<Device, String, Optional<String>> setNewChatMode, FolderGate folder,
+                ConnectionRegistry connections, Device device, Scheduler scheduler, Heartbeat heartbeat) {
             this.adapter = adapter;
             this.newChats = newChats;
             this.setNewChatMode = setNewChatMode;
+            this.folder = folder;
             this.connections = connections;
             this.device = device;
             this.scheduler = scheduler;
@@ -821,7 +860,7 @@ public final class CrawdadServer {
                         TimeUnit.NANOSECONDS);
             }
             connection = new ClientConnection(adapter, newChats, modeId -> setNewChatMode.apply(device, modeId),
-                    device.name(), InstantSource.system(),
+                    folder, device, InstantSource.system(),
                     text -> session.sendText(text,
                             org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)));
             converse(connection::open);
@@ -848,6 +887,13 @@ public final class CrawdadServer {
             }
         }
 
+        private void trustChanged(boolean trusted) {
+            ClientConnection open = connection;
+            if (open != null) {
+                open.trustChanged(trusted, this::converse);
+            }
+        }
+
         private boolean resetMode() {
             ClientConnection open = connection;
             return open != null && open.resetMode();
@@ -870,7 +916,7 @@ public final class CrawdadServer {
                 return;
             }
             try {
-                connection.receive(text, this::converse);
+                connection.receive(text, this::converse, step -> run(questions, step));
             } catch (RuntimeException e) {
                 LOG.log(Level.WARNING, "The conversation failed", e);
             }
@@ -880,10 +926,15 @@ public final class CrawdadServer {
             return ended;
         }
 
-        /** Hands {@code step} to the thread of the conversation; after the connection has ended there is none. */
+        /** Hands {@code step} to the thread of the conversation. */
         private void converse(Runnable step) {
+            run(conversation, step);
+        }
+
+        /** Hands {@code step} to {@code thread}; after the connection has ended there is none. */
+        private void run(ExecutorService thread, Runnable step) {
             try {
-                conversation.execute(() -> {
+                thread.execute(() -> {
                     if (hasEnded()) {
                         // Texts still queued when the connection ended are not sent to the agent.
                         return;
@@ -958,6 +1009,7 @@ public final class CrawdadServer {
                 }
                 ended = true;
                 conversation.shutdown();
+                questions.shutdown();
                 nextPing.cancel();
                 open = session;
             }
@@ -975,6 +1027,7 @@ public final class CrawdadServer {
             synchronized (this) {
                 ended = true;
                 conversation.shutdown();
+                questions.shutdown();
                 if (nextPing != null) {
                     nextPing.cancel();
                 }

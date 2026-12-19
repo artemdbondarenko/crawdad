@@ -30,6 +30,8 @@ import io.github.artemdbondarenko.crawdad.service.tls.CertificateWatcher;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.UnusableRootException;
 import io.github.artemdbondarenko.crawdad.service.tls.TlsMaterial.UnusableFileException;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderTrust;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderTrustStore;
 import io.github.artemdbondarenko.crawdad.service.ui.UiPackages;
 import io.github.artemdbondarenko.crawdad.service.ui.UiPackages.OwnPackage;
 import java.io.IOException;
@@ -279,13 +281,15 @@ public final class CrawdadService {
                             .orElse("available") + ")")
                     .collect(Collectors.joining(", ")));
             NewChatMode newChats = newChatMode(modes, agent, data, devices);
+            FolderTrust trust = new FolderTrust(agent.name(), agent.adapter(), agent.workingDirectory(),
+                    FolderTrustStore.in(data, devices.lastRevocation()), Clock.systemUTC());
             Optional<OwnPackage> ui = UiPackages.choose(data.ui());
             ConnectionRegistry connections = new ConnectionRegistry();
             PairingCodes codes = new PairingCodes();
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
-                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats);
+                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats, trust);
             } catch (Exception e) {
                 control.close();
                 throw e;

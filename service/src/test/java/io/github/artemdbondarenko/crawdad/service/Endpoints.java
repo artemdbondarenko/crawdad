@@ -10,6 +10,9 @@ import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -24,10 +27,21 @@ final class Endpoints {
     /** The endpoint of a connection of the device {@code deviceId}, with no free mode available. */
     static Endpoint of(AgentAdapter adapter, ConnectionRegistry connections, String deviceId, Scheduler scheduler,
             Heartbeat heartbeat) {
-        Device device = new Device(deviceId, "laptop", "hash", Listener.LOOPBACK, Instant.EPOCH, null, null, null,
-                null);
-        return new Endpoint(adapter, safeModes(adapter), (from, modeId) -> Optional.empty(), connections, device,
-                scheduler, heartbeat);
+        return new Endpoint(adapter, safeModes(adapter), (from, modeId) -> Optional.empty(), trustedFolder(),
+                connections, device(deviceId, "laptop"), scheduler, heartbeat);
+    }
+
+    static Device device(String id, String name) {
+        return new Device(id, name, "hash", Listener.LOOPBACK, Instant.EPOCH, null, null, null, null);
+    }
+
+    /** A folder the owner trusts, where nothing changes. */
+    static FolderGate trustedFolder() {
+        try {
+            return new FolderGate(CrawdadServer.trustedFolder(), id -> true, trusted -> {});
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     static NewChatMode safeModes(AgentAdapter adapter) {

@@ -498,7 +498,8 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-6.** The client MUST remove whitespace at both ends of the typed text before sending it. If
   nothing is left, it MUST send nothing and keep the input as it is.
 - **UI-7.** When the service answers with `error`, the client MUST show its `message` in the
-  conversation and accept input again.
+  conversation and accept input again. A text that comes back because the folder is not trusted is the
+  exception: the question is shown instead (`UI-34`).
 - **UI-8.** When the connection is closed with `4001`, the client MUST show
   **This device was unpaired** and the pairing screen, and MUST NOT try to connect again by itself.
 - **UI-9.** When the connection ends, the messages already shown MUST stay on the page until the
@@ -599,7 +600,7 @@ These rules say how the client asks what [Trust in the working folder](folder-tr
 - **UI-34.** While the working folder is not trusted, the client MUST show the question of `UI-35` in place
   of the input, in an empty chat and in every other one, and send no text. What was typed MUST stay in
   the field, and a text that was answered with `error` because the trust was lost MUST be put back into it. The list of
-  chats, their timelines and the buttons of an open request MUST work.
+  chats, their timelines, the buttons of an open request and **Stop** MUST work.
 - **UI-35.** The question MUST be **Do you trust this folder?** with the name of the adapter and the path of the
   folder, and, below it:
   - the items of every page of `folder.trust.page`, in two groups: **Can run or allow commands** for the kinds
@@ -745,5 +746,5 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `MSG-2`, `MSG-3`, `MSG-6`, `MSG-8` | One connection is one session: after `service.ready` the service sends `session.started` with the `session_id` of the connection, and rejects any other `session_id`. It answers a `user.message` with a `draft_id`, like every message of [Chats](sessions.md) except `session.mode.set`, with `error`. | #110 |
 | `MSG-17`, `MSG-19` | Only the connection of the session answers its requests; a closed connection ends its session, declining its requests ([`ADAPTER-14`](agent-adapters.md)). | #108, #110 |
 | `UI-27`, `UI-33` | A chat starts with its connection, so a change of the mode of a new chat does not reach an empty chat that is open already, and a change of the mode leaves no entry in the conversation. In the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. | #128 |
-| `MSG-3`, `MSG-8`, `UI-34`–`UI-37` | Nothing asks the owner to trust the folder. | #128 |
+| `MSG-3` | In the schema `folder_trusted` is optional; a client takes its absence as trusted. | #128 |
 | `UI-5`, `UI-9`, `UI-16`, `UI-18`, `UI-20`–`UI-26` | The client connects again in a new session and shows **Reconnected — new session**; **New chat** loads the page again; there is no list of chats. | #111, #112 |

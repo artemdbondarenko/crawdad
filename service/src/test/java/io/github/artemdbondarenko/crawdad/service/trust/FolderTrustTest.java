@@ -8,9 +8,12 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import io.github.artemdbondarenko.crawdad.service.device.Device;
+import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderTrust.Given;
 import java.io.IOException;
@@ -19,9 +22,14 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -45,6 +53,7 @@ class FolderTrustTest {
     private FolderTrustStore store;
     private FolderTrust trust;
     private Interruption interruption = () -> {};
+    private final List<String> revoked = new ArrayList<>();
 
     @BeforeEach
     void makeFolder() throws IOException {
@@ -129,7 +138,7 @@ class FolderTrustTest {
         assertThat(trust.check()).isFalse();
         assertThatThrownBy(trust::ask).isInstanceOf(RepositoryConfigurationException.class)
                 .hasMessage("FAKE.md cannot be read");
-        assertThatThrownBy(() -> trust.give("fake", folder.toString(), "f", "d1"))
+        assertThatThrownBy(() -> give("fake", folder.toString(), "f", "d1"))
                 .isInstanceOf(RepositoryConfigurationException.class);
 
         interruption = () -> {};
@@ -162,7 +171,7 @@ class FolderTrustTest {
             Files.createDirectory(folder);
         };
 
-        assertThatThrownBy(() -> trust.give("fake", folder.toString(), fingerprint, "d1"))
+        assertThatThrownBy(() -> give("fake", folder.toString(), fingerprint, "d1"))
                 .isInstanceOf(RepositoryConfigurationException.class)
                 .hasMessage("The working folder was replaced while it was read");
         interruption = () -> {};
@@ -194,11 +203,11 @@ class FolderTrustTest {
     void onlyWhatTheOwnerWasShownIsTrusted() throws Exception {
         String shown = trust.ask().page(null).fingerprint();
 
-        assertThat(trust.give("codex", folder.toString(), shown, "d1")).isEqualTo(Given.OUT_OF_DATE);
-        assertThat(trust.give("fake", temp.toString(), shown, "d1")).isEqualTo(Given.OUT_OF_DATE);
-        assertThat(trust.give("fake", folder.toString(), "0000", "d1")).isEqualTo(Given.OUT_OF_DATE);
+        assertThat(give("codex", folder.toString(), shown, "d1")).isEqualTo(Given.OUT_OF_DATE);
+        assertThat(give("fake", temp.toString(), shown, "d1")).isEqualTo(Given.OUT_OF_DATE);
+        assertThat(give("fake", folder.toString(), "0000", "d1")).isEqualTo(Given.OUT_OF_DATE);
         write("FAKE.md", "Be brief.");
-        assertThat(trust.give("fake", folder.toString(), shown, "d1")).isEqualTo(Given.OUT_OF_DATE);
+        assertThat(give("fake", folder.toString(), shown, "d1")).isEqualTo(Given.OUT_OF_DATE);
 
         assertThat(trust.check()).isFalse();
         assertThat(store.find("fake", folder.toString())).isEmpty();
@@ -209,7 +218,7 @@ class FolderTrustTest {
     void trustingATrustedFolderChangesNothing() throws Exception {
         give();
 
-        assertThat(trust.give("fake", folder.toString(), trust.ask().page(null).fingerprint(), "d2"))
+        assertThat(give("fake", folder.toString(), trust.ask().page(null).fingerprint(), "d2"))
                 .isEqualTo(Given.ALREADY_TRUSTED);
 
         TrustedFolder kept = store.find("fake", folder.toString()).orElseThrow();
@@ -233,7 +242,7 @@ class FolderTrustTest {
         String fingerprint = trust.ask().page(null).fingerprint();
         interruption = store::takeBackAll;
 
-        assertThat(trust.give("fake", folder.toString(), fingerprint, "d1")).isEqualTo(Given.OUT_OF_DATE);
+        assertThat(give("fake", folder.toString(), fingerprint, "d1")).isEqualTo(Given.OUT_OF_DATE);
         interruption = () -> {};
         assertThat(trust.check()).isFalse();
 
@@ -244,9 +253,86 @@ class FolderTrustTest {
         assertThat(trust.check()).isFalse();
     }
 
+    @Test
+    @Tag("TRUST-8")
+    @Tag("TRUST-10")
+    void aRevokedDeviceCannotTrustTheFolder() throws Exception {
+        revoked.add("d1");
+
+        assertThat(give()).isEqualTo(Given.UNPAIRED);
+
+        assertThat(trust.check()).isFalse();
+        assertThat(store.find("fake", folder.toString())).isEmpty();
+    }
+
+    @Test
+    @Tag("TRUST-11")
+    @Tag("LOG-2")
+    void theLogSaysWhatBecameOfTheTrustWithoutNamingAnItem() throws Exception {
+        write("fake-hooks.txt", "secret-hook: ./secret.sh");
+        Logger log = Logger.getLogger(FolderTrust.class.getName());
+        List<String> lines = new ArrayList<>();
+        Handler collect = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                lines.add(record.getLevel() + " " + new SimpleFormatter().formatMessage(record));
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        log.addHandler(collect);
+        try {
+            give();
+            String first = trust.ask().page(null).fingerprint();
+            write("FAKE.md", "secret text");
+            trust.check();
+            trust.check();
+            String second = trust.ask().page(null).fingerprint();
+            give();
+            Files.move(folder, temp.resolve("old"));
+            Files.createDirectory(folder);
+            trust.check();
+            String empty = trust.ask().page(null).fingerprint();
+            give();
+            interruption = () -> {
+                throw new RepositoryConfigurationException("secret.txt cannot be read");
+            };
+            trust.check();
+            interruption = () -> {};
+            give();
+            trust.takeBackAll();
+            trust.takeBackAll();
+
+            String given = "INFO The owner trusts the folder " + folder + " with the adapter fake on laptop: ";
+            String lost = "INFO The folder " + folder + " is no longer trusted with the adapter fake: ";
+            assertThat(lines).containsExactly(
+                    given + "1 items, fingerprint " + first,
+                    lost + "what the agent reads there has changed, 2 items, fingerprint " + second,
+                    given + "2 items, fingerprint " + second,
+                    lost + "it is another folder, 0 items, fingerprint " + empty,
+                    given + "0 items, fingerprint " + empty,
+                    lost + "what the agent reads there cannot be listed",
+                    given + "0 items, fingerprint " + empty,
+                    lost + "a device was revoked",
+                    "INFO Trust was taken back after a device was revoked: 1 folders");
+        } finally {
+            log.removeHandler(collect);
+        }
+    }
+
     private Given give() throws RepositoryConfigurationException, IOException {
         FolderTrustPage page = trust.ask().page(null);
-        return trust.give(page.adapter(), page.folder(), page.fingerprint(), "d1");
+        return give(page.adapter(), page.folder(), page.fingerprint(), "d1");
+    }
+
+    private Given give(String adapter, String shownFolder, String fingerprint, String device)
+            throws RepositoryConfigurationException, IOException {
+        return trust.give(new FolderTrustGive(adapter, shownFolder, fingerprint), new Device(device, "laptop", "hash",
+                Listener.LOOPBACK, AT, null, null, null, null), id -> !revoked.contains(id));
     }
 
     private void write(String file, String text) throws IOException {
