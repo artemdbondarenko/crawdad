@@ -1584,6 +1584,42 @@ describe("the timeline of the chat", () => {
     expect(connection.conversation.canSend).toBe(true);
   });
 
+  it("UI-13, SES-11: a request answered on another device can no longer be answered here", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(chatIs("answering"));
+    socket.receive(start("m2"));
+    socket.receive(request());
+    socket.receive(chatIs("waiting"));
+    socket.sent.length = 0;
+
+    // The service says only that the chat waits no more; the answer itself may go on for long.
+    socket.receive(chatIs("answering"));
+    expect(socket.sent).toEqual([{ type: "session.history", session_id: "s1" }]);
+    expect(connection.answer("r1", "decline")).toBe(false);
+    expect(socket.sent).toHaveLength(1);
+
+    socket.receive(
+      historyPage([user("approve: hello"), approval("r1", "allow"), agent("m2", "", null)]),
+    );
+    expect(answerOf(connection.conversation).items).toEqual([
+      { ...OPEN_REQUEST, state: "chosen", chosenOptionId: "allow" },
+    ]);
+    expect(connection.conversation.canSend).toBe(false);
+  });
+
+  it("UI-13: a request answered here is not read again", async () => {
+    const { socket, connection } = await connected();
+    connection.send("approve: hello");
+    socket.receive(chatIs("answering"));
+    socket.receive(start("m2"));
+    socket.receive(request());
+    socket.receive(chatIs("waiting"));
+    connection.answer("r1", "allow");
+    socket.receive(chatIs("answering"));
+    expect(socket.sent.at(-1)).toMatchObject({ type: "approval.answer" });
+  });
+
   it("UI-24: the note before the first answer after a reconnect is read", async () => {
     const { socket, connection } = await reopened("idle");
     socket.receive(historyPage([user("one")]));
