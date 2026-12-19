@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  ChatRegistry,
   NOTES,
   type Conversation,
   type ConversationEntry,
@@ -13,6 +14,7 @@ import type { ChatConnection } from "./widgets/widget";
 
 /** Plays the connection: the test decides what the conversation looks like and when it changes. */
 class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connecting",
@@ -57,6 +59,12 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  openChat(): boolean {
+    return true;
+  }
+  loadOlder(): boolean {
     return true;
   }
   newChat(): boolean {

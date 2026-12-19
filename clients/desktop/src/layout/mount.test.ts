@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Conversation } from "@crawdad/shared";
+import { ChatRegistry, type Conversation } from "@crawdad/shared";
 import type { ChatConnection } from "../widgets/widget";
 import { BUILTIN_LAYOUT } from "./builtin";
 import type { Layout } from "./format";
@@ -7,6 +7,7 @@ import { mountPage } from "./mount";
 
 /** A connection whose conversation the test sets. */
 class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",
@@ -45,6 +46,12 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  openChat(): boolean {
+    return true;
+  }
+  loadOlder(): boolean {
     return true;
   }
   newChat(): boolean {

@@ -78,6 +78,7 @@ describe("the page CSS", () => {
       "widgets",
       "widgets",
       "widgets",
+      "widgets",
     ]);
     expect(imports.every((target) => !target.url.startsWith("/"))).toBe(true);
   });

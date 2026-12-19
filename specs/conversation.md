@@ -639,7 +639,9 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
   `session.history`, and shows the entries of the timeline as it shows live ones (`UI-3`,
   `UI-11`–`UI-14`, `UI-17`, `UI-19`); a request whose `outcome` is not `null` is shown with its
   buttons disabled and the chosen option marked. Input follows the state of the chat (`UI-2`,
-  `UI-4`). The client SHOULD close a chat it no longer shows (`session.close`).
+  `UI-4`). It MUST begin with the open request of the chat in sight, from its size line on, so that the
+  buttons are not seen before the details; without one, with the end of the chat. The client SHOULD
+  close a chat it no longer shows (`session.close`).
 - **UI-23.** An empty chat is the client's alone until its first text: it is not in the list and has
   no `session_id`. The first text MUST be sent with a new `draft_id`, and the chat takes the
   `session_id` of the `session.opened` that answers it ([`SES-2`](sessions.md)). While the client
@@ -745,4 +747,3 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 |---|---|---|
 | `UI-27` | In the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. | #128 |
 | `MSG-3` | In the schema `folder_trusted` is optional; a client takes its absence as trusted. | #128 |
-| `UI-20`–`UI-22`, `UI-25` | The client keeps the list of chats, sorts it, changes the chat it shows and can load earlier pages of its timeline, but the page offers none of it yet. After **New chat** the earlier chat goes on in the service and cannot be chosen on the page. | #112 |

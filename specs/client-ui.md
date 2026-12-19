@@ -1,7 +1,7 @@
 # The client page: widgets, layouts and styles
 
 The client page is put together from **widgets** — the title, the connection status, **New chat**,
-the pairing form, the conversation, the mode of the chat, the message field — placed by a **layout** and dressed by a
+the list of chats, the pairing form, the conversation, the mode of the chat, the message field — placed by a **layout** and dressed by a
 **style**. A layout and a style come together in a **UI package**, a folder of files that the
 service serves to the page. The service has a built-in package, `default`; the owner can put a
 package of their own next to the service's data and change the arrangement and the look of the page
@@ -113,6 +113,7 @@ Covers: `PAGE-3`.
   | `title` | the name of the page | — |
   | `status` | the state of the connection (`UI-1`, `UI-5`) | `data-state` |
   | `new-chat` | **New chat** (`UI-16`) | — |
+  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`) | `data-role="chats"`, see `STYLE-4` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
@@ -189,6 +190,11 @@ Covers: `PAGE-3`.
   | `data-widget`, `data-region`, `data-slot`, `data-screen` | widgets and the containers of the layout | names from the layout (`LAYOUT-6`) |
   | `data-state` | `status` | the state of the connection |
   | `data-role="messages"` | the list of entries | — |
+  | `data-role="older"` | the button above the entries while the timeline goes on there (`UI-25`) | — |
+  | `data-role="chat-controls"`, `"chat-sort"`, `"waiting-first"` | the choices above the list of chats, the way it is sorted, the switch **Waiting for me** | — |
+  | `data-role="chat-list"`, `"chats-none"` | the list of chats, the line shown while there are none | — |
+  | `data-role="chat-choice"`, `data-chat-state` | a chat in the list; `aria-current` marks the one that is shown | the state of the chat ([`SES-8`](sessions.md)) |
+  | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |
   | `data-role="tool"`, `data-tool-kind`, `data-status` | the line of a tool call | kind and status of the call |
@@ -251,9 +257,11 @@ Covers: `PAGE-3`.
   serve the file from `default` instead, so that a layout and a style of different packages are
   never mixed, and write a WARNING with the package, the file and the reason, without the content
   of the file.
-- **UIPKG-9.** `default` MUST give the page the arrangement and roughly the look the page had
-  before packages: the header with the title, the status and **New chat**, the conversation, the
-  mode of the chat and the message field under it.
+- **UIPKG-9.** `default` MUST give the page the header with the title, the status and **New chat**,
+  the list of chats in a column on the left, and next to it the conversation, the mode of the chat and
+  the message field under it. In a narrow window the list MUST be above the conversation, limited in
+  height, and scroll on its own. Either way the list MUST stay in sight while the conversation is
+  scrolled.
 
 ## Messages
 

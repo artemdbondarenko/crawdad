@@ -9,6 +9,7 @@ import {
 import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
 import { mark, pieceNodes } from "./marks";
 import { confirmElement, propertiesElement } from "./mode-parts";
+import { scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /** UI-19: the label each entry starts with; it comes from the kind of the entry, never from its text. */
@@ -32,16 +33,75 @@ interface Choices {
 /** `conversation`: the entries with their tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`). */
 export class ConversationWidget extends Widget {
   private readonly list = this.ownerDocument.createElement("ol");
+  /** Above the first entry while the timeline goes on there; in sight, it brings the page before (`UI-25`). */
+  private readonly older = this.ownerDocument.createElement("button");
+  private olderInSight: IntersectionObserver | undefined;
+  private visit: number | undefined;
+  /** The owner went to another chat, and nothing of it has been shown yet. */
+  private arriving = false;
+  /** The first entry that is shown, to tell when others come above it. */
+  private first: string | undefined;
   private connection: ChatConnection | undefined;
   private confirming: Choices["confirming"];
 
   protected build({ connection }: WidgetContext): void {
     this.connection = connection;
     this.list.dataset["role"] = "messages";
-    this.append(this.list);
+    this.older.type = "button";
+    this.older.hidden = true;
+    this.older.dataset["role"] = "older";
+    this.older.textContent = "Earlier messages";
+    this.older.addEventListener("click", () => connection.loadOlder());
+    const view = this.ownerDocument.defaultView;
+    if (view && "IntersectionObserver" in view) {
+      this.olderInSight = new view.IntersectionObserver((seen) => {
+        if (seen.some((entry) => entry.isIntersecting)) connection.loadOlder();
+      });
+    }
+    this.append(this.older, this.list);
   }
 
   protected override show(conversation: Conversation): void {
+    if (this.visit !== undefined && this.visit !== conversation.visit) {
+      this.arriving = true;
+      this.first = undefined;
+    }
+    this.visit = conversation.visit;
+
+    const first = firstKey(conversation.entries);
+    const above = this.first !== undefined && first !== undefined && first !== this.first;
+    this.first = first;
+    const scroller = above ? scrollerOf(this) : undefined;
+    const below = scroller ? scroller.scrollHeight - scroller.scrollTop : 0;
+    this.draw(conversation);
+    // UI-25: what came above moves nothing the owner sees.
+    if (scroller) scroller.scrollTop = scroller.scrollHeight - below;
+
+    if (this.arriving && conversation.entries.length > 0) {
+      this.arriving = false;
+      this.arrive();
+    }
+    const hidden = conversation.hasOlder === undefined;
+    if (hidden !== this.older.hidden || above) {
+      this.older.hidden = hidden;
+      // Observed anew, it is told again that it is in sight, as when a short page came.
+      this.olderInSight?.unobserve(this.older);
+      if (!hidden) this.olderInSight?.observe(this.older);
+    }
+  }
+
+  /** UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end. */
+  private arrive(): void {
+    const request = this.list.querySelector('[data-role="request"][data-state="open"]');
+    if (request) {
+      request.scrollIntoView({ block: "start" });
+    } else {
+      const scroller = scrollerOf(this);
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
+
+  private draw(conversation: Conversation): void {
     const connection = this.connection;
     if (!connection) return;
     const doc = this.ownerDocument;
@@ -55,7 +115,7 @@ export class ConversationWidget extends Widget {
   private choices(connection: ChatConnection, modes: readonly Mode[]): Choices {
     const ask = (confirming: Choices["confirming"]): void => {
       this.confirming = confirming;
-      this.show(connection.conversation);
+      this.draw(connection.conversation);
     };
     const confirm = (requestId: string, optionId: string): void => {
       this.confirming = undefined;
@@ -75,6 +135,13 @@ export class ConversationWidget extends Widget {
       cancel: () => ask(undefined),
     };
   }
+}
+
+/** Tells the first entry from others; it stays the same while an answer grows. */
+function firstKey(entries: readonly ConversationEntry[]): string | undefined {
+  const [first] = entries;
+  if (!first) return undefined;
+  return first.kind === "agent" ? `agent ${first.id}` : `${first.kind} ${first.text}`;
 }
 
 /**
