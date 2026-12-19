@@ -129,7 +129,9 @@ wrong arguments exit with 2 ([specs/owner-commands.md](../specs/owner-commands.m
 ### Files
 
 - Data: `$XDG_DATA_HOME/crawdad/` (by default `~/.local/share/crawdad/`): `devices.json` with the
-  paired devices (only a hash of each key), and `tls/` with the service's own root.
+  paired devices (only a hash of each key), `sessions.json` with the list of chats, `timelines/` with
+  their conversations and a `.draft` for each answer under way, `new-chat-modes.json`,
+  `folder-trust.json`, and `tls/` with the service's own root.
 - Control socket: `$XDG_RUNTIME_DIR/crawdad/control.sock`, next to the instance lock `crawdad.lock`.
   Without `XDG_RUNTIME_DIR`, both go to `run/` inside the data directory, and the service logs a
   WARNING.
