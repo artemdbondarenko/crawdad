@@ -518,6 +518,8 @@ final class Chat {
             return;
         }
         answer = null;
+        // The session is free from now on, though the agent may take a moment to return from the turn.
+        turning = false;
         current.closeAll(outcome);
         Instant now = chats.clock().instant();
         List<TimelineEntry> entries = new ArrayList<>(current.entries(end, now));
