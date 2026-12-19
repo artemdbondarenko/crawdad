@@ -1,0 +1,139 @@
+import type { SessionListPage, SessionSummary } from "./generated/protocol";
+
+/** How the list of chats is sorted (`UI-21`): by the last turn or the creation, newest first, or by title. */
+export type ChatSort = "last_turn" | "created" | "title";
+
+/** What a client shows of the list of chats; a new object on every change. */
+export interface ChatList {
+  /** Sorted, and with the chats that wait for the owner first when `waitingFirst` is on. */
+  chats: readonly SessionSummary[];
+  sort: ChatSort;
+  /** The switch **Waiting for me**. */
+  waitingFirst: boolean;
+  /** The chat that is shown; absent while it is an empty one (`UI-23`). */
+  current?: string;
+}
+
+const TITLES = new Intl.Collator(undefined, { numeric: true });
+
+/**
+ * The list of chats as the client sees it (`UI-20`, `UI-21`): every page of `session.list` and every
+ * `session.changed` goes in, the sorted list comes out. The sorting and the switch are the client's alone.
+ */
+export class ChatRegistry {
+  private readonly listeners = new Set<(list: ChatList) => void>();
+  private chats = new Map<string, SessionSummary>();
+  /** The list that is being read anew; it takes the place of `chats` with its last page. */
+  private reading: Map<string, SessionSummary> | undefined;
+  /** The chats a `session.changed` told of since the reading began: it is newer than any page. */
+  private told = new Set<string>();
+  private sort: ChatSort = "last_turn";
+  private waitingFirst = true;
+  private current: string | undefined;
+
+  get list(): ChatList {
+    const compare = COMPARE[this.sort];
+    const chats = [...this.chats.values()].sort(
+      (a, b) =>
+        this.waiting(b) - this.waiting(a) || compare(a, b) || byLastTurn(a, b) || byId(a, b),
+    );
+    const list: ChatList = { chats, sort: this.sort, waitingFirst: this.waitingFirst };
+    if (this.current !== undefined) list.current = this.current;
+    return list;
+  }
+
+  private waiting(chat: SessionSummary): number {
+    return this.waitingFirst && chat.state === "waiting" ? 1 : 0;
+  }
+
+  /** Calls `listener` on every change; returns the function that stops it. */
+  subscribe(listener: (list: ChatList) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  setSort(sort: ChatSort): void {
+    if (sort === this.sort) return;
+    this.sort = sort;
+    this.changed();
+  }
+
+  setWaitingFirst(on: boolean): void {
+    if (on === this.waitingFirst) return;
+    this.waitingFirst = on;
+    this.changed();
+  }
+
+  find(sessionId: string): SessionSummary | undefined {
+    return this.chats.get(sessionId);
+  }
+
+  /** For the connection: the list is asked for from its first page; what is known stays until it is here. */
+  read(): void {
+    this.reading = new Map();
+    this.told = new Set();
+  }
+
+  /** For the connection: a page of the list; returns the cursor of the next one to ask for, if any. */
+  page(page: SessionListPage): string | undefined {
+    if (!this.reading) return undefined;
+    for (const summary of page.sessions) {
+      if (this.told.has(summary.session_id)) continue;
+      this.reading.set(summary.session_id, summary);
+      this.chats.set(summary.session_id, summary);
+    }
+    if (page.next_cursor === null) {
+      this.chats = this.reading;
+      this.reading = undefined;
+    }
+    this.changed();
+    return page.next_cursor ?? undefined;
+  }
+
+  /** For the connection: a chat was created or its summary changed. */
+  update(summary: SessionSummary): void {
+    this.chats.set(summary.session_id, summary);
+    if (this.reading) {
+      this.reading.set(summary.session_id, summary);
+      this.told.add(summary.session_id);
+    }
+    this.changed();
+  }
+
+  /** For the connection: the chat that is shown now. */
+  show(sessionId: string | undefined): void {
+    if (sessionId === this.current) return;
+    this.current = sessionId;
+    this.changed();
+  }
+
+  private changed(): void {
+    if (this.listeners.size === 0) return;
+    const list = this.list;
+    for (const listener of this.listeners) listener(list);
+  }
+}
+
+type Compare = (a: SessionSummary, b: SessionSummary) => number;
+
+const byLastTurn: Compare = (a, b) => newestFirst(a.last_turn_at, b.last_turn_at);
+
+/** Only so that two chats alike in everything else do not change places. */
+const byId: Compare = (a, b) => (a.session_id < b.session_id ? -1 : 1);
+
+const COMPARE: Readonly<Record<ChatSort, Compare>> = {
+  last_turn: byLastTurn,
+  created: (a, b) => newestFirst(a.created_at, b.created_at),
+  title: (a, b) => TITLES.compare(a.title, b.title),
+};
+
+function newestFirst(a: string, b: string): number {
+  const [left, right] = [sortable(a), sortable(b)];
+  return left === right ? 0 : left > right ? -1 : 1;
+}
+
+/** A UTC time of the protocol with nine digits of a second: the service leaves out those it does not need. */
+function sortable(time: string): string {
+  const [seconds = "", fraction = ""] = time.replace("Z", "").split(".");
+  return `${seconds}.${fraction.padEnd(9, "0")}`;
+}
