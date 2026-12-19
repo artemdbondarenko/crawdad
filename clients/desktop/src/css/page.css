@@ -7,6 +7,7 @@
 @layer base, widgets, layout, theme;
 
 @import "./base.css" layer(base);
+@import "../widgets/chat-list.css" layer(widgets);
 @import "../widgets/conversation.css" layer(widgets);
 @import "../widgets/mode.css" layer(widgets);
 @import "../widgets/trust.css" layer(widgets);

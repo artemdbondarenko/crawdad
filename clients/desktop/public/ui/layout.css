@@ -1,4 +1,48 @@
-/* The layout of default: one column with some room around it. No @layer here (STYLE-2). */
+/*
+ * The layout of default: the header on top, the list of chats in a column on the left, the conversation with the
+ * message field next to it. In a narrow window the list is above the conversation and limited in height. The list
+ * and the conversation scroll on their own, so the list is always in sight. No @layer here (STYLE-2).
+ */
 [data-region="app"] {
+  display: grid;
+  grid-template: "head head" auto "side main" minmax(0, 1fr) / auto minmax(0, 1fr);
+  row-gap: var(--cd-space);
+  height: 100vh;
+  height: 100dvh;
   padding: var(--cd-space) calc(var(--cd-space) * 2);
+}
+
+[data-slot="head"] {
+  grid-area: head;
+}
+
+[data-slot="side"] {
+  grid-area: side;
+  overflow-y: auto;
+}
+
+/* The room is the widget's, so that nothing is left of the column while the widget is hidden. */
+[data-slot="side"] > [data-widget="chat-list"]:not(:empty) {
+  width: 16rem;
+  padding-right: calc(var(--cd-space) * 2);
+}
+
+[data-slot="main"] {
+  grid-area: main;
+  overflow-y: auto;
+}
+
+@media (max-width: 48rem) {
+  [data-region="app"] {
+    grid-template: "head" auto "side" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  [data-slot="side"] {
+    max-height: 30vh;
+  }
+
+  [data-slot="side"] > [data-widget="chat-list"]:not(:empty) {
+    width: auto;
+    padding-right: 0;
+  }
 }

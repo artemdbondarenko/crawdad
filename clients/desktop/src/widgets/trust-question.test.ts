@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Conversation, TrustItem, TrustQuestion } from "@crawdad/shared";
+import {
+  ChatRegistry,
+  type Conversation,
+  type TrustItem,
+  type TrustQuestion,
+} from "@crawdad/shared";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
 import type { ChatConnection } from "./widget";
@@ -27,6 +32,7 @@ const QUESTION: TrustQuestion = {
 };
 
 class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",
@@ -65,6 +71,12 @@ class FakeConnection implements ChatConnection {
   }
   askAgain(): boolean {
     this.asked++;
+    return true;
+  }
+  openChat(): boolean {
+    return true;
+  }
+  loadOlder(): boolean {
     return true;
   }
   newChat(): boolean {

@@ -14,6 +14,9 @@ export type ChatConnection = Pick<
   | "giveTrust"
   | "askAgain"
   | "newChat"
+  | "openChat"
+  | "loadOlder"
+  | "chats"
 >;
 
 /** What every widget gets from the page instead of reaching for globals. */

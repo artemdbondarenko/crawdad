@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Conversation, Mode } from "@crawdad/shared";
+import { ChatRegistry, type Conversation, type Mode } from "@crawdad/shared";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
 import type { ChatConnection } from "./widget";
@@ -32,6 +32,7 @@ const FULL: Mode = {
 
 /** Plays the connection and records what the page asks of it. */
 class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",
@@ -72,6 +73,12 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  openChat(): boolean {
+    return true;
+  }
+  loadOlder(): boolean {
     return true;
   }
   newChat(): boolean {

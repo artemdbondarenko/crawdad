@@ -1,4 +1,5 @@
 import type { WidgetId } from "../layout/format";
+import { ChatListWidget } from "./chat-list";
 import { ComposerWidget } from "./composer";
 import { ConversationWidget } from "./conversation";
 import { ModeWidget } from "./mode";
@@ -17,6 +18,7 @@ export const WIDGETS: Readonly<Record<WidgetId, { tag: string; type: new () => W
   conversation: { tag: "cd-conversation", type: ConversationWidget },
   mode: { tag: "cd-mode", type: ModeWidget },
   composer: { tag: "cd-composer", type: ComposerWidget },
+  "chat-list": { tag: "cd-chat-list", type: ChatListWidget },
 };
 
 /** Defines the custom elements of all widgets in `registry`, once. */

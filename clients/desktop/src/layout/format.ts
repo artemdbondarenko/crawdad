@@ -13,6 +13,7 @@ export const WIDGET_IDS = [
   "conversation",
   "mode",
   "composer",
+  "chat-list",
 ] as const;
 
 export type WidgetId = (typeof WIDGET_IDS)[number];

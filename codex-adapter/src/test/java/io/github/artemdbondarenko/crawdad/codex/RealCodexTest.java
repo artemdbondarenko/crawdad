@@ -86,6 +86,29 @@ class RealCodexTest {
         }
     }
 
+    @Test
+    @Tag("CODEX-15")
+    @Tag("CODEX-17")
+    void aThreadLetGoIsResumedAtOnceByTheSameCodex() throws Exception {
+        // The owner goes to another chat and comes back: the service lets the thread go and wants it again (SES-15).
+        CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        try {
+            SessionStart start = adapter.startSession("default");
+            String externalId = start.externalId().orElseThrow();
+            assertThat(text(adapter, start.id(), "Remember the word aubergine. Reply with OK only.")).isNotBlank();
+            adapter.endSession(start.id());
+            String between = adapter.resumeSession(externalId, "default");
+            adapter.endSession(between);
+
+            String session = adapter.resumeSession(externalId, "default");
+
+            assertThat(text(adapter, session, "Which word did I ask you to remember? Reply with that word only."))
+                    .containsIgnoringCase("aubergine");
+        } finally {
+            adapter.close();
+        }
+    }
+
     private static String text(CodexAdapter adapter, String session, String question) {
         List<AgentEvent> events = new ArrayList<>();
         adapter.sendMessage(session, question, "default", events::add);

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Conversation, RequestItem } from "@crawdad/shared";
+import { ChatRegistry, type Conversation, type RequestItem } from "@crawdad/shared";
 import { BUILTIN_LAYOUT } from "./layout/builtin";
 import { mountPage } from "./layout/mount";
 import type { ChatConnection } from "./widgets/widget";
@@ -21,6 +21,7 @@ function sources(): Array<[string, string]> {
 }
 
 class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",
@@ -55,6 +56,12 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  openChat(): boolean {
+    return true;
+  }
+  loadOlder(): boolean {
     return true;
   }
   newChat(): boolean {

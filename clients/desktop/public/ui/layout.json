@@ -10,6 +10,10 @@
             "widgets": ["title", "status", "new-chat"]
           },
           {
+            "slot": "side",
+            "widgets": ["chat-list"]
+          },
+          {
             "slot": "main",
             "screens": {
               "pairing": ["pairing"],

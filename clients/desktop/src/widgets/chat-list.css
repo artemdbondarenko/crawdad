@@ -1,0 +1,64 @@
+/*
+ * The list of chats. Like every widget it takes its values from the tokens of base (STYLE-3); how wide and
+ * how high it is, and where it stands, is the layout's.
+ */
+[data-role="chat-controls"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--cd-space) / 2) var(--cd-space);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}
+
+[data-role="chat-list"] {
+  list-style: none;
+  margin: var(--cd-space) 0;
+  padding: 0;
+}
+
+[data-role="chats-none"] {
+  color: var(--cd-color-muted);
+}
+
+[data-role="chat-choice"] {
+  display: block;
+  width: 100%;
+  margin-bottom: calc(var(--cd-space) / 2);
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+  background: var(--cd-color-bg);
+  color: var(--cd-color-fg);
+  text-align: start;
+}
+
+[data-role="chat-choice"][aria-current="true"] {
+  border-color: var(--cd-color-accent);
+  outline: var(--cd-border-width) solid var(--cd-color-accent);
+  /* Inside the border: what scrolls the list would cut it off. */
+  outline-offset: calc(var(--cd-border-width) * -2);
+}
+
+/* A title is one line of text, whatever direction its characters ask for. */
+[data-role="chat-title"] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+[data-role="chat-time"],
+[data-role="chat-mark"] {
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.8);
+}
+
+/* UI-20: a chat that waits for the owner stands out from all others, also while it is shown. */
+[data-role="chat-choice"][data-chat-state="waiting"] {
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-notice);
+}
+
+[data-chat-state="waiting"] [data-role="chat-mark"] {
+  color: var(--cd-color-notice);
+  font-weight: bold;
+}
