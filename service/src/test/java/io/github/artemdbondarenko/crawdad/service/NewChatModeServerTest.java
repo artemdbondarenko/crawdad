@@ -88,7 +88,7 @@ class NewChatModeServerTest {
                 "fake", work, InstantSource.system());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", adapter, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats);
+                newChats, CrawdadServer.trustedFolder());
         webSocketClient.start();
         serverLog.addHandler(collect);
     }
@@ -170,6 +170,7 @@ class NewChatModeServerTest {
         free.send(new SessionModeSet(session, "sandbox"));
         assertThat(free.next(SessionChanged.class).summary().modeId()).isEqualTo("sandbox");
         laptop.send(new SettingsNewChatModeSet("sandbox"));
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.FolderTrustChanged(false));
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new SettingsChanged("sandbox"));
     }
 

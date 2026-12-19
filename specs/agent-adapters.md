@@ -545,6 +545,5 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
-| `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` | The adapter interface has modes, and the service checks them at start. Only the fake agent reports some; `codex` applies one of its own ([#136](https://github.com/artemdbondarenko/crawdad/issues/136)). The service gives every session and every text the safe mode, never drops grants, and passes neither the mode of an option nor a change of the mode on. | #128 |
-| `ADAPTER-40`–`ADAPTER-44` | The fake agent lists the repository's configuration, but the service never asks for it and starts sessions without the owner's trust. | #128 |
+| `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |

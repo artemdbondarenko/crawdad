@@ -2,13 +2,17 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolException;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.mode.ChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import io.github.artemdbondarenko.crawdad.service.trust.TrustQuestion;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.charset.StandardCharsets;
@@ -20,19 +24,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * The service side of one WebSocket connection, which is one agent session. Passes the user's
+ * The service side of one WebSocket connection, which is one chat. Passes the user's
  * messages to the adapter and the agent's answer back as {@code agent.*} messages, and the owner's
  * answers to requests for approval and {@code turn.stop} to the adapter, and keeps the mode of the session. A
  * message it cannot accept, or one the agent fails to answer, gets an {@code error} reply; the connection stays open.
  *
  * <p>{@link #receive} hands a {@code user.message} to the turns of the connection, which answer one text
  * after another, and handles every other message at once, while a text is still being answered
- * ({@code MSG-20}). The state of the requests and the mode are guarded by {@code this}, and the adapter is
- * never called while holding it. Once {@link #end} has run, nothing more reaches the client.
+ * ({@code MSG-20}). The state of the requests, the mode and the trust are guarded by {@code this}, and neither the
+ * adapter nor the {@link FolderGate} is called while holding it. Once {@link #end} has run, nothing more reaches the
+ * client.
+ *
+ * <p>The agent has a session only while the owner trusts the folder ({@code TRUST-4}): it ends with the trust, and the
+ * next text in a trusted folder starts another one in the same chat.
  */
 final class ClientConnection {
 
@@ -52,12 +61,20 @@ final class ClientConnection {
     private final NewChatMode newChats;
     private final Function<String, Optional<String>> setNewChatMode;
     private final ModePolicy modes;
-    private final String deviceName;
+    private final FolderGate folder;
+    private final Device device;
     private final InstantSource clock;
     private final Instant createdAt;
     /** Null until {@link #open}; guarded by {@code this}. */
     private ChatMode mode;
+    /** The id of the chat, as the client knows it; null until {@link #open} is done. */
     private volatile String sessionId;
+    /** The live session of the agent, null when there is none; guarded by {@code this}. */
+    private String agentSession;
+    /** What the client was last told of the folder; guarded by {@code this}. */
+    private boolean trusted;
+    /** What the owner was asked last; only the thread of the questions uses it. */
+    private TrustQuestion question;
     private boolean canStop;
 
     /**
@@ -85,50 +102,105 @@ final class ClientConnection {
 
     /**
      * {@code setNewChatMode} sets the mode of a new chat for the device of the connection and returns why it did
-     * not, if so; {@code deviceName} is for the log; {@code send} delivers one text frame to the client.
+     * not, if so; {@code send} delivers one text frame to the client.
      */
     ClientConnection(AgentAdapter adapter, NewChatMode newChats, Function<String, Optional<String>> setNewChatMode,
-            String deviceName, InstantSource clock, Consumer<String> send) {
+            FolderGate folder, Device device, InstantSource clock, Consumer<String> send) {
         this.adapter = adapter;
         this.newChats = newChats;
         this.setNewChatMode = setNewChatMode;
         this.modes = newChats.policy();
-        this.deviceName = deviceName;
+        this.folder = folder;
+        this.device = device;
         this.clock = clock;
         this.createdAt = clock.instant();
         this.lastTurnAt = createdAt;
         this.send = send;
     }
 
-    /** Tells the client what the agent can do and its modes, starts the session and tells its id. */
+    /**
+     * Tells the client what the agent can do, its modes and whether the folder is trusted, starts a session of the
+     * agent if it is, and tells the id of the chat.
+     */
     void open() {
         boolean stoppable = adapter.canStop();
+        folder.check();
+        folder.greet(now -> ready(stoppable, now));
         String startingMode;
+        boolean start;
         synchronized (this) {
-            // Read and kept in one step, so that a reset finds either the old setting gone or this chat (SES-35).
-            startingMode = newChats.id();
-            mode = new ChatMode(modes, startingMode, clock);
-            send(new ProtocolMessage.ServiceReady(stoppable, MARKDOWN_VERSION, ModeMessages.of(modes), startingMode,
-                    null));
+            canStop = stoppable;
+            startingMode = mode.id();
+            start = trusted;
         }
-        String id = adapter.startSession(startingMode).id();
-        boolean endedMeanwhile;
+        String id = start ? startAgent(startingMode) : UUID.randomUUID().toString();
         synchronized (this) {
             sessionId = id;
-            canStop = stoppable;
-            endedMeanwhile = ended;
-        }
-        if (endedMeanwhile) {
-            // The connection closed while the session was starting: it ends at once (ADAPTER-14).
-            adapter.endSession(id);
-            return;
-        }
-        synchronized (this) {
             send(new ProtocolMessage.SessionStarted(id, stoppable));
             announced = true;
             if (!mode.id().equals(startingMode)) {
                 send(new ProtocolMessage.SessionChanged(summary()));
             }
+        }
+    }
+
+    private synchronized void ready(boolean stoppable, boolean folderTrusted) {
+        trusted = folderTrusted;
+        // Read and kept in one step, so that a reset finds either the old setting gone or this chat (SES-35).
+        String startingMode = newChats.id();
+        mode = new ChatMode(modes, startingMode, clock);
+        send(new ProtocolMessage.ServiceReady(stoppable, MARKDOWN_VERSION, ModeMessages.of(modes), startingMode,
+                folderTrusted));
+    }
+
+    /** Starts a session of the agent and returns its id; one the connection did not wait for ends at once. */
+    private String startAgent(String modeId) {
+        int changes;
+        synchronized (this) {
+            changes = mode.changes();
+        }
+        String id = adapter.startSession(modeId).id();
+        boolean endedMeanwhile;
+        synchronized (this) {
+            endedMeanwhile = ended;
+            if (!ended) {
+                agentSession = id;
+                // A new session has no grants of an earlier mode.
+                mode.grantsDropped(changes);
+            }
+        }
+        if (endedMeanwhile) {
+            adapter.endSession(id);
+        }
+        return id;
+    }
+
+    /**
+     * Tells the client that the folder became trusted or untrusted. When the trust is gone, {@code turns} ends the
+     * session of the agent, which is after the answer under way ({@code TRUST-5}).
+     */
+    void trustChanged(boolean now, Consumer<Runnable> turns) {
+        synchronized (this) {
+            if (mode == null || ended) {
+                // One that has not been told any yet gets it from open().
+                return;
+            }
+            trusted = now;
+            send(new ProtocolMessage.FolderTrustChanged(now));
+        }
+        if (!now) {
+            turns.accept(this::endAgent);
+        }
+    }
+
+    private void endAgent() {
+        String id;
+        synchronized (this) {
+            id = agentSession;
+            agentSession = null;
+        }
+        if (id != null) {
+            adapter.endSession(id);
         }
     }
 
@@ -157,7 +229,7 @@ final class ClientConnection {
         return true;
     }
 
-    /** Whether {@link #open} has started the session; before that, frames must wait for it. */
+    /** Whether {@link #open} is done; before that, frames must wait for it. */
     boolean started() {
         return sessionId != null;
     }
@@ -174,23 +246,26 @@ final class ClientConnection {
             }
             ended = true;
             openRequests.clear();
-            id = sessionId;
+            id = agentSession;
+            agentSession = null;
         }
         if (id != null) {
             adapter.endSession(id);
         }
     }
 
-    /** Handles one text frame from the client; a {@code user.message} is answered on the calling thread. */
+    /** Handles one text frame from the client, all of it on the calling thread. */
     void receive(String text) {
-        receive(text, Runnable::run);
+        receive(text, Runnable::run, Runnable::run);
     }
 
     /**
      * Handles one text frame from the client. The answer to a {@code user.message} is handed to {@code turns};
-     * everything else is handled at once, on the calling thread. Call only once {@link #started()}.
+     * what is about trust in the folder, which may wait for the adapter to list files, to {@code questions}; both run
+     * what they get in order. Everything else is handled at once, on the calling thread. Call only once
+     * {@link #started()}.
      */
-    void receive(String text, Consumer<Runnable> turns) {
+    void receive(String text, Consumer<Runnable> turns, Consumer<Runnable> questions) {
         ProtocolMessage message;
         try {
             message = ProtocolCodec.read(text);
@@ -199,8 +274,15 @@ final class ClientConnection {
             return;
         }
         if (message instanceof ProtocolMessage.SettingsNewChatModeSet set) {
-            // An error without a session: it is not about the chat, whose answer may be under way.
-            setNewChatMode.apply(set.modeId()).ifPresent(why -> send(new ProtocolMessage.Error(null, why)));
+            setNewChatMode.apply(set.modeId()).ifPresent(this::sendErrorOfNoChat);
+            return;
+        }
+        if (message instanceof ProtocolMessage.FolderTrustGet get) {
+            questions.accept(() -> ask(get.cursor()));
+            return;
+        }
+        if (message instanceof ProtocolMessage.FolderTrustGive give) {
+            questions.accept(() -> folder.give(give, device).ifPresent(this::sendErrorOfNoChat));
             return;
         }
         if (message.sessionId() == null) {
@@ -218,31 +300,89 @@ final class ClientConnection {
             case ProtocolMessage.TurnStop stop -> stop();
             case ProtocolMessage.SessionModeSet set -> setMode(set.modeId());
             default -> sendError(
-                    "A client may only send user.message, approval.answer, turn.stop, session.mode.set and "
-                            + "settings.new_chat_mode.set");
+                    "A client may only send user.message, approval.answer, turn.stop, session.mode.set, "
+                            + "settings.new_chat_mode.set, folder.trust.get and folder.trust.give");
         }
     }
 
-    /** Answers one text in the mode of the session, unless the client showed another, {@code shownMode}. */
+    /** Sends a page of what the owner is asked to trust; without a cursor, of a new listing ({@code TRUST-6}). */
+    private void ask(String cursor) {
+        try {
+            if (cursor == null) {
+                question = null;
+                question = folder.ask();
+            }
+            if (question == null) {
+                sendErrorOfNoChat("Unknown cursor");
+                return;
+            }
+            send(question.page(cursor));
+        } catch (RepositoryConfigurationException | IllegalArgumentException e) {
+            sendErrorOfNoChat(e.getMessage());
+        }
+    }
+
+    /** Answers one text, when the folder is trusted, and looks at the folder again after the answer. */
     private void converse(String text, String shownMode) {
-        if (!dropGrants()) {
+        folder.check();
+        String live;
+        String startingMode;
+        synchronized (this) {
+            if (refuseUntrusted()) {
+                return;
+            }
+            live = agentSession;
+            startingMode = mode.id();
+        }
+        if (live == null) {
+            try {
+                live = startAgent(startingMode);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "The agent failed to start in session " + LogText.safe(sessionId), e);
+                sendError("The agent could not answer");
+                return;
+            }
+        }
+        if (turn(live, text, shownMode)) {
+            folder.check();
+        }
+    }
+
+    /** Answers a text with an error while the folder is not trusted ({@code TRUST-4}). */
+    private synchronized boolean refuseUntrusted() {
+        if (!trusted) {
+            sendError("The owner has not trusted the working folder; the text was not sent to the agent");
+        }
+        return !trusted;
+    }
+
+    /**
+     * Has the agent answer one text in the mode of the chat, unless the client showed another, {@code shownMode};
+     * false when the agent did not get the text.
+     */
+    private boolean turn(String live, String text, String shownMode) {
+        if (!dropGrants(live)) {
             sendError("The agent could not change its mode; send the text again");
-            return;
+            return false;
         }
         String turnMode;
         synchronized (this) {
+            // A revocation may have taken the trust back since the check.
+            if (refuseUntrusted()) {
+                return false;
+            }
             turnMode = mode.id();
             if (shownMode != null && !shownMode.equals(turnMode)) {
                 // Changed after the client sent the text: the owner has not seen the mode it would run in (SES-30).
                 sendError("The mode of the chat has changed; check it and send the text again");
-                return;
+                return false;
             }
             answering = true;
             resetMeanwhile = false;
             lastTurnAt = clock.instant();
         }
         try {
-            adapter.sendMessage(sessionId, text, turnMode, this::report);
+            adapter.sendMessage(live, text, turnMode, this::report);
         } catch (RuntimeException e) {
             // The cause stays in the log: it may hold internals the client has no business seeing.
             LOG.log(Level.WARNING, "The agent failed to answer in session " + LogText.safe(sessionId), e);
@@ -256,13 +396,14 @@ final class ClientConnection {
                 lastTurnAt = clock.instant();
             }
         }
+        return true;
     }
 
     /**
      * Makes the agent forget what the owner allowed in an earlier mode ({@code SES-29}); false when it could not,
      * and then the next text tries again.
      */
-    private boolean dropGrants() {
+    private boolean dropGrants(String live) {
         while (true) {
             int changes;
             synchronized (this) {
@@ -272,7 +413,7 @@ final class ClientConnection {
                 changes = mode.changes();
             }
             try {
-                adapter.dropSessionGrants(sessionId);
+                adapter.dropSessionGrants(live);
             } catch (RuntimeException e) {
                 LOG.log(Level.WARNING, "The agent failed to drop the grants of session " + LogText.safe(sessionId), e);
                 return false;
@@ -307,7 +448,7 @@ final class ClientConnection {
             }
             case CHANGED -> {
                 LOG.log(Level.INFO, "The mode of session {0} changed from {1} to {2} by {3} on {4}",
-                        LogText.safe(sessionId), before, modeId, by, LogText.safe(deviceName));
+                        LogText.safe(sessionId), before, modeId, by, LogText.safe(device.name()));
                 send(new ProtocolMessage.SessionChanged(summary()));
                 return true;
             }
@@ -326,6 +467,7 @@ final class ClientConnection {
     private void answer(String requestId, String optionId) {
         String requestKind;
         String optionKind;
+        String live;
         synchronized (this) {
             if (ended) {
                 return;
@@ -353,15 +495,17 @@ final class ClientConnection {
             }
             openRequests.remove(requestId);
             requestKind = request.kind();
+            live = agentSession;
         }
         // No title, details or label: they are content of the repository (LOG-8).
         LOG.log(Level.INFO, "The owner answered a request in session {0}: kind {1}, option {2} ({3})",
                 LogText.safe(sessionId), requestKind, LogText.safe(optionId), optionKind);
-        adapter.answer(sessionId, requestId, optionId);
+        adapter.answer(live, requestId, optionId);
     }
 
     /** Stops the answer under way, if any (MSG-18). */
     private void stop() {
+        String live;
         synchronized (this) {
             if (ended) {
                 return;
@@ -373,8 +517,9 @@ final class ClientConnection {
             if (!answering) {
                 return;
             }
+            live = agentSession;
         }
-        adapter.stop(sessionId);
+        adapter.stop(live);
     }
 
     /** Sends one event of the agent's answer, and keeps track of the requests it opens and closes. */
@@ -461,12 +606,13 @@ final class ClientConnection {
     /** Stops the answer, or ends the session of an agent that cannot; off this thread, which holds the monitor. */
     private void stopAnswer() {
         boolean stoppable = canStop;
+        String live = agentSession;
         Thread.ofVirtual().name("crawdad-stop").start(() -> {
             try {
                 if (stoppable) {
-                    adapter.stop(sessionId);
+                    adapter.stop(live);
                 } else {
-                    adapter.endSession(sessionId);
+                    adapter.endSession(live);
                 }
             } catch (RuntimeException e) {
                 LOG.log(Level.WARNING, "The agent failed to stop in session " + LogText.safe(sessionId), e);
@@ -511,6 +657,11 @@ final class ClientConnection {
 
     private static boolean fits(ProtocolMessage message) {
         return ProtocolCodec.write(message).getBytes(StandardCharsets.UTF_8).length <= MAX_FRAME_BYTES;
+    }
+
+    /** An error that is not about the chat, whose answer may be under way. */
+    private void sendErrorOfNoChat(String text) {
+        send(new ProtocolMessage.Error(null, text));
     }
 
     private void sendError(String text) {

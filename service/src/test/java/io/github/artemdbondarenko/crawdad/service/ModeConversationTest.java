@@ -66,7 +66,8 @@ class ModeConversationTest {
         connection = new ClientConnection(agent, newChats, modeId -> {
             asked.add(modeId);
             return Optional.ofNullable(refusal);
-        }, "laptop", () -> AT, frame -> sent.add(ProtocolCodec.read(frame)));
+        }, Endpoints.trustedFolder(), Endpoints.device("d1", "laptop"), () -> AT,
+                frame -> sent.add(ProtocolCodec.read(frame)));
     }
 
     @Test
@@ -81,7 +82,7 @@ class ModeConversationTest {
                 new ProtocolMessage.Mode("sandbox", "Sandbox",
                         "Runs commands without asking, in a sandbox. Asks before anything else.",
                         List.of("read_command", "change_command"), "owner", "os_sandbox", false, false,
-                        "data_directory")), "ask", null));
+                        "data_directory")), "ask", true));
 
         setMode("sandbox");
         say("hi", null);

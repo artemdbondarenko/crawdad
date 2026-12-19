@@ -300,7 +300,8 @@ class ConversationThreadTest {
         WaitingAgent agent = new WaitingAgent();
         List<String> sent = new CopyOnWriteArrayList<>();
         ClientConnection connection = new ClientConnection(agent, Endpoints.safeModes(agent),
-                modeId -> Optional.empty(), "laptop", InstantSource.system(), sent::add);
+                modeId -> Optional.empty(), Endpoints.trustedFolder(), Endpoints.device("d1", "laptop"),
+                InstantSource.system(), sent::add);
 
         connection.end();
         connection.open();

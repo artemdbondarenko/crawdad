@@ -52,6 +52,7 @@ export type {
 export {
   NEW_SESSION_NOTICE,
   ServiceConnection,
+  TRUST_SESSION_NOTICE,
   browserSocket,
   serviceUrl,
   toolKind,
@@ -71,6 +72,7 @@ export {
   type Timers,
   type ToolCallItem,
   type ToolKind,
+  type TrustQuestion,
 } from "./connection";
 
 export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";

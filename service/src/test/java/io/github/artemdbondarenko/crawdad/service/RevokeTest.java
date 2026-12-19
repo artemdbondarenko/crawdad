@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGet;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
@@ -139,7 +143,8 @@ class RevokeTest {
         assertThat(infoLines()).containsExactly("Device revoked: laptop, closed 2 connections");
         awaitTrue(() -> connections.connectionsOf(device("laptop").id()).isEmpty());
 
-        // The phone's connection stays open and still answers.
+        // The phone's connection stays open and still answers, once the owner trusts the folder again (TRUST-10).
+        phone.trustAgain();
         phone.send(new UserMessage(phoneSession, "still here"));
         assertThat(phone.answerText()).isEqualTo("You said: still here");
         assertThat(phone.closed).isNotDone();
@@ -173,6 +178,7 @@ class RevokeTest {
         assertThat(devices.revoke("phone", connections)).isInstanceOf(RevokeResult.AlreadyRevoked.class);
 
         assertThat(infoLines()).isEmpty();
+        laptop.trustAgain();
         laptop.send(new UserMessage(laptopSession, "still here"));
         assertThat(laptop.answerText()).isEqualTo("You said: still here");
         assertThat(laptop.closed).isNotDone();
@@ -439,6 +445,15 @@ class RevokeTest {
             String frame = frames.poll(5, TimeUnit.SECONDS);
             assertThat(frame).as("a message from the service within 5 s").isNotNull();
             return ProtocolCodec.read(frame);
+        }
+
+        /** The owner trusts the folder after a revocation took the trust back. */
+        void trustAgain() throws InterruptedException {
+            assertThat(next()).isEqualTo(new FolderTrustChanged(false));
+            send(new FolderTrustGet(null));
+            FolderTrustPage page = (FolderTrustPage) next();
+            send(new FolderTrustGive(page.adapter(), page.folder(), page.fingerprint()));
+            assertThat(next()).isEqualTo(new FolderTrustChanged(true));
         }
 
         /** The text of one whole answer, from its start up to and including its end. */

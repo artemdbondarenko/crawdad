@@ -58,7 +58,8 @@ class ClientConnectionTest {
     private void open(boolean canStop) {
         adapter.canStop = canStop;
         connection = new ClientConnection(adapter, Endpoints.safeModes(adapter),
-                modeId -> Optional.empty(), "laptop", InstantSource.system(), sent::add);
+                modeId -> Optional.empty(), Endpoints.trustedFolder(), Endpoints.device("d1", "laptop"),
+                InstantSource.system(), sent::add);
         connection.open();
     }
 
@@ -71,7 +72,7 @@ class ClientConnectionTest {
         ProtocolMessage.Mode asSetUp = new ProtocolMessage.Mode("default", "As the agent is set up",
                 "Crawdad does not know what the agent does without asking.", null, null, null, false, true, null);
         assertThat(received()).containsExactly(
-                new ServiceReady(false, "1.0", List.of(asSetUp), "default", null), new SessionStarted(SESSION, false));
+                new ServiceReady(false, "1.0", List.of(asSetUp), "default", true), new SessionStarted(SESSION, false));
     }
 
     @Test
@@ -527,10 +528,10 @@ class ClientConnectionTest {
         connection.receive(ProtocolCodec.write(new AgentApprovalClosed(SESSION, "m1", "r1")));
 
         assertThat(errors()).containsExactly(
-                "A client may only send user.message, approval.answer, turn.stop, session.mode.set and "
-                        + "settings.new_chat_mode.set",
-                "A client may only send user.message, approval.answer, turn.stop, session.mode.set and "
-                        + "settings.new_chat_mode.set");
+                "A client may only send user.message, approval.answer, turn.stop, session.mode.set, "
+                        + "settings.new_chat_mode.set, folder.trust.get and folder.trust.give",
+                "A client may only send user.message, approval.answer, turn.stop, session.mode.set, "
+                        + "settings.new_chat_mode.set, folder.trust.get and folder.trust.give");
         assertThat(adapter.texts).isEmpty();
     }
 

@@ -28,6 +28,7 @@ public final class FolderTrustStore {
         }
     }
 
+    /** Null for a store that keeps nothing. */
     private final SettingsFile<Content> file;
     private List<TrustedFolder> folders;
     private boolean unsaved;
@@ -35,7 +36,7 @@ public final class FolderTrustStore {
 
     private FolderTrustStore(SettingsFile<Content> file) {
         this.file = file;
-        this.folders = file.read().map(Content::folders).orElse(List.of());
+        this.folders = file == null ? List.of() : file.read().map(Content::folders).orElse(List.of());
     }
 
     /**
@@ -48,11 +49,20 @@ public final class FolderTrustStore {
         return store;
     }
 
-    /** Takes back the trust in every folder, whichever device gave it ({@code TRUST-10}). */
-    public synchronized void takeBackAll() throws IOException {
+    /** A store that forgets everything when the service stops. */
+    public static FolderTrustStore inMemory() {
+        return new FolderTrustStore(null);
+    }
+
+    /** Takes back the trust in every folder, whichever device gave it ({@code TRUST-10}); returns in how many. */
+    synchronized int takeBackAll() {
         takenBack++;
-        replace(List.of());
-        save();
+        int count = folders.size();
+        if (count > 0) {
+            replace(List.of());
+            saveWhatIsLeft();
+        }
+        return count;
     }
 
     /** How often all trust was taken back: trust asked for before that must not be kept after it. */
@@ -97,6 +107,8 @@ public final class FolderTrustStore {
     private synchronized void dropUntil(Instant revocation) {
         List<TrustedFolder> later = folders.stream().filter(entry -> entry.at().isAfter(revocation)).toList();
         if (later.size() < folders.size()) {
+            LOG.log(Level.INFO, "Trust given before a device was revoked was taken back at start: {0} folders",
+                    String.valueOf(folders.size() - later.size()));
             replace(later);
             saveWhatIsLeft();
         }
@@ -126,7 +138,9 @@ public final class FolderTrustStore {
     }
 
     private void save() throws IOException {
-        file.write(new Content(folders));
+        if (file != null) {
+            file.write(new Content(folders));
+        }
         unsaved = false;
     }
 }

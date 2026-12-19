@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   NEW_SESSION_NOTICE,
   ServiceConnection,
+  TRUST_SESSION_NOTICE,
   browserSocket,
   serviceUrl,
   toolKind,
@@ -10,7 +11,7 @@ import {
   type SocketEvents,
   type Timers,
 } from "./connection";
-import type { AgentApprovalRequest, Mode, ProtocolMessage } from "./index";
+import type { AgentApprovalRequest, Mode, ProtocolMessage, TrustItem } from "./index";
 
 /** A socket the test drives by hand: it records what the client sends and plays the service. */
 class FakeSocket {
@@ -1248,5 +1249,211 @@ describe("the mode of the chat", () => {
     socket.receive(ready);
     socket.receive({ type: "session.started", session_id: "s2", can_stop: true });
     expect(connection.conversation.mode?.current.id).toBe("ask");
+  });
+});
+
+describe("trust in the folder", () => {
+  const hook: TrustItem = {
+    path: "fake-hooks.txt",
+    kind: "hook",
+    name: "lint",
+    change: "new",
+    checked: true,
+  };
+  const text: TrustItem = { path: "FAKE.md", kind: "instructions", change: "new", checked: true };
+  const page = (items: TrustItem[], cursor: string | null, fingerprint = "f1") =>
+    ({
+      type: "folder.trust.page",
+      adapter: "fake",
+      folder: "/src/project",
+      fingerprint,
+      unchanged: 2,
+      items,
+      next_cursor: cursor,
+    }) satisfies ProtocolMessage;
+  const changed = (trusted: boolean): ProtocolMessage => ({
+    type: "folder.trust.changed",
+    trusted,
+  });
+  const shown = { adapter: "fake", folder: "/src/project", unchanged: 2 };
+  const nothing = { items: [], unchanged: 0, canTrust: false };
+
+  async function open(trusted: boolean): Promise<Parts> {
+    const parts = await connect();
+    parts.socket.receive({
+      type: "service.ready",
+      can_stop: true,
+      markdown_version: "1.0",
+      folder_trusted: trusted,
+    });
+    parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: true });
+    return parts;
+  }
+
+  it("UI-34, UI-36: no text goes out until every page has come and the owner trusts the folder", async () => {
+    const { socket, connection } = await open(false);
+    expect(socket.sent).toEqual([{ type: "folder.trust.get" }]);
+    expect(connection.conversation.trust).toEqual(nothing);
+    expect(connection.conversation.canSend).toBe(false);
+    expect(connection.send("hi")).toBe(false);
+    expect(connection.giveTrust()).toBe(false);
+
+    socket.receive(page([hook], "1"));
+    expect(socket.sent.at(-1)).toEqual({ type: "folder.trust.get", cursor: "1" });
+    expect(connection.conversation.trust).toEqual({ ...shown, items: [hook], canTrust: false });
+    expect(connection.giveTrust()).toBe(false);
+
+    socket.receive(page([text], null));
+    expect(connection.conversation.trust).toEqual({
+      ...shown,
+      items: [hook, text],
+      canTrust: true,
+    });
+    expect(connection.giveTrust()).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({
+      type: "folder.trust.give",
+      adapter: "fake",
+      folder: "/src/project",
+      fingerprint: "f1",
+    });
+    // One answer is enough.
+    expect(connection.giveTrust()).toBe(false);
+    expect(socket.sent).toHaveLength(3);
+
+    socket.receive(changed(true));
+    expect(connection.conversation.trust).toBeUndefined();
+    expect(connection.conversation.entries).toEqual([]);
+    expect(connection.send("hi")).toBe(true);
+  });
+
+  it("UI-36: pages of two listings are not put together", async () => {
+    const { socket, connection } = await open(false);
+    socket.receive(page([hook], "1"));
+    socket.receive(page([text], null, "f2"));
+
+    expect(connection.conversation.trust).toEqual(nothing);
+    expect(socket.sent.at(-1)).toEqual({ type: "folder.trust.get" });
+    socket.receive(page([text], null, "f2"));
+    expect(connection.conversation.trust?.items).toEqual([text]);
+    expect(connection.conversation.trust?.canTrust).toBe(true);
+  });
+
+  it("UI-37: an answer that is out of date reads the question anew and says why", async () => {
+    const { socket, connection } = await open(false);
+    socket.receive(page([hook], null));
+    connection.giveTrust();
+
+    socket.receive({ type: "error", message: "It has changed" });
+    expect(connection.conversation.trust).toEqual({ ...nothing, problem: "It has changed" });
+    expect(socket.sent.at(-1)).toEqual({ type: "folder.trust.get" });
+    socket.receive(page([text], null, "f2"));
+    expect(connection.conversation.trust).toEqual({
+      ...shown,
+      items: [text],
+      canTrust: true,
+      problem: "It has changed",
+    });
+    expect(connection.conversation.entries).toEqual([]);
+  });
+
+  it("UI-37: a question that cannot be read shows why and waits for the owner", async () => {
+    const { socket, connection } = await open(false);
+    expect(connection.askAgain()).toBe(true);
+    // The reply to the first reading is not the one to the second.
+    socket.receive({ type: "error", message: "Old" });
+    expect(connection.conversation.trust).toEqual(nothing);
+    socket.receive({ type: "error", message: "FAKE.md cannot be read" });
+    expect(connection.conversation.trust).toEqual({
+      ...nothing,
+      problem: "FAKE.md cannot be read",
+    });
+    expect(socket.sent).toHaveLength(2);
+
+    connection.askAgain();
+    expect(connection.conversation.trust).toEqual(nothing);
+    socket.receive(page([hook], null));
+    expect(connection.conversation.trust?.canTrust).toBe(true);
+
+    // With nothing asked, an error without a chat is an entry as before.
+    socket.receive({ type: "error", message: "The mode is not available" });
+    expect(connection.conversation.entries).toEqual([
+      { kind: "error", text: "The mode is not available" },
+    ]);
+  });
+
+  it("UI-37: only the last of two questions asked is shown", async () => {
+    const { socket, connection } = await open(false);
+    socket.receive(changed(false));
+    expect(socket.sent).toHaveLength(2);
+
+    socket.receive(page([hook], null));
+    expect(connection.conversation.trust).toEqual(nothing);
+    socket.receive(page([text], null, "f2"));
+    expect(connection.conversation.trust?.items).toEqual([text]);
+
+    // Another device trusted the folder while this one was reading.
+    socket.receive(changed(false));
+    socket.receive(changed(true));
+    socket.receive(page([hook], "1"));
+    expect(connection.conversation.trust).toBeUndefined();
+    expect(connection.askAgain()).toBe(false);
+    expect(socket.sent).toHaveLength(3);
+  });
+
+  it("UI-34: a text that came back because the trust was lost is not in the conversation", async () => {
+    const { socket, connection } = await open(true);
+    expect(connection.conversation.trust).toBeUndefined();
+    connection.send("one");
+    socket.receive({ type: "agent.message.end", session_id: "s1", message_id: "m1" });
+    connection.send("two");
+    socket.receive(changed(false));
+    socket.receive({ type: "error", session_id: "s1", message: "Not trusted" });
+
+    expect(connection.conversation.entries.map((entry) => entry.kind)).toEqual(["user", "agent"]);
+    expect(connection.conversation.returned).toEqual({ id: 1, text: "two" });
+    expect(connection.conversation.canStop).toBe(false);
+
+    // The agent lost its session with the trust, and the owner is told once it is back.
+    socket.receive(page([hook], null));
+    connection.giveTrust();
+    socket.receive(changed(true));
+    expect(connection.conversation.entries.at(-1)).toEqual({
+      kind: "notice",
+      text: TRUST_SESSION_NOTICE,
+    });
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("TRUST-5: an answer under way goes on when the trust is lost, and its failure is told", async () => {
+    const { socket, connection } = await open(true);
+    connection.send("one");
+    socket.receive({ type: "agent.message.start", session_id: "s1", message_id: "m1" });
+    socket.receive(changed(false));
+    expect(connection.conversation.canStop).toBe(true);
+
+    socket.receive({ type: "error", session_id: "s1", message: "The agent could not answer" });
+    expect(connection.conversation.entries.at(-1)).toEqual({
+      kind: "error",
+      text: "The agent could not answer",
+    });
+    expect(connection.conversation.returned).toBeUndefined();
+  });
+
+  it("UI-34: after a lost connection the new one says whether the folder is trusted", async () => {
+    const { socket, timers, connection } = await open(false);
+    socket.receive(page([hook], null));
+    socket.drop(1006);
+    expect(connection.conversation.trust?.canTrust).toBe(false);
+    expect(connection.askAgain()).toBe(false);
+
+    await timers.fire();
+    socket.open();
+    socket.receive({
+      type: "service.ready",
+      can_stop: true,
+      markdown_version: "1.0",
+      folder_trusted: true,
+    });
+    expect(connection.conversation.trust).toBeUndefined();
   });
 });

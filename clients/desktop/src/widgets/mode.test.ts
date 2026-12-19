@@ -67,6 +67,12 @@ class FakeConnection implements ChatConnection {
     this.setForNew.push(modeId);
     return true;
   }
+  giveTrust(): boolean {
+    return true;
+  }
+  askAgain(): boolean {
+    return true;
+  }
   change(update: Partial<Conversation>): void {
     this.conversation = { ...this.conversation, ...update };
     for (const listener of this.listeners) listener(this.conversation);

@@ -20,6 +20,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -120,7 +121,7 @@ class FolderTrustStoreTest {
         store.trust(trusted("fake", "/src/a", AT), 0);
         store.trust(trusted("codex", "/src/b", AT), 0);
 
-        store.takeBackAll();
+        assertThat(store.takeBackAll()).isEqualTo(2);
 
         assertThat(file).hasContent("{\"version\":1,\"folders\":[]}");
         assertThat(store.find("fake", "/src/a")).isEmpty();
@@ -138,6 +139,8 @@ class FolderTrustStoreTest {
 
         open(AT);
 
+        assertThat(records).extracting(new SimpleFormatter()::formatMessage)
+                .containsExactly("Trust given before a device was revoked was taken back at start: 2 folders");
         FolderTrustStore later = open(null);
         assertThat(later.find("fake", "/src/before")).isEmpty();
         assertThat(later.find("fake", "/src/same")).isEmpty();
@@ -151,7 +154,7 @@ class FolderTrustStoreTest {
         store.trust(trusted("fake", "/src/a", AT), 0);
         block();
 
-        assertThatThrownBy(store::takeBackAll).isInstanceOf(IOException.class);
+        assertThat(store.takeBackAll()).isEqualTo(1);
         assertThat(store.find("fake", "/src/a")).isEmpty();
 
         unblock();

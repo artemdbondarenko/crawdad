@@ -3,19 +3,28 @@ package io.github.artemdbondarenko.crawdad.service.trust;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
+import io.github.artemdbondarenko.crawdad.service.device.Device;
+import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.trust.TrustedFolder.Identity;
 import java.io.IOException;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Whether the owner trusts the working folder of this run for its adapter ({@code specs/folder-trust.md}). Every
- * question lists the configuration anew. All methods hold the monitor, so they may wait for the adapter.
+ * question lists the configuration anew. What lists holds the monitor, so it may wait for the adapter;
+ * {@link #trusted} and {@link #takeBackAll} never do. The log gets no path, name or text of an item ({@code TRUST-11}).
  */
 public final class FolderTrust {
+
+    private static final Logger LOG = System.getLogger(FolderTrust.class.getName());
 
     /** What {@link #give} did. */
     public enum Given {
@@ -24,7 +33,9 @@ public final class FolderTrust {
         /** The folder was trusted already; nothing changed. */
         ALREADY_TRUSTED,
         /** The adapter, the folder or the configuration is not what the owner was shown; nothing changed. */
-        OUT_OF_DATE
+        OUT_OF_DATE,
+        /** The device was revoked; nothing changed. */
+        UNPAIRED
     }
 
     /** The folder and its configuration, read together. */
@@ -55,12 +66,31 @@ public final class FolderTrust {
         if (trusted == null || !trusted.trusted()) {
             return false;
         }
-        if (!isAsTrusted(trusted)) {
+        Optional<String> lost = whyLost(trusted);
+        if (lost.isPresent()) {
             store.distrust(trusted);
+            logLost(lost.get());
             return false;
         }
         // All trust may have been taken back while the adapter was listing.
         return store.find(adapter, folder).filter(trusted::equals).isPresent();
+    }
+
+    /** Whether the folder was trusted when last checked; lists nothing. */
+    public boolean trusted() {
+        return store.find(adapter, folder).filter(TrustedFolder::trusted).isPresent();
+    }
+
+    /** Takes back the trust in every folder, because a device was revoked ({@code TRUST-10}). */
+    public void takeBackAll() {
+        boolean was = trusted();
+        int count = store.takeBackAll();
+        if (was) {
+            logLost("a device was revoked");
+        }
+        if (count > 0) {
+            LOG.log(Level.INFO, "Trust was taken back after a device was revoked: {0} folders", String.valueOf(count));
+        }
     }
 
     /**
@@ -80,20 +110,25 @@ public final class FolderTrust {
     }
 
     /**
-     * Trusts the folder when {@code shownAdapter}, {@code shownFolder} and {@code fingerprint}, which the owner was
-     * shown, are the current ones ({@code TRUST-8}). {@code device} is the id of the device the answer came from.
+     * Trusts the folder when what the owner was {@code shown} is current ({@code TRUST-8}). {@code device} is the one
+     * the answer came from; {@code paired} tells by its id whether it still is.
      *
      * @throws RepositoryConfigurationException when the configuration cannot be listed; nothing is trusted
      * @throws IOException                      when the trust cannot be saved; nothing is trusted
      */
-    public synchronized Given give(String shownAdapter, String shownFolder, String fingerprint, String device)
+    public synchronized Given give(FolderTrustGive shown, Device device, Predicate<String> paired)
             throws RepositoryConfigurationException, IOException {
+        // Asked for after the count is read: a revocation from here on changes the count, and nothing is kept.
         int seen = store.takenBack();
-        if (!adapter.equals(shownAdapter) || !folder.equals(shownFolder)) {
+        if (!paired.test(device.id())) {
+            return Given.UNPAIRED;
+        }
+        if (!adapter.equals(shown.adapter()) || !folder.equals(shown.folder())) {
             return Given.OUT_OF_DATE;
         }
         Current current = read();
-        if (!current.configuration().fingerprint().equals(fingerprint)) {
+        String fingerprint = current.configuration().fingerprint();
+        if (!fingerprint.equals(shown.fingerprint())) {
             return Given.OUT_OF_DATE;
         }
         Optional<TrustedFolder> before = store.find(adapter, folder);
@@ -101,17 +136,38 @@ public final class FolderTrust {
             return Given.ALREADY_TRUSTED;
         }
         TrustedFolder trusted = new TrustedFolder(adapter, folder, current.identity(), true,
-                current.configuration().items(), device, Instant.now(clock));
-        return store.trust(trusted, seen) ? Given.TRUSTED : Given.OUT_OF_DATE;
+                current.configuration().items(), device.id(), Instant.now(clock));
+        if (!store.trust(trusted, seen)) {
+            return Given.OUT_OF_DATE;
+        }
+        LOG.log(Level.INFO, "The owner trusts the folder {0} with the adapter {1} on {2}: {3}", LogText.safe(folder),
+                LogText.safe(adapter), LogText.safe(device.name()), summary(current.configuration()));
+        return Given.TRUSTED;
     }
 
-    private boolean isAsTrusted(TrustedFolder trusted) {
+    /** Why the folder is not the one the owner trusted any more, if so. */
+    private Optional<String> whyLost(TrustedFolder trusted) {
+        Current current;
         try {
-            return isSame(trusted, read());
+            current = read();
         } catch (RepositoryConfigurationException e) {
-            // What cannot be listed cannot be compared.
-            return false;
+            // What cannot be listed cannot be compared. The reason may name a file, so it is not told here.
+            return Optional.of("what the agent reads there cannot be listed");
         }
+        if (isSame(trusted, current)) {
+            return Optional.empty();
+        }
+        return Optional.of((trusted.identity().equals(current.identity()) ? "what the agent reads there has changed, "
+                : "it is another folder, ") + summary(current.configuration()));
+    }
+
+    private void logLost(String why) {
+        LOG.log(Level.INFO, "The folder {0} is no longer trusted with the adapter {1}: {2}", LogText.safe(folder),
+                LogText.safe(adapter), why);
+    }
+
+    private static String summary(Configuration configuration) {
+        return configuration.items().size() + " items, fingerprint " + configuration.fingerprint();
     }
 
     private static boolean isSame(TrustedFolder trusted, Current current) {

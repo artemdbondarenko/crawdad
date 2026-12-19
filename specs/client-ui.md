@@ -116,7 +116,7 @@ Covers: `PAGE-3`.
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
-  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`) | `data-role="chat"`, `data-role="stop"` |
+  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); in place of the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
   What a widget builds inside itself is its own business, except for the hooks it lists.
