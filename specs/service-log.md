@@ -99,8 +99,8 @@ Covers: `LOG-3`.
   of a kind from a source MUST be written at once. Further warnings of the same kind from the same
   source within the minute after it MUST NOT be written one by one; at the end of that minute the
   service MUST write one warning with their number, if there were any. The next warning after that
-  minute starts a new one. A source is the address a request came from, or, on the control socket,
-  the OS user on the other end.
+  minute starts a new one. A source is the address a request came from, on the control socket the OS
+  user on the other end, or, for a limit of chats, the chat or the device.
 - **LOG-6.** `GET /device` MUST NOT be written as a warning or an error when it answers `200` or
   `401`: a client asks it every time it connects again, and a revoked device would fill the log.
 - **LOG-7.** When the service cannot record the last connection of a device
@@ -127,7 +127,7 @@ Covers: `LOG-3`.
 | A session of a chat is resumed, or a new one started for it | INFO | chat, resumed or new | — | `SES-9`, `SES-26` |
 | The agent does not remember a chat (`context_lost`) | INFO | chat, why: no external id, or gone | — | `SES-9`, `SES-26` |
 | The session of a chat is busy | INFO | chat | — | `SES-9`, `SES-26` |
-| The live session of a chat is ended | INFO | chat, why: idle, limit, no client, revoked device | — | `SES-13`–`SES-15`, `SES-25` |
+| The live session of a chat is ended | INFO | chat, why: idle, limit, no client, revoked device, folder not trusted, its answer had to be stopped, or the service stops | — | `SES-10`, `SES-13`–`SES-15`, `SES-25`, `SES-33`, `TRUST-5` |
 | Chats are marked interrupted at start | INFO | number of chats | — | `SES-10` |
 | The mode of a chat changes | INFO | chat, old and new id of the mode, by the owner or the agent, device | — | `SES-28`, `SES-33`, `SES-26` |
 | The mode of a new chat is set | INFO | old and new id of the mode, device | — | `SES-34` |
@@ -160,7 +160,7 @@ Covers: `LOG-3`.
 | `XDG_RUNTIME_DIR` does not give the control socket a place | WARNING | where the socket goes instead | — | `FILE-2` |
 | The device registry is missing at start | WARNING | registry file | — | `START-7` |
 | A file in the folder of adapters is not an adapter | WARNING | file, why | — | `ADAPTER-8` |
-| A limit of chats is reached | WARNING | the limit, the chat or the device | yes | `SES-25` |
+| A limit of chats is reached; that of live sessions, when none of them can be ended | WARNING | the limit, the chat or the device | yes | `SES-25` |
 | A timeline cannot be read, or an entry cannot be written | WARNING | chat, cause | — | `SES-18`, `SES-25` |
 | A paired device cannot be saved | ERROR | address, cause | — | `PAIR-9` |
 | A revocation cannot be saved | ERROR | device name, cause | — | `DEV-8` |
@@ -169,4 +169,3 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-2` | Of the events of chats (`SES-*`), only changes and resets of modes and failures to read or write are written. | #108 |

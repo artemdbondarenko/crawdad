@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,6 +42,23 @@ final class Chat {
     private static final String CLOSED = "closed";
     /** The outcome of a request the service declined. */
     private static final String DECLINED = "declined";
+
+    /** Why a live session ended, as the log tells it. */
+    private enum Why {
+        IDLE("idle"),
+        LIMIT("limit"),
+        NO_CLIENT("no client"),
+        REVOKED("revoked device"),
+        UNTRUSTED("folder not trusted"),
+        RUNAWAY("its answer had to be stopped"),
+        SERVICE_STOPS("the service stops");
+
+        private final String words;
+
+        Why(String words) {
+            this.words = words;
+        }
+    }
 
     private final Chats chats;
     private final AgentAdapter adapter;
@@ -70,9 +88,17 @@ final class Chat {
         this.id = entry.sessionId();
         this.entry = entry;
         this.mode = new ChatMode(chats.modes(), entry.mode() == null ? null : entry.mode().id(), chats.clock());
+        if (entry.mode() != null && !entry.mode().id().equals(mode.id())) {
+            LOG.log(Level.INFO, "The mode of chat {0}, {1}, is not available; the safe one is taken",
+                    LogText.safe(id), LogText.safe(entry.mode().id()));
+        }
         this.fresh = fresh;
         this.starting = fresh;
         this.lastTold = summary();
+    }
+
+    String id() {
+        return id;
     }
 
     // The connections
@@ -205,6 +231,10 @@ final class Chat {
         } finally {
             synchronized (this) {
                 turning = false;
+                if (live != null) {
+                    // Used until now.
+                    chats.limits().takeLive(this);
+                }
                 if (starting) {
                     // The first text did not get to the agent.
                     starting = false;
@@ -235,11 +265,16 @@ final class Chat {
         int changes;
         synchronized (this) {
             if (live != null) {
+                chats.limits().takeLive(this);
                 return true;
             }
             startingMode = mode.id();
             externalId = entry.externalId();
             changes = mode.changes();
+        }
+        if (!chats.makeRoomFor(this)) {
+            error(from, "Too many chats have an answer under way; send the text again when one has ended");
+            return false;
         }
         String resumed = null;
         SessionStart started = null;
@@ -248,28 +283,37 @@ final class Chat {
                 try {
                     resumed = adapter.resumeSession(externalId, startingMode);
                 } catch (SessionGoneException e) {
-                    LOG.log(Level.DEBUG, "The session of a chat is gone");
+                    // A new one takes its place, and the log says so below.
                 }
             }
             if (resumed == null) {
                 started = adapter.startSession(startingMode);
             }
         } catch (SessionBusyException e) {
+            chats.limits().releaseLive(this);
+            LOG.log(Level.INFO, "The session of chat {0} is busy", LogText.safe(id));
             from.send(new ProtocolMessage.SessionBusy(id));
             return false;
         } catch (RuntimeException e) {
+            chats.limits().releaseLive(this);
             LOG.log(Level.WARNING, "The agent failed to start in session " + LogText.safe(id), e);
             error(from, "The agent could not answer");
             return false;
         }
         String raised = resumed != null ? resumed : started.id();
+        LOG.log(Level.INFO, resumed != null ? "The session of chat {0} is resumed"
+                : "A new session is started for chat {0}", LogText.safe(id));
         synchronized (this) {
             if (!chats.nobodyConnected()) {
                 live = raised;
                 // A session that begins now has no grants of an earlier mode.
                 mode.grantsDropped(changes);
                 if (started != null) {
-                    contextLost |= !fresh;
+                    if (!fresh) {
+                        contextLost = true;
+                        LOG.log(Level.INFO, "The agent does not remember chat {0}: {1}", LogText.safe(id),
+                                externalId == null ? "no external id" : "its session is gone");
+                    }
                     entry = entry.withExternalId(started.externalId().orElse(null));
                     chats.registry().keep(entry);
                 }
@@ -278,6 +322,8 @@ final class Chat {
             }
         }
         // The last client left meanwhile (SES-13).
+        chats.limits().releaseLive(this);
+        logEnd(Why.NO_CLIENT);
         adapter.endSession(raised);
         return false;
     }
@@ -474,21 +520,31 @@ final class Chat {
         answer = null;
         current.closeAll(outcome);
         Instant now = chats.clock().instant();
-        try {
-            for (TimelineEntry part : current.entries(end, now)) {
+        List<TimelineEntry> entries = new ArrayList<>(current.entries(end, now));
+        if (note != null) {
+            entries.add(new TimelineEntry.Note(note, now));
+        }
+        IOException failure = null;
+        for (TimelineEntry part : entries) {
+            try {
                 chats.timelines().append(id, part);
+            } catch (IOException e) {
+                // A shorter one may still fit (SES-25).
+                failure = e;
             }
-            if (note != null) {
-                chats.timelines().append(id, new TimelineEntry.Note(note, now));
-            }
-        } catch (IOException e) {
-            unwritten(e);
+        }
+        if (failure != null) {
+            unwritten(failure);
         }
         entry = entry.withTurnAt(now).withState(after);
         stateChanged();
     }
 
     private void unwritten(IOException e) {
+        if (e instanceof TimelineStore.TimelineFullException) {
+            chats.limits().timelineFull(id);
+            return;
+        }
         LOG.log(Level.WARNING, "The timeline of chat " + LogText.safe(id) + " cannot be written: " + LogText.cause(e));
     }
 
@@ -567,7 +623,7 @@ final class Chat {
     /** Stops the answer, or ends the session of an agent that cannot; off this thread, which holds the monitor. */
     private void stopAnswer() {
         if (!chats.canStop()) {
-            cut(End.STOPPED, CLOSED, null, SessionState.IDLE, true);
+            cut(End.STOPPED, CLOSED, null, SessionState.IDLE, true, Why.RUNAWAY);
             return;
         }
         String session = live;
@@ -588,7 +644,7 @@ final class Chat {
      * Ends the live session and, at once, the answer under way: whatever the agent still says of it reaches nobody.
      * {@code tell} says whether those who have the chat open hear of it.
      */
-    private void cut(End end, String outcome, NoteKind note, SessionState after, boolean tell) {
+    private void cut(End end, String outcome, NoteKind note, SessionState after, boolean tell, Why why) {
         Answer current = answer;
         if (current != null && tell) {
             if (current.messageId() != null) {
@@ -602,40 +658,55 @@ final class Chat {
         if (current != null) {
             finish(current, end, outcome, note, after);
         }
-        endLive();
+        endLive(why);
     }
 
-    private void endLive() {
+    private void endLive(Why why) {
         String session = live;
         live = null;
         if (session != null) {
+            chats.limits().releaseLive(this);
+            logEnd(why);
             offThread("end its session", () -> adapter.endSession(session));
         }
+    }
+
+    private void logEnd(Why why) {
+        LOG.log(Level.INFO, "The live session of chat {0} is ended: {1}", LogText.safe(id), why.words);
+    }
+
+    /** Ends the live session to make room for another chat, unless this one is in use; whether it did. */
+    synchronized boolean makeRoom() {
+        if (live == null || answer != null || turning) {
+            return false;
+        }
+        endLive(Why.LIMIT);
+        return true;
     }
 
     /** No client is connected any more: nothing goes on ({@code SES-13}). */
     synchronized void allLeft() {
         viewers.clear();
-        cut(End.STOPPED, DECLINED, NoteKind.NO_CLIENT, SessionState.IDLE, false);
+        cut(End.STOPPED, DECLINED, NoteKind.NO_CLIENT, SessionState.IDLE, false, Why.NO_CLIENT);
     }
 
     /** Stops the answer to a text of a device that {@code revoked} accepts ({@code SES-14}). */
     synchronized void deviceRevoked(Predicate<Device> revoked) {
         if (answer != null && revoked.test(answer.from.device())) {
-            cut(End.STOPPED, DECLINED, NoteKind.DEVICE_REVOKED, SessionState.IDLE, true);
+            cut(End.STOPPED, DECLINED, NoteKind.DEVICE_REVOKED, SessionState.IDLE, true, Why.REVOKED);
         }
     }
 
     /** The service stops: the answer is kept as far as it has come ({@code SES-10}). */
     synchronized void interrupt() {
-        cut(End.INTERRUPTED, CLOSED, NoteKind.INTERRUPTED, SessionState.INTERRUPTED, false);
+        cut(End.INTERRUPTED, CLOSED, NoteKind.INTERRUPTED, SessionState.INTERRUPTED, false, Why.SERVICE_STOPS);
     }
 
     /** Ends the live session after the texts taken so far, because the trust is gone ({@code TRUST-5}). */
     void trustLost() {
         turns.execute(() -> {
             synchronized (this) {
-                endLive();
+                endLive(Why.UNTRUSTED);
             }
         });
     }
@@ -643,7 +714,7 @@ final class Chat {
     /** Ends the live session of a chat nobody has open, unless an answer is under way ({@code SES-15}). */
     private synchronized void endUnused() {
         if (viewers.isEmpty() && answer == null && !turning) {
-            endLive();
+            endLive(Why.IDLE);
         }
     }
 

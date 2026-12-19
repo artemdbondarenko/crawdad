@@ -38,17 +38,22 @@ import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.SessionEntry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
+import io.github.artemdbondarenko.crawdad.service.session.SessionState;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -56,6 +61,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -63,7 +72,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The chats of a service over the messages of its connections ({@code S-SES-1} to 8, 13), with the files of the chats
+ * The chats of a service over the messages of its connections ({@code S-SES-1} to 8, 9, 13), with the files of the chats
  * on disk and without a socket. A restart of the service is another {@link Chats} over the same files.
  */
 class ChatsTest {
@@ -79,6 +88,8 @@ class ChatsTest {
     private DataDirectory data;
     private NewChatMode newChats;
     private Chats chats;
+    /** The time for the chats, or null for the real one. */
+    private volatile Instant now;
 
     @BeforeEach
     void start() throws Exception {
@@ -95,7 +106,7 @@ class ChatsTest {
         newChats = new NewChatMode(new ModePolicy(agent.modes(), Path.of(workdir), data.data(), Path.of("/no/home")),
                 NewChatModeStore.inMemory(), "fake", Path.of(workdir), InstantSource.system());
         chats = new Chats(agent, SessionRegistry.open(JsonSessionStore.in(data)), JsonlTimelineStore.in(data),
-                newChats, folder, lastRevocation, InstantSource.system(), task -> Thread.ofVirtual().start(task));
+                newChats, folder, lastRevocation, () -> now != null ? now : Instant.now(), task -> Thread.ofVirtual().start(task));
     }
 
     /** The owner stops the service and starts it again. */
@@ -503,11 +514,16 @@ class ChatsTest {
     @Tag("SES-19")
     @Tag("MSG-1")
     void aLongListComesInPagesThatFitAFrame() throws Exception {
-        Client laptop = connect("laptop");
-        List<String> created = new ArrayList<>();
+        chats.shutDown();
+        List<SessionEntry> entries = new ArrayList<>();
         for (int i = 0; i < 300; i++) {
-            created.add(laptop.newChat("chat " + i + " " + "\ud83e\udd80".repeat(40)));
+            entries.add(new SessionEntry(UUID.randomUUID().toString(), "fake", A, null, "\ud83e\udd80".repeat(40),
+                    Instant.EPOCH, Instant.EPOCH, SessionState.IDLE, null));
         }
+        JsonSessionStore.in(data).save(entries);
+        List<String> created = entries.stream().map(SessionEntry::sessionId).toList();
+        start(A, Optional.empty());
+        Client laptop = connect("laptop");
 
         List<String> listed = new ArrayList<>();
         String cursor = null;
@@ -735,6 +751,316 @@ class ChatsTest {
         // Only the sender gets the error; the others see that the answer is over.
         phone.idle(one);
         assertThat(phone.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+    }
+
+    /** {@code S-SES-9}. */
+    @Test
+    @Tag("SES-25")
+    @Tag("LOG-5")
+    void aDeviceCreatesThirtyChatsInAMinute() throws Exception {
+        now = Instant.parse("2026-12-19T10:00:00Z");
+        List<String> logged = logged(() -> {
+            Client laptop = connect("laptop");
+            for (int i = 0; i < 30; i++) {
+                laptop.newChat("chat " + i);
+            }
+            now = now.plusSeconds(59);
+            // Another connection of the device does not help, another device is not held up.
+            Client tab = connect("laptop");
+            for (int i = 0; i < 2; i++) {
+                tab.send(UserMessage.ofDraft("draft", "one more"));
+                assertThat(tab.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(null, "draft",
+                        "Too many new chats; try again in a minute"));
+            }
+            connect("phone").newChat("from the phone");
+            assertThat(tab.list()).hasSize(31);
+
+            now = now.plusSeconds(1);
+            tab.newChat("a minute later");
+        });
+
+        assertThat(logged).filteredOn(line -> line.startsWith("A limit")).containsExactly(
+                "A limit of chats is reached: 16 chats open in one connection (from laptop)",
+                "A limit of chats is reached: 30 new chats from one device in a minute (from laptop)");
+    }
+
+    @Test
+    @Tag("SES-25")
+    @Tag("SES-22")
+    void theSeventeenthOpenChatClosesTheOneUsedLeastRecently() throws Exception {
+        Client laptop = connect("laptop");
+        List<String> created = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            created.add(laptop.newChat("chat " + i));
+            laptop.idle(created.getLast());
+        }
+        // The first is written in and the second opened again, so the third is the oldest.
+        laptop.send(new UserMessage(created.get(0), "again"));
+        laptop.idle(created.get(0));
+        laptop.open(created.get(1));
+
+        List<String> logged = logged(() -> laptop.newChat("one more"));
+
+        laptop.send(new SessionHistory(created.get(2), null));
+        assertThat(laptop.next(ProtocolMessage.Error.class).message()).startsWith("The chat is not open");
+        for (String open : List.of(created.get(0), created.get(1), created.get(3))) {
+            laptop.history(open);
+        }
+        assertThat(logged).contains("A limit of chats is reached: 16 chats open in one connection (from laptop)");
+
+        // A chat that was closed makes room by itself.
+        laptop.send(new SessionClose(created.get(5)));
+        laptop.open(created.get(2));
+        laptop.history(created.get(3));
+    }
+
+    @Test
+    @Tag("SES-25")
+    @Tag("SES-15")
+    void theNinthLiveSessionTakesThePlaceOfTheOneUsedLeastRecently() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        List<String> created = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            created.add(laptop.newChat(i == 0 ? "approve: waits" : "chat " + i));
+            if (i > 0) {
+                laptop.idle(created.getLast());
+            }
+        }
+        laptop.send(new UserMessage(created.get(1), "used again"));
+        laptop.idle(created.get(1));
+        assertThat(agent.ended).isEmpty();
+
+        List<String> logged = logged(() -> laptop.idle(laptop.newChat("ninth")));
+
+        await(() -> agent.ended.size() == 1);
+        // The first has a request open and the second was used again, so the third had to go.
+        assertThat(logged).contains("The live session of chat " + created.get(2) + " is ended: limit");
+        // It goes on with its context when it is written in again.
+        laptop.send(new UserMessage(created.get(2), "again"));
+        laptop.idle(created.get(2));
+        assertThat(agent.resumed).containsExactly("external-3");
+    }
+
+    @Test
+    @Tag("SES-25")
+    void aTextIsRefusedWhileEveryLiveSessionIsInUse() throws Exception {
+        Client laptop = connect("laptop");
+        List<AgentApprovalRequest> requests = new ArrayList<>();
+        List<String> waiting = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            waiting.add(laptop.newChat("approve: " + i));
+            requests.add(laptop.next(AgentApprovalRequest.class));
+        }
+
+        String[] refused = new String[1];
+        List<String> logged = logged(() -> {
+            refused[0] = laptop.newChat("ninth");
+            assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(refused[0],
+                    "Too many chats have an answer under way; send the text again when one has ended"));
+        });
+        String ninth = refused[0];
+        assertThat(logged).contains("A limit of chats is reached: 8 live sessions (from " + ninth + ")");
+        assertThat(agent.started).hasValue(8);
+        assertThat(laptop.history(ninth)).isEmpty();
+        laptop.answer(waiting.get(3), requests.get(3), "allow");
+        laptop.idle(waiting.get(3));
+        laptop.send(new UserMessage(ninth, "ninth"));
+        laptop.idle(ninth);
+        assertThat(kinds(laptop.history(ninth))).containsExactly("User ninth", "Agent You said: ninth end");
+    }
+
+    @Test
+    @Tag("SES-25")
+    void aSessionThatIsNotRaisedTakesNoPlace() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.connection.end();
+        Client again = connect("laptop");
+        again.open(one);
+        agent.busy = true;
+        for (int i = 0; i < 9; i++) {
+            again.send(new UserMessage(one, "busy"));
+            again.next(SessionBusy.class);
+        }
+        agent.busy = false;
+
+        for (int i = 0; i < 8; i++) {
+            again.newChat("approve: " + i);
+            again.next(AgentApprovalRequest.class);
+        }
+
+        assertThat(again.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+    }
+
+    @Test
+    @Tag("SES-25")
+    @Tag("SES-16")
+    void aFullTimelineTakesNoTextAndWhatStillFitsOfAnAnswer() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        Path timeline = data.data().resolve("timelines").resolve(one + ".jsonl");
+        long room = 400;
+        Files.write(timeline, new byte[(int) (16 * 1024 * 1024 - room - Files.size(timeline))],
+                StandardOpenOption.APPEND);
+        // The text fits, the long answer does not, and the short change of the mode after it would not be lost.
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.ToolCall("m1", "t1", ToolKind.READ, "x".repeat(400),
+                    AgentEvent.ToolStatus.DONE));
+            listener.accept(new AgentEvent.Delta("m1", "short"));
+            listener.accept(new AgentEvent.End("m1"));
+        };
+
+        List<String> logged = logged(() -> {
+            laptop.send(new UserMessage(one, "fits"));
+            laptop.idle(one);
+            laptop.send(new UserMessage(one, "x".repeat(400)));
+            assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
+                    "The text could not be kept in the chat and was not sent to the agent"));
+        });
+
+        assertThat(kinds(laptop.history(one))).endsWith("User fits", "Agent short end");
+        assertThat(agent.texts).containsExactly("hello", "fits");
+        assertThat(logged).filteredOn(line -> line.startsWith("A limit")).containsExactly(
+                "A limit of chats is reached: the size of timelines (from " + one + ")");
+        assertThat(logged).noneMatch(line -> line.contains("cannot be written"));
+    }
+
+    @Test
+    @Tag("SES-25")
+    void withAllTimelinesFullNoChatTakesAText() throws Exception {
+        chats.shutDown();
+        Path timelines = Files.createDirectories(data.data().resolve("timelines"));
+        try (RandomAccessFile other = new RandomAccessFile(
+                timelines.resolve("00000000-0000-4000-8000-00000000000f.jsonl").toFile(), "rw")) {
+            // A sparse file: it takes no room on the disk.
+            other.setLength(1024L * 1024 * 1024);
+        }
+        start(A, Optional.empty());
+        Client laptop = connect("laptop");
+
+        String one = laptop.newChat("hello");
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).sessionId()).isEqualTo(one);
+        assertThat(agent.texts).isEmpty();
+    }
+
+    @Test
+    @Tag("LOG-2")
+    @Tag("SES-26")
+    @Tag("SES-5")
+    void theLifeOfAChatIsInTheLogWithoutItsContent() throws Exception {
+        agent.resumes = true;
+        String[] chat = new String[1];
+        List<String> logged = logged(() -> {
+            Client laptop = connect("laptop");
+            chat[0] = laptop.newChat("secret-text");
+            laptop.idle(chat[0]);
+            laptop.connection.end();
+            laptop = connect("laptop");
+            laptop.open(chat[0]);
+            agent.busy = true;
+            laptop.send(new UserMessage(chat[0], "secret-text"));
+            laptop.next(SessionBusy.class);
+            agent.busy = false;
+            laptop.send(new UserMessage(chat[0], "secret-text"));
+            laptop.idle(chat[0]);
+            laptop.connection.end();
+            laptop = connect("laptop");
+            laptop.open(chat[0]);
+            agent.gone = true;
+            laptop.send(new UserMessage(chat[0], "approve: secret-text"));
+            laptop.next(AgentApprovalRequest.class);
+            chats.deviceRevoked(device -> true, Instant.now());
+            laptop.idle(chat[0]);
+            connect("phone");
+            agent.gone = false;
+            laptop.send(new UserMessage(chat[0], "secret-text"));
+            laptop.idle(chat[0]);
+            laptop.send(new SessionClose(chat[0]));
+            await(() -> agent.ended.size() == 4);
+            laptop.open(chat[0]);
+            laptop.send(new UserMessage(chat[0], "approve: secret-text"));
+            laptop.next(AgentApprovalRequest.class);
+            // Killed: the next start finds the answer under way.
+            start(A, Optional.empty());
+        });
+
+        String one = chat[0];
+        assertThat(logged).containsExactly(
+                "A chat is created: " + one,
+                "A new session is started for chat " + one,
+                "The live session of chat " + one + " is ended: no client",
+                "The session of chat " + one + " is busy",
+                "The session of chat " + one + " is resumed",
+                "The live session of chat " + one + " is ended: no client",
+                "A new session is started for chat " + one,
+                "The agent does not remember chat " + one + ": its session is gone",
+                "The live session of chat " + one + " is ended: revoked device",
+                "The session of chat " + one + " is resumed",
+                "The live session of chat " + one + " is ended: idle",
+                "The session of chat " + one + " is resumed",
+                "Chats marked interrupted at start: 1");
+        assertThat(logged).noneMatch(line -> line.contains("secret") || line.contains("external-"));
+    }
+
+    @Test
+    @Tag("LOG-2")
+    @Tag("SES-32")
+    void theLogSaysWhyAnAgentForgotAndWhichModeIsNotTaken() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.send(new SessionModeSet(one, "sandbox"));
+        laptop.next(SessionChanged.class);
+        agent.modes = agent.modes().stream().filter(Mode::safe).toList();
+
+        List<String> logged = logged(() -> {
+            restart(A);
+            Client again = connect("laptop");
+            again.open(one);
+            again.send(new UserMessage(one, "again"));
+            again.idle(one);
+        });
+
+        assertThat(logged).containsExactly("The live session of chat " + one + " is ended: the service stops",
+                "The mode of chat " + one + ", sandbox, is not available; the safe one is taken",
+                "A new session is started for chat " + one,
+                "The agent does not remember chat " + one + ": no external id");
+    }
+
+    private interface Step {
+        void run() throws Exception;
+    }
+
+    /** What the chats write to the log while {@code step} runs. */
+    private static List<String> logged(Step step) throws Exception {
+        List<String> lines = new CopyOnWriteArrayList<>();
+        Handler collect = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                lines.add(new SimpleFormatter().formatMessage(record));
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        List<Logger> loggers = List.of(Logger.getLogger(Chats.class.getName()),
+                Logger.getLogger(Chats.class.getPackageName() + ".Chat"));
+        loggers.forEach(logger -> logger.addHandler(collect));
+        try {
+            step.run();
+        } finally {
+            loggers.forEach(logger -> logger.removeHandler(collect));
+        }
+        return lines;
     }
 
     private static String text(SessionHistoryPage page) {
