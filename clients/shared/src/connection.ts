@@ -911,6 +911,10 @@ export class ServiceConnection {
     const answering = summary.state === "answering" || summary.state === "waiting";
     const wasAnswering = before?.state === "answering" || before?.state === "waiting";
     let read = summary.mode_id !== before?.mode_id;
+    if (before?.state === "waiting" && summary.state !== "waiting" && this.closeAnswered()) {
+      // The timeline says which option the other device chose.
+      read = true;
+    }
     if (answering && !wasAnswering) {
       // The text came from another device, or the service may have put a note before it.
       read ||= this.chat.unanswered === undefined || this.chat.mayGetNote;
@@ -925,6 +929,15 @@ export class ServiceConnection {
     }
     this.modeChanged(summary.mode_id);
     if (read && !this.chat.opening) this.askForPage();
+  }
+
+  /** The chat waits for nobody any more: what is open here was answered elsewhere (`UI-13`); whether there was any. */
+  private closeAnswered(): boolean {
+    const answered = this.chat.entries.filter(
+      (entry) => entry.kind === "agent" && entry.items.some((item) => isOpen(item)),
+    );
+    for (const entry of answered) if (entry.kind === "agent") closeRequests(entry);
+    return answered.length > 0;
   }
 
   /** What has not ended will not: the answer is marked and its requests are closed (`UI-9`). */
