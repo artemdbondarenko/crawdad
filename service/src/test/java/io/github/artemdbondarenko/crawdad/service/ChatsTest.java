@@ -993,6 +993,28 @@ class ChatsTest {
 
     @Test
     @Tag("SES-25")
+    void aSessionWhoseAnswerHasEndedMakesRoomBeforeTheAgentIsDoneWithTheTurn() throws Exception {
+        Client laptop = connect("laptop");
+        for (int i = 0; i < 7; i++) {
+            laptop.newChat("approve: " + i);
+            laptop.next(AgentApprovalRequest.class);
+        }
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.End("m1"));
+            // The clients know that the answer has ended; the agent is slow to return.
+            agent.waitForAWord();
+        };
+        laptop.idle(laptop.newChat("eighth"));
+        agent.script = null;
+
+        laptop.idle(laptop.newChat("ninth"));
+
+        assertThat(laptop.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+    }
+
+    @Test
+    @Tag("SES-25")
     void aSessionThatIsNotRaisedTakesNoPlace() throws Exception {
         agent.resumes = true;
         Client laptop = connect("laptop");
