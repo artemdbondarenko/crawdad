@@ -30,6 +30,42 @@ public interface TimelineStore {
         return page(sessionId, List.of(), before, maxBytes);
     }
 
+    /**
+     * Starts the draft of the answer under way in the chat, in the place of one that is there. It keeps what has come
+     * of the answer should the service be killed ({@code SES-10}); the pages do not show it.
+     */
+    Draft draft(String sessionId) throws IOException;
+
+    /** The chats with a draft that an earlier run left. */
+    List<String> leftDrafts() throws IOException;
+
+    /**
+     * The parts of a left draft in the order they were kept: each entry as often as it changed, and the text of the
+     * answer in {@code agent} entries that follow one another. What cannot be read is left out, with a warning.
+     */
+    List<TimelineEntry> readDraft(String sessionId) throws IOException;
+
+    /** Deletes the draft of the chat, if there is one. */
+    void deleteDraft(String sessionId) throws IOException;
+
+    /** The draft of one answer. Not thread-safe. */
+    interface Draft {
+
+        /**
+         * Keeps an entry, or a later state of one; an {@code agent} entry comes before any text.
+         *
+         * @throws TimelineFullException when the answer would not fit the limits of {@code SES-25}; nothing is
+         *     written then
+         */
+        void keep(TimelineEntry entry) throws IOException;
+
+        /** Keeps the next part of the text; after a loss of power the last second of it may be missing. */
+        void keep(String text) throws IOException;
+
+        /** Closes the draft and deletes it: the answer is in the timeline. */
+        void delete() throws IOException;
+    }
+
     /** Entries in their order and the cursor of the page before them, null when there is none ({@code SES-17}). */
     record TimelinePage(List<TimelineEntry> entries, String before) {
         public TimelinePage {

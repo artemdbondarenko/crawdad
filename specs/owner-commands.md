@@ -383,7 +383,7 @@ Covers: `CA-5`.
   commands MUST find the socket the same way, without the warning.
 - **FILE-3.** The data directory holds the device registry, the registry of chats and their
   timelines ([`SES-1`, `SES-16`](sessions.md)) — the owner's texts and the agent's answers, commands,
-  paths and output —, the modes of new chats ([`SES-34`](sessions.md)), the folders the owner
+  paths and output, also of an answer still under way —, the modes of new chats ([`SES-34`](sessions.md)), the folders the owner
   trusted with what the agent reads there ([`TRUST-9`](folder-trust.md)) and, once created ([`TLS-7`](network.md)), the service's own root certificate
   and its private key in `tls/`.
   Deleting `tls/` deletes the root ([`TLS-10`](network.md)). The format of the files and the names

@@ -281,6 +281,75 @@ class JsonlTimelineStoreTest {
     }
 
     @Test
+    @Tag("SES-10")
+    @Tag("SES-25")
+    void aDraftCountsAgainstTheLimitsUntilItIsDeleted() throws IOException {
+        Agent start = new Agent("m1", "", null, AT);
+        int bytes = JSON.writeValueAsBytes(start).length + 1;
+        int user = JSON.writeValueAsBytes(new User("hi", AT)).length + 1;
+        // Room for a text, an answer and five bytes more: a text of two letters with its quotes and the line break.
+        long one = user + bytes + 5;
+        JsonlTimelineStore small = JsonlTimelineStore.open(directory, one, one + 4);
+        small.append(CHAT, new User("hi", AT));
+        TimelineStore.Draft draft = small.draft(CHAT);
+        draft.keep(start);
+        assertThatThrownBy(() -> draft.keep("abc")).isInstanceOf(TimelineFullException.class);
+        draft.keep("ab");
+        assertThatThrownBy(() -> draft.keep("")).isInstanceOf(TimelineFullException.class);
+
+        // All timelines and drafts together have four bytes left for the draft of another chat.
+        TimelineStore.Draft other = small.draft(OTHER);
+        assertThatThrownBy(() -> other.keep("ab")).isInstanceOf(TimelineFullException.class);
+        other.keep("a");
+
+        assertThat(small.leftDrafts()).containsExactlyInAnyOrder(CHAT, OTHER);
+        assertThat(small.readDraft(CHAT)).containsExactly(start, new Agent("m1", "ab", null, AT));
+        // The answer itself is not held up by its own draft.
+        small.append(CHAT, new Agent("m1", "ab", null, AT));
+        draft.delete();
+        other.delete();
+        assertThat(small.leftDrafts()).isEmpty();
+        small.draft(OTHER).keep("a");
+    }
+
+    @Test
+    @Tag("SES-10")
+    @Tag("SES-18")
+    @Tag("SES-26")
+    void thePartsOfADraftThatCannotBeReadAreCountedInAWarning() throws IOException {
+        Path draft = directory.resolve(CHAT + ".draft");
+        Files.writeString(draft, "\"text before any answer\"\nsecret\n"
+                + JSON.writeValueAsString(new Agent("m1", "", null, AT)) + "\n\"whole\"\n\"secret cut");
+
+        assertThat(store.readDraft(CHAT)).containsExactly(new Agent("m1", "", null, AT),
+                new Agent("m1", "whole", null, AT));
+
+        assertThat(records).singleElement().satisfies(record -> assertThat(record.getMessage()).isEqualTo(
+                "The answer that was under way in chat " + CHAT
+                        + " has 3 parts that cannot be read; they are left out"));
+        records.clear();
+        Files.writeString(draft, "");
+        assertThat(store.readDraft(CHAT)).isEmpty();
+        assertThat(records).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-10")
+    void aNewDraftTakesThePlaceOfALeftOneAndOtherFilesAreNone() throws IOException {
+        store.draft(CHAT).keep(new Agent("m1", "", null, AT));
+        store.draft(CHAT).keep(new Agent("m2", "", null, AT));
+        Files.writeString(directory.resolve("notes.draft"), "x");
+        Files.createSymbolicLink(directory.resolve(OTHER + ".draft"), directory.resolve("notes.draft"));
+
+        assertThat(store.leftDrafts()).containsExactly(CHAT);
+        assertThat(store.readDraft(CHAT)).containsExactly(new Agent("m2", "", null, AT));
+        store.deleteDraft(CHAT);
+        store.deleteDraft(CHAT);
+        assertThat(store.leftDrafts()).isEmpty();
+        assertThatThrownBy(() -> store.draft("../x")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @Tag("SES-18")
     @Tag("SES-26")
     void aLineThatCannotBeReadIsLeftOutWithAWarningThatDoesNotQuoteIt() throws IOException {

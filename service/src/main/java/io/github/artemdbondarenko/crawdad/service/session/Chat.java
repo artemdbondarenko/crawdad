@@ -361,7 +361,7 @@ final class Chat {
                 return false;
             }
             session = live;
-            current = new Answer(from, chats.clock().instant());
+            current = new Answer(from, chats.clock().instant(), newDraft(), this::unwritten);
             answer = current;
             starting = false;
             entry = entry.withTurnAt(at);
@@ -538,6 +538,21 @@ final class Chat {
         }
         entry = entry.withTurnAt(now).withState(after);
         stateChanged();
+        try {
+            current.deleteDraft();
+        } catch (IOException e) {
+            unwritten(e);
+        }
+    }
+
+    /** The draft of an answer, or null when it cannot be written: the answer is worth more than its draft. */
+    private TimelineStore.Draft newDraft() {
+        try {
+            return chats.timelines().draft(id);
+        } catch (IOException e) {
+            unwritten(e);
+            return null;
+        }
     }
 
     private void unwritten(IOException e) {
