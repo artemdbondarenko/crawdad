@@ -33,9 +33,10 @@
 
 [data-role="chat-choice"][aria-current="true"] {
   border-color: var(--cd-color-accent);
-  outline: var(--cd-border-width) solid var(--cd-color-accent);
-  /* Inside the border: what scrolls the list would cut it off. */
-  outline-offset: calc(var(--cd-border-width) * -2);
+}
+
+[data-role="chat-choice"][aria-current="true"] [data-role="chat-title"] {
+  font-weight: bold;
 }
 
 /* A title is one line of text, whatever direction its characters ask for. */
