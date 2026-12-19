@@ -504,4 +504,3 @@ both ends ship in the same program.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
-| `FILE-3` | The data directory holds no timelines, and the registry of chats only once a chat is written to it, which nothing does yet. | #108 |

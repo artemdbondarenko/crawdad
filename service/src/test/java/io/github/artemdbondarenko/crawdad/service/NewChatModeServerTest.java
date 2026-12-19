@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
@@ -88,7 +90,7 @@ class NewChatModeServerTest {
                 "fake", work, InstantSource.system());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", adapter, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats, CrawdadServer.trustedFolder());
+                newChats, CrawdadServer.trustedFolder(), CrawdadServer.ChatStores.in(data));
         webSocketClient.start();
         serverLog.addHandler(collect);
     }
@@ -107,7 +109,7 @@ class NewChatModeServerTest {
         Inbox laptop = connect(laptopKey);
         Inbox phone = connect(phoneKey);
         assertThat(laptop.next(ServiceReady.class).newChatMode()).isEqualTo("ask");
-        phone.next(SessionStarted.class);
+        phone.next(ServiceReady.class);
 
         laptop.send(new SettingsNewChatModeSet("sandbox"));
 
@@ -127,7 +129,7 @@ class NewChatModeServerTest {
     @Tag("SES-34")
     void aModeThatCannotBeSavedIsRefusedAndTheOldOneStays() throws Exception {
         Inbox laptop = connect(laptopKey);
-        laptop.next(SessionStarted.class);
+        laptop.next(ServiceReady.class);
         Path moved = temp.resolve("moved");
         Files.move(data.data(), moved);
 
@@ -145,16 +147,21 @@ class NewChatModeServerTest {
     void revokingADeviceResetsTheSettingAndEveryChatInAFreeMode() throws Exception {
         Inbox laptop = connect(laptopKey);
         Inbox phone = connect(phoneKey);
-        phone.next(SessionStarted.class);
+        phone.next(ServiceReady.class);
         phone.send(new SettingsNewChatModeSet("sandbox"));
         laptop.next(SettingsChanged.class);
         Inbox free = connect(laptopKey);
-        String session = free.next(SessionStarted.class).sessionId();
+        free.send(new UserMessage(null, "draft", "hello", "sandbox"));
+        String session = free.next(SessionOpened.class).sessionId();
+        free.next(AgentMessageEnd.class);
+        while (!free.next(SessionChanged.class).summary().state().equals("idle")) {
+            // Until the answer is over.
+        }
 
         devices.revoke("phone", connections);
 
         assertThat(logged).contains("Free modes were reset after a device was revoked: 1 chats, 1 settings");
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new SettingsChanged("ask"));
+        assertThat(laptop.next(SettingsChanged.class)).isEqualTo(new SettingsChanged("ask"));
         assertThat(free.next(SettingsChanged.class).newChatMode()).isEqualTo("ask");
         assertThat(free.next(SessionChanged.class).summary().modeId()).isEqualTo("ask");
         assertThat(phone.closed.get(5, TimeUnit.SECONDS)).isEqualTo("4001 unpaired");
@@ -166,12 +173,11 @@ class NewChatModeServerTest {
         devices.revoke("tablet", connections);
         assertThat(logged).noneMatch(line -> line.startsWith("Free modes"));
 
-        // The owner may choose a free mode again, and the chat that was safe all along heard of no change.
+        // The owner may choose a free mode again.
         free.send(new SessionModeSet(session, "sandbox"));
         assertThat(free.next(SessionChanged.class).summary().modeId()).isEqualTo("sandbox");
         laptop.send(new SettingsNewChatModeSet("sandbox"));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.FolderTrustChanged(false));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new SettingsChanged("sandbox"));
+        assertThat(laptop.next(SettingsChanged.class)).isEqualTo(new SettingsChanged("sandbox"));
     }
 
     @Test
@@ -179,7 +185,7 @@ class NewChatModeServerTest {
     @Tag("DEV-6")
     void aDeviceRevokedWhileItsMessageWasOnTheWayCannotSetTheMode() throws Exception {
         Inbox phone = connect(phoneKey);
-        phone.next(SessionStarted.class);
+        phone.next(ServiceReady.class);
         synchronized (devices) {
             // The message reaches the service and waits for the registry, which the revocation holds.
             phone.send(new SettingsNewChatModeSet("sandbox"));

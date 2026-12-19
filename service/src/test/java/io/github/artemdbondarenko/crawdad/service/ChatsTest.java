@@ -1,0 +1,939 @@
+package io.github.artemdbondarenko.crawdad.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalClosed;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionClose;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistory;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionList;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
+import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
+import io.github.artemdbondarenko.crawdad.service.session.Chats;
+import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
+import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
+import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The chats of a service over the messages of its connections ({@code S-SES-1} to 8, 13), with the files of the chats
+ * on disk and without a socket. A restart of the service is another {@link Chats} over the same files.
+ */
+class ChatsTest {
+
+    private static final String A = "/no/a";
+    private static final String B = "/no/b";
+
+    @TempDir
+    Path temp;
+
+    private final ResumingAgent agent = new ResumingAgent();
+    private final FolderGate folder = Endpoints.trustedFolder();
+    private DataDirectory data;
+    private NewChatMode newChats;
+    private Chats chats;
+
+    @BeforeEach
+    void start() throws Exception {
+        data = new DataDirectory(temp.resolve("data"), temp.resolve("run"));
+        start(A, Optional.empty());
+    }
+
+    @AfterEach
+    void stop() {
+        chats.shutDown();
+    }
+
+    private void start(String workdir, Optional<Instant> lastRevocation) throws Exception {
+        newChats = new NewChatMode(new ModePolicy(agent.modes(), Path.of(workdir), data.data(), Path.of("/no/home")),
+                NewChatModeStore.inMemory(), "fake", Path.of(workdir), InstantSource.system());
+        chats = new Chats(agent, SessionRegistry.open(JsonSessionStore.in(data)), JsonlTimelineStore.in(data),
+                newChats, folder, lastRevocation, InstantSource.system(), task -> Thread.ofVirtual().start(task));
+    }
+
+    /** The owner stops the service and starts it again. */
+    private void restart(String workdir) throws Exception {
+        chats.shutDown();
+        start(workdir, Optional.empty());
+    }
+
+    private Client connect(String device) {
+        Client client = new Client(device);
+        client.connection.open();
+        assertThat(client.received.poll()).isInstanceOf(ProtocolMessage.ServiceReady.class);
+        return client;
+    }
+
+    /** {@code S-SES-1}. */
+    @Test
+    @Tag("SES-1")
+    @Tag("SES-2")
+    @Tag("SES-7")
+    @Tag("SES-8")
+    @Tag("SES-19")
+    @Tag("SES-20")
+    @Tag("MSG-3")
+    void theFirstMessageCreatesAChatAndEveryoneHearsOfIt() throws Exception {
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        assertThat(laptop.list()).isEmpty();
+
+        laptop.send(new UserMessage(null, "draft-1", "hello world", "ask"));
+
+        SessionOpened opened = (SessionOpened) laptop.received.poll(5, TimeUnit.SECONDS);
+        assertThat(opened.draftId()).isEqualTo("draft-1");
+        assertThat(opened.summary()).returns("hello world", SessionSummary::title)
+                .returns("answering", SessionSummary::state).returns("ask", SessionSummary::modeId);
+        assertThat(opened.summary().lastTurnAt()).isEqualTo(opened.summary().createdAt());
+        assertThat(laptop.received.poll(5, TimeUnit.SECONDS)).isEqualTo(new SessionChanged(opened.summary()));
+        laptop.next(AgentMessageEnd.class);
+        SessionSummary after = laptop.next(SessionChanged.class).summary();
+        assertThat(after).returns("idle", SessionSummary::state);
+        assertThat(Instant.parse(after.lastTurnAt())).isAfterOrEqualTo(Instant.parse(opened.summary().lastTurnAt()));
+        // The phone does not have the chat open: it hears of the chat, not of the answer.
+        assertThat(phone.next(SessionChanged.class).summary()).isEqualTo(opened.summary());
+        assertThat(phone.next(SessionChanged.class).summary()).isEqualTo(after);
+        assertThat(phone.all).hasOnlyElementsOfTypes(ProtocolMessage.ServiceReady.class, SessionChanged.class);
+        assertThat(phone.list()).containsExactly(after);
+
+        // The same draft again is another chat.
+        laptop.send(UserMessage.ofDraft("draft-1", "hello world"));
+        String again = laptop.next(SessionOpened.class).sessionId();
+        assertThat(again).isNotEqualTo(opened.sessionId());
+        laptop.idle(again);
+    }
+
+    /** {@code S-SES-2}. */
+    @Test
+    @Tag("SES-1")
+    @Tag("SES-3")
+    @Tag("SES-9")
+    @Tag("SES-16")
+    @Tag("SES-17")
+    void theListAndTheTimelinesOutliveARestart() throws Exception {
+        Client laptop = connect("laptop");
+        String hello = laptop.newChat("hello world");
+        laptop.idle(hello);
+        String approve = laptop.newChat("approve: hello");
+        laptop.answer(approve, laptop.next(AgentApprovalRequest.class), "allow");
+        laptop.idle(approve);
+        List<SessionSummary> before = laptop.list();
+        assertThat(before).extracting(SessionSummary::title).containsExactly("hello world", "approve: hello");
+        List<TimelineEntry> shown = laptop.history(approve);
+        assertThat(kinds(shown)).containsExactly("User approve: hello", "Tool done", "Approval allow",
+                "Agent You said: hello end");
+
+        restart(A);
+        laptop = connect("laptop");
+
+        assertThat(laptop.list()).isEqualTo(before);
+        laptop.open(hello);
+        assertThat(kinds(laptop.history(hello))).containsExactly("User hello world", "Agent You said: hello world end");
+        laptop.send(new UserMessage(hello, "again"));
+        laptop.idle(hello);
+        assertThat(kinds(laptop.history(hello))).containsExactly("User hello world", "Agent You said: hello world end",
+                "Note context_lost", "User again", "Agent You said: again end");
+        laptop.open(approve);
+        assertThat(laptop.history(approve)).isEqualTo(shown);
+    }
+
+    /** {@code S-SES-3}. */
+    @Test
+    @Tag("SES-3")
+    @Tag("SES-4")
+    @Tag("SES-24")
+    void aChatOfAnotherFolderIsKeptAndNotShown() throws Exception {
+        Client laptop = connect("laptop");
+        String chat = laptop.newChat("hello");
+        laptop.idle(chat);
+
+        restart(B);
+        laptop = connect("laptop");
+
+        assertThat(laptop.list()).isEmpty();
+        String unknown = "00000000-0000-4000-8000-00000000000f";
+        for (String id : List.of(chat, unknown)) {
+            for (ProtocolMessage message : List.of(new SessionOpen(id), new SessionClose(id),
+                    new SessionHistory(id, null), new UserMessage(id, "hi"), new TurnStop(id),
+                    new ApprovalAnswer(id, "r", "o"), new SessionModeSet(id, "sandbox"))) {
+                laptop.send(message);
+                assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(
+                        new ProtocolMessage.Error(id, "Unknown session: " + id));
+            }
+        }
+
+        restart(A);
+        assertThat(connect("laptop").list()).extracting(SessionSummary::sessionId).containsExactly(chat);
+    }
+
+    /** {@code S-SES-4}. */
+    @Test
+    @Tag("SES-8")
+    @Tag("SES-12")
+    @Tag("SES-17")
+    @Tag("SES-22")
+    void leavingAChatStopsNothingAndItsRequestWaits() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        laptop.send(new SessionClose(one));
+        String two = laptop.newChat("two");
+        laptop.idle(two);
+        assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("waiting", "idle");
+
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Tool running", "Approval null",
+                "Agent  null");
+        laptop.answer(one, request, "allow");
+
+        assertThat(laptop.next(AgentMessageEnd.class).sessionId()).isEqualTo(one);
+        laptop.idle(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Tool done", "Approval allow",
+                "Agent You said: hello end");
+    }
+
+    @Test
+    @Tag("SES-15")
+    void aLiveSessionEndsOnceNobodyHasItsChatOpenAndItsAnswerIsOver() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        Client phone = connect("phone");
+        phone.open(one);
+        phone.history(one);
+        laptop.send(new SessionClose(one));
+        phone.answer(one, request, "allow");
+        phone.idle(one);
+        Thread.sleep(50);
+        assertThat(agent.ended).isEmpty();
+
+        phone.send(new SessionClose(one));
+
+        await(() -> agent.ended.size() == 1);
+        // Closing a chat that is not open is ignored.
+        phone.send(new SessionClose(one));
+        assertThat(phone.list()).hasSize(1);
+    }
+
+    /** {@code S-SES-5}. */
+    @Test
+    @Tag("SES-11")
+    @Tag("SES-17")
+    @Tag("SES-21")
+    @Tag("SES-23")
+    @Tag("MSG-17")
+    void onlyWhoWasShownARequestAnswersIt() throws Exception {
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+
+        // Without the chat open nothing of it works.
+        for (ProtocolMessage message : List.of(new ApprovalAnswer(one, request.requestId(), "allow"),
+                new TurnStop(one), new UserMessage(one, "hi"), new SessionHistory(one, null),
+                new SessionModeSet(one, "sandbox"))) {
+            phone.send(message);
+            assertThat(phone.next(ProtocolMessage.Error.class)).isEqualTo(
+                    new ProtocolMessage.Error(one, "The chat is not open: " + one));
+        }
+        // Open, but not shown the request yet.
+        phone.open(one);
+        phone.answer(one, request, "allow");
+        assertThat(phone.next(ProtocolMessage.Error.class).message()).startsWith("Unknown request");
+        assertThat(agent.answers).isEmpty();
+
+        assertThat(kinds(phone.history(one))).contains("Approval null");
+        phone.answer(one, request, "allow");
+
+        phone.next(AgentMessageEnd.class);
+        laptop.next(AgentMessageEnd.class);
+        laptop.answer(one, request, "decline");
+        assertThat(agent.answers).containsExactly("allow");
+        assertThat(laptop.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+    }
+
+    @Test
+    @Tag("SES-8")
+    @Tag("SES-20")
+    @Tag("SES-16")
+    @Tag("SES-33")
+    @Tag("MSG-18")
+    void everyoneHearsOfEachStateAndTheTimelineKeepsTheOrder() throws Exception {
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("plan: go");
+        laptop.answer(one, laptop.next(AgentApprovalRequest.class), "sandbox");
+        laptop.idle(one);
+        laptop.send(new UserMessage(one, "approve: hello"));
+        laptop.next(AgentApprovalRequest.class);
+        laptop.send(new TurnStop(one));
+        laptop.idle(one);
+
+        phone.idle(one);
+        phone.idle(one);
+        assertThat(phone.all.stream().filter(SessionChanged.class::isInstance)
+                .map(message -> ((SessionChanged) message).summary())
+                .map(summary -> summary.state() + " " + summary.modeId())).containsExactly(
+                        "answering ask", "waiting ask", "waiting sandbox", "answering sandbox", "idle sandbox",
+                        "answering sandbox", "waiting sandbox", "answering sandbox", "idle sandbox");
+        assertThat(kinds(laptop.history(one))).containsExactly("User plan: go", "Approval sandbox",
+                "Mode sandbox agent laptop", "Agent You said: go end", "User approve: hello", "Tool declined",
+                "Approval closed", "Agent  stopped");
+    }
+
+    @Test
+    @Tag("SES-15")
+    void aConnectionThatClosesClosesItsChats() throws Exception {
+        connect("phone");
+        Client laptop = connect("laptop");
+        laptop.idle(laptop.newChat("hello"));
+
+        laptop.connection.end();
+
+        await(() -> agent.ended.size() == 1);
+    }
+
+    @Test
+    @Tag("SES-10")
+    @Tag("SES-32")
+    void theRegistryHasTheStateAndTheModeInForceWhileAnAnswerIsUnderWay() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.send(new SessionModeSet(one, "sandbox"));
+        laptop.next(SessionChanged.class);
+        Path registry = data.data().resolve("sessions.json");
+        assertThat(Files.readString(registry)).contains("\"idle\"", "sandbox");
+        // The same folder, but the mode is not available there any more.
+        chats.shutDown();
+        agent.modes = agent.modes().stream().filter(Mode::safe).toList();
+        start(A, Optional.empty());
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(laptop.list()).extracting(SessionSummary::modeId).containsExactly("ask");
+
+        laptop.send(new UserMessage(one, "approve: hello"));
+        // The registry has the state before anyone is told of it.
+        while (!laptop.next(SessionChanged.class).summary().state().equals("waiting")) {
+            // The answer has only started.
+        }
+
+        assertThat(Files.readString(registry)).contains("\"waiting\"", "\"ask\"").doesNotContain("sandbox");
+    }
+
+    /** {@code S-SES-6}. */
+    @Test
+    @Tag("SES-13")
+    @Tag("SES-16")
+    void whenTheLastClientLeavesNothingGoesOn() throws Exception {
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+
+        laptop.connection.end();
+        // The phone is still there, though it does not have the chat open.
+        Thread.sleep(50);
+        assertThat(agent.ended).isEmpty();
+        assertThat(phone.list()).extracting(SessionSummary::state).containsExactly("waiting");
+        phone.connection.end();
+
+        await(() -> agent.ended.size() == 1);
+        laptop = connect("laptop");
+        assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("idle");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Tool running",
+                "Approval declined", "Agent  stopped", "Note no_client");
+        // The chat goes on later, once the agent is done with the old answer.
+        laptop.send(new UserMessage(one, "again"));
+        laptop.next(AgentMessageEnd.class);
+    }
+
+    /** {@code S-SES-7}. */
+    @Test
+    @Tag("SES-10")
+    @Tag("SES-17")
+    void anAnswerUnderWayWhenTheServiceStopsIsKeptAsInterrupted() throws Exception {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "as far as"));
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.Delta("m1", " too late"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("long");
+        laptop.next(ProtocolMessage.AgentMessageDelta.class);
+
+        restart(A);
+        agent.script = null;
+        laptop = connect("laptop");
+
+        assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("interrupted");
+        assertThat(agent.started).hasValue(1);
+        laptop.open(one);
+        List<String> cut = List.of("User long", "Agent as far as interrupted", "Note interrupted");
+        assertThat(kinds(laptop.history(one))).isEqualTo(cut);
+        // Another start adds no second note.
+        restart(A);
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).isEqualTo(cut);
+        laptop.send(new UserMessage(one, "again"));
+        laptop.idle(one);
+    }
+
+    @Test
+    @Tag("SES-10")
+    void aChatCutByACrashGetsItsNoteAtTheNextStart() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+
+        // No shutDown(): the service was killed.
+        start(A, Optional.empty());
+        laptop = connect("laptop");
+
+        assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("interrupted");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Note interrupted");
+    }
+
+    /** {@code S-SES-8}. */
+    @Test
+    @Tag("SES-9")
+    @Tag("SES-4")
+    @Tag("SES-5")
+    @Tag("TRUST-5")
+    void theSessionOfAChatIsResumedByItsExternalId() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.connection.end();
+        laptop = connect("laptop");
+        laptop.open(one);
+
+        agent.busy = true;
+        laptop.send(new UserMessage(one, "busy"));
+        assertThat(laptop.next(SessionBusy.class)).isEqualTo(new SessionBusy(one));
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+
+        agent.busy = false;
+        laptop.send(new UserMessage(one, "again"));
+        laptop.idle(one);
+        assertThat(agent.resumed).containsExactly("external-1", "external-1");
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end",
+                "User again", "Agent You said: again end");
+
+        // The agent lost it: a new session takes its place, and its id the place of the old one.
+        laptop.connection.end();
+        laptop = connect("laptop");
+        laptop.open(one);
+        agent.gone = true;
+        laptop.send(new UserMessage(one, "gone"));
+        laptop.idle(one);
+        assertThat(kinds(laptop.history(one))).endsWith("Note context_lost", "User gone", "Agent You said: gone end");
+        assertThat(Files.readString(data.data().resolve("sessions.json"))).contains("external-2")
+                .doesNotContain("external-1");
+        assertThat(laptop.frames).noneMatch(frame -> frame.contains("external"));
+    }
+
+    @Test
+    @Tag("SES-6")
+    void theTitleIsTheBeginningOfTheFirstMessageOnOneLine() throws Exception {
+        Client laptop = connect("laptop");
+
+        laptop.newChat("a\nb\tc\r\nd");
+        String crab = "\ud83e\udd80";
+        laptop.newChat(crab.repeat(40));
+        laptop.newChat(crab.repeat(41));
+
+        assertThat(laptop.list()).extracting(SessionSummary::title)
+                .containsExactly("a b c d", crab.repeat(40), crab.repeat(40) + "\u2026");
+    }
+
+    @Test
+    @Tag("SES-19")
+    @Tag("MSG-1")
+    void aLongListComesInPagesThatFitAFrame() throws Exception {
+        Client laptop = connect("laptop");
+        List<String> created = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            created.add(laptop.newChat("chat " + i + " " + "\ud83e\udd80".repeat(40)));
+        }
+
+        List<String> listed = new ArrayList<>();
+        String cursor = null;
+        int pages = 0;
+        do {
+            laptop.send(new SessionList(cursor));
+            SessionListPage page = laptop.next(SessionListPage.class);
+            page.sessions().forEach(summary -> listed.add(summary.sessionId()));
+            cursor = page.nextCursor();
+            pages++;
+        } while (cursor != null);
+
+        assertThat(listed).isEqualTo(created);
+        assertThat(pages).isEqualTo(2);
+        assertThat(laptop.frames).allMatch(frame -> frame.getBytes(StandardCharsets.UTF_8).length <= 64 * 1024);
+        for (String wrong : List.of("0", "301", "x", "-1")) {
+            laptop.send(new SessionList(wrong));
+            assertThat(laptop.next(ProtocolMessage.Error.class))
+                    .isEqualTo(new ProtocolMessage.Error(null, "Unknown cursor"));
+        }
+    }
+
+    @Test
+    @Tag("SES-17")
+    @Tag("MSG-1")
+    void anAnswerUnderWayTooLongForAPageIsPagedAndItsCursorsStayGood() throws Exception {
+        String part = "0123456789".repeat(5000);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", part));
+            listener.accept(new AgentEvent.Delta("m1", part));
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("long");
+        laptop.next(ProtocolMessage.AgentMessageDelta.class);
+        laptop.next(ProtocolMessage.AgentMessageDelta.class);
+
+        laptop.send(new SessionHistory(one, null));
+        SessionHistoryPage last = laptop.next(SessionHistoryPage.class);
+        assertThat(last.before()).isNotNull();
+        // The answer ends between the two pages.
+        agent.wake.add("go");
+        laptop.idle(one);
+        String whole = text(last);
+        for (String before = last.before(); before != null; ) {
+            laptop.send(new SessionHistory(one, before));
+            SessionHistoryPage page = laptop.next(SessionHistoryPage.class);
+            whole = text(page) + whole;
+            before = page.before();
+        }
+
+        assertThat(whole).isEqualTo(part + part);
+        assertThat(laptop.frames).allMatch(frame -> frame.getBytes(StandardCharsets.UTF_8).length <= 64 * 1024);
+        laptop.send(new SessionHistory(one, "99:0"));
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one, "Unknown cursor"));
+    }
+
+    @Test
+    @Tag("SES-17")
+    @Tag("MSG-16")
+    void aRequestWithLongDetailsStillFitsAPageOfTheTimeline() throws Exception {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.ApprovalRequest("m1", "r1", null, ToolKind.EDIT, "Change", "x".repeat(70_000),
+                    List.of(new AgentEvent.Option("allow", "Allow", OptionKind.ALLOW_ONCE))));
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("long");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+
+        List<TimelineEntry> whole = laptop.wholeHistory(one);
+
+        assertThat(kinds(whole)).containsExactly("User long", "Approval null", "Agent  null");
+        assertThat(((TimelineEntry.Approval) whole.get(1)).details()).endsWith("[The rest of the details was cut.]");
+        laptop.answer(one, request, "allow");
+        laptop.idle(one);
+    }
+
+    @Test
+    @Tag("SES-14")
+    @Tag("SES-21")
+    void revokingADeviceStopsTheAnswersToItsTextsOnly() throws Exception {
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String mine = laptop.newChat("approve: mine");
+        laptop.next(AgentApprovalRequest.class);
+        String theirs = phone.newChat("approve: theirs");
+        AgentApprovalRequest request = phone.next(AgentApprovalRequest.class);
+        laptop.open(theirs);
+
+        phone.connection.revoke();
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+
+        assertThat(laptop.next(AgentApprovalClosed.class).requestId()).isEqualTo(request.requestId());
+        assertThat(laptop.next(AgentMessageStopped.class).sessionId()).isEqualTo(theirs);
+        assertThat(kinds(laptop.history(theirs))).containsExactly("User approve: theirs", "Tool running",
+                "Approval declined", "Agent  stopped", "Note device_revoked");
+        assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("waiting", "idle");
+        // Nothing the revoked device still sends is done.
+        phone.received.clear();
+        phone.send(new UserMessage(theirs, "hi"));
+        phone.send(UserMessage.ofDraft("draft", "hi"));
+        phone.send(new SessionModeSet(theirs, "sandbox"));
+        phone.send(new SessionOpen(mine));
+        Thread.sleep(50);
+        assertThat(phone.received).isEmpty();
+        assertThat(laptop.list()).hasSize(2).extracting(SessionSummary::modeId).containsOnly("ask");
+    }
+
+    /** {@code S-SES-13}. */
+    @Test
+    @Tag("SES-28")
+    @Tag("SES-35")
+    void aResetReachesTheChatsOfEveryFolderAndTheirTimelines() throws Exception {
+        Client laptop = connect("laptop");
+        String other = laptop.newChat("in a");
+        laptop.idle(other);
+        laptop.send(new SessionModeSet(other, "sandbox"));
+        laptop.next(SessionChanged.class);
+        restart(B);
+        laptop = connect("laptop");
+        String one = laptop.newChat("in b");
+        laptop.idle(one);
+        laptop.send(new SessionModeSet(one, "sandbox"));
+        laptop.next(SessionChanged.class);
+
+        assertThat(chats.deviceRevoked(device -> false, Instant.now())).isEqualTo(2);
+
+        assertThat(kinds(laptop.history(one))).endsWith("Mode sandbox owner laptop", "Mode ask reset null");
+        restart(A);
+        laptop = connect("laptop");
+        laptop.open(other);
+        assertThat(kinds(laptop.history(other))).endsWith("Mode sandbox owner laptop", "Mode ask reset null");
+        assertThat(laptop.list()).extracting(SessionSummary::modeId).containsExactly("ask");
+    }
+
+    @Test
+    @Tag("SES-35")
+    @Tag("SES-32")
+    void aResetAnEarlierRunCouldNotSaveIsDoneAtStart() throws Exception {
+        Client laptop = connect("laptop");
+        String early = laptop.newChat("early");
+        laptop.idle(early);
+        laptop.send(new SessionModeSet(early, "sandbox"));
+        laptop.next(SessionChanged.class);
+        Instant revocation = Instant.now();
+        Thread.sleep(5);
+        String late = laptop.newChat("late");
+        laptop.idle(late);
+        laptop.send(new SessionModeSet(late, "sandbox"));
+        laptop.next(SessionChanged.class);
+        chats.shutDown();
+
+        start(A, Optional.of(revocation));
+
+        assertThat(connect("laptop").list()).extracting(SessionSummary::modeId).containsExactly("ask", "sandbox");
+    }
+
+    @Test
+    @Tag("SES-2")
+    void aChatThatCannotBeSavedIsNotCreated() throws Exception {
+        Client laptop = connect("laptop");
+        Files.move(data.data(), temp.resolve("moved"));
+
+        laptop.send(UserMessage.ofDraft("draft", "hi"));
+
+        assertThat(laptop.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(null, "draft", "The chat could not be created"));
+        assertThat(laptop.list()).isEmpty();
+        assertThat(agent.started).hasValue(0);
+    }
+
+    @Test
+    @Tag("SES-16")
+    void aTextThatCannotBeKeptIsNotSentToTheAgent() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        Files.move(data.data().resolve("timelines"), temp.resolve("moved"));
+
+        laptop.send(new UserMessage(one, "lost"));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
+                "The text could not be kept in the chat and was not sent to the agent"));
+        assertThat(agent.texts).containsExactly("hello");
+    }
+
+    @Test
+    @Tag("SES-28")
+    void aModeThatCannotBeSavedStaysAsItWas() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        Files.move(data.data(), temp.resolve("moved"));
+
+        laptop.send(new SessionModeSet(one, "sandbox"));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class))
+                .isEqualTo(new ProtocolMessage.Error(one, "The mode of the chat could not be saved"));
+        assertThat(laptop.list()).extracting(SessionSummary::modeId).containsExactly("ask");
+    }
+
+    @Test
+    @Tag("SES-16")
+    @Tag("MSG-9")
+    void aFailedAnswerIsKeptAsFailed() throws Exception {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "so far"));
+            throw new IllegalStateException("broken");
+        };
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("hello");
+
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(
+                new ProtocolMessage.Error(one, "The agent could not answer"));
+        laptop.idle(one);
+
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent so far failed");
+        // Only the sender gets the error; the others see that the answer is over.
+        phone.idle(one);
+        assertThat(phone.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+    }
+
+    private static String text(SessionHistoryPage page) {
+        StringBuilder text = new StringBuilder();
+        page.entries().stream().filter(TimelineEntry.Agent.class::isInstance)
+                .forEach(entry -> text.append(((TimelineEntry.Agent) entry).text()));
+        return text.toString();
+    }
+
+    /** Each entry in a few words: its kind and what tells it apart. */
+    private static List<String> kinds(List<TimelineEntry> entries) {
+        return entries.stream().map(entry -> switch (entry) {
+            case TimelineEntry.User user -> "User " + user.text();
+            case TimelineEntry.Agent answer -> "Agent " + answer.text() + " " + answer.end();
+            case TimelineEntry.Tool tool -> "Tool " + tool.status();
+            case TimelineEntry.Approval request -> "Approval " + request.outcome();
+            case TimelineEntry.Note note -> "Note " + note.note();
+            case TimelineEntry.Mode mode -> "Mode " + mode.modeId() + " " + mode.by() + " " + mode.device();
+        }).toList();
+    }
+
+    private static void await(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("the condition within 5 s").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+    }
+
+    /** One connection and what it got. */
+    private final class Client {
+
+        private final BlockingQueue<ProtocolMessage> received = new LinkedBlockingQueue<>();
+        private final List<ProtocolMessage> all = new CopyOnWriteArrayList<>();
+        private final List<String> frames = new CopyOnWriteArrayList<>();
+        private final ClientConnection connection;
+
+        Client(String device) {
+            connection = new ClientConnection(chats, newChats, modeId -> Optional.empty(), folder,
+                    Endpoints.device(device, device), frame -> {
+                        frames.add(frame);
+                        all.add(ProtocolCodec.read(frame));
+                        received.add(ProtocolCodec.read(frame));
+                    });
+        }
+
+        void send(ProtocolMessage message) {
+            connection.receive(ProtocolCodec.write(message));
+        }
+
+        /** The next message of the type; those before it are skipped. */
+        <T extends ProtocolMessage> T next(Class<T> type) throws InterruptedException {
+            while (true) {
+                ProtocolMessage message = received.poll(5, TimeUnit.SECONDS);
+                assertThat(message).as("waiting for " + type.getSimpleName()).isNotNull();
+                if (type.isInstance(message)) {
+                    return type.cast(message);
+                }
+            }
+        }
+
+        String newChat(String text) throws InterruptedException {
+            send(UserMessage.ofDraft("draft", text));
+            return next(SessionOpened.class).sessionId();
+        }
+
+        /** Waits until the list says that the chat has no answer under way. */
+        void idle(String sessionId) throws InterruptedException {
+            SessionSummary summary;
+            do {
+                summary = next(SessionChanged.class).summary();
+            } while (!summary.sessionId().equals(sessionId) || !summary.state().equals("idle"));
+        }
+
+        void open(String sessionId) throws InterruptedException {
+            send(new SessionOpen(sessionId));
+            assertThat(next(SessionOpened.class)).returns(sessionId, SessionOpened::sessionId)
+                    .returns(null, SessionOpened::draftId);
+        }
+
+        void answer(String sessionId, AgentApprovalRequest request, String option) {
+            send(new ApprovalAnswer(sessionId, request.requestId(), option));
+        }
+
+        List<SessionSummary> list() throws InterruptedException {
+            send(new SessionList(null));
+            return next(SessionListPage.class).sessions();
+        }
+
+        List<TimelineEntry> history(String sessionId) throws InterruptedException {
+            send(new SessionHistory(sessionId, null));
+            SessionHistoryPage page = next(SessionHistoryPage.class);
+            assertThat(page.before()).isNull();
+            return page.entries();
+        }
+
+        List<TimelineEntry> wholeHistory(String sessionId) throws InterruptedException {
+            List<TimelineEntry> entries = new ArrayList<>();
+            String before = null;
+            do {
+                send(new SessionHistory(sessionId, before));
+                SessionHistoryPage page = next(SessionHistoryPage.class);
+                entries.addAll(0, page.entries());
+                before = page.before();
+            } while (before != null);
+            return entries;
+        }
+    }
+
+    /** The fake agent, which can also resume sessions, or a {@link #script} in its place. */
+    private static final class ResumingAgent implements AgentAdapter {
+
+        private final FakeAgentAdapter fake = new FakeAgentAdapter();
+        private final AtomicInteger started = new AtomicInteger();
+        private final List<String> resumed = new CopyOnWriteArrayList<>();
+        private final List<String> ended = new CopyOnWriteArrayList<>();
+        private final List<String> answers = new CopyOnWriteArrayList<>();
+        private final List<String> texts = new CopyOnWriteArrayList<>();
+        private final BlockingQueue<String> wake = new LinkedBlockingQueue<>();
+        private volatile List<Mode> modes = fake.modes();
+        private volatile boolean resumes;
+        private volatile boolean busy;
+        private volatile boolean gone;
+        private volatile Consumer<Consumer<AgentEvent>> script;
+
+        void waitForAWord() {
+            try {
+                wake.poll(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @Override
+        public List<Mode> modes() {
+            return modes;
+        }
+
+        @Override
+        public SessionStart startSession(String modeId) {
+            int number = started.incrementAndGet();
+            SessionStart start = fake.startSession(modeId);
+            return resumes ? SessionStart.resumable(start.id(), "external-" + number) : start;
+        }
+
+        @Override
+        public String resumeSession(String externalId, String modeId)
+                throws SessionBusyException, SessionGoneException {
+            resumed.add(externalId);
+            if (busy) {
+                throw new SessionBusyException("busy");
+            }
+            if (gone) {
+                throw new SessionGoneException("gone");
+            }
+            return fake.startSession(modeId).id();
+        }
+
+        @Override
+        public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
+            texts.add(text);
+            if (script != null) {
+                script.accept(listener);
+            } else {
+                fake.sendMessage(sessionId, text, modeId, listener);
+            }
+        }
+
+        @Override
+        public void dropSessionGrants(String sessionId) {}
+
+        @Override
+        public void answer(String sessionId, String requestId, String optionId) {
+            answers.add(optionId);
+            wake.add("answer");
+            fake.answer(sessionId, requestId, optionId);
+        }
+
+        @Override
+        public boolean canStop() {
+            return true;
+        }
+
+        @Override
+        public void stop(String sessionId) {
+            wake.add("stop");
+            fake.stop(sessionId);
+        }
+
+        @Override
+        public void endSession(String sessionId) {
+            ended.add(sessionId);
+            wake.add("end");
+            fake.endSession(sessionId);
+        }
+
+        @Override
+        public boolean executesRepositoryConfiguration() {
+            return false;
+        }
+    }
+}

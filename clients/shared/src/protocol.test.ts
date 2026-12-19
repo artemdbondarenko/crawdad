@@ -7,7 +7,6 @@ import type {
   Mode,
   ProtocolMessage,
   SessionHistoryPage,
-  SessionStarted,
   SessionSummary,
   TimelineEntry,
   TrustItem,
@@ -19,8 +18,6 @@ import type {
 /** Names a message by its kind; does not compile if a kind is missing or unknown. */
 function describeMessage(message: ProtocolMessage): string {
   switch (message.type) {
-    case "session.started":
-      return `session ${message.session_id}`;
     case "user.message":
       return `user: ${message.text}`;
     case "agent.message.start":
@@ -128,7 +125,6 @@ const UNKNOWN_MODE: Mode = {
 describe("protocol types generated from the schema", () => {
   it("describe every message of the contract", () => {
     const messages: ProtocolMessage[] = [
-      { type: "session.started", session_id: "s1", can_stop: true } satisfies SessionStarted,
       { type: "user.message", session_id: "s1", text: "hello" } satisfies UserMessage,
       {
         type: "agent.message.start",
@@ -249,7 +245,6 @@ describe("protocol types generated from the schema", () => {
     ];
 
     expect(messages.map(describeMessage)).toEqual([
-      "session s1",
       "user: hello",
       "start m1",
       "delta m1: You",
@@ -287,7 +282,6 @@ describe("protocol types generated from the schema", () => {
 
   it("are told apart by the type field", () => {
     expectTypeOf<ProtocolMessage["type"]>().toEqualTypeOf<
-      | "session.started"
       | "user.message"
       | "agent.message.start"
       | "agent.message.delta"
@@ -327,10 +321,10 @@ describe("protocol types generated from the schema", () => {
     const noSession: UserMessage = { type: "user.message", text: "hello" };
     // @ts-expect-error unknown message kind
     const unknownKind: ProtocolMessage = { type: "user.typing", session_id: "s1" };
-    const extraField: SessionStarted = {
-      type: "session.started",
+    const extraField: AgentMessageEnd = {
+      type: "agent.message.end",
       session_id: "s1",
-      can_stop: false,
+      message_id: "m1",
       // @ts-expect-error a field the message does not have
       extra: true,
     };

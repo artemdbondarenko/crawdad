@@ -170,8 +170,8 @@ class HandshakeAuthTest {
             assertThat(device("phone").lastSeen()).isNull();
             assertThat(messages(java.util.logging.Level.INFO)).contains("Device connected: laptop from 127.0.0.1");
             assertThat(messages(java.util.logging.Level.WARNING)).isEmpty();
-            // The session starts once the upgrade completes, right after the answer.
-            awaitTrue(() -> adapter.calls.get() == 1);
+            // No session starts before the first text (SES-9).
+            assertThat(adapter.calls.get()).isZero();
         }
         assertThat(allLogText()).doesNotContain(laptopKey);
     }
@@ -277,12 +277,6 @@ class HandshakeAuthTest {
                 CrawdadServer.Heartbeat.DEFAULT);
         List<String> closes = new ArrayList<>();
         endpoint.onWebSocketOpen(session(closes));
-        // The session starts on the thread of the conversation, not on Jetty's.
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (adapter.calls.get() == 0 && System.nanoTime() < deadline) {
-            Thread.onSpinWait();
-        }
-        assertThat(adapter.calls.get()).isEqualTo(1);
 
         endpoint.close(4001, "unpaired");
 

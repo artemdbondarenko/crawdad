@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  NEW_SESSION_NOTICE,
+  BUSY_NOTICE,
+  FIRST_TEXT_LOST,
   ServiceConnection,
-  TRUST_SESSION_NOTICE,
   browserSocket,
   serviceUrl,
   toolKind,
@@ -11,7 +11,14 @@ import {
   type SocketEvents,
   type Timers,
 } from "./connection";
-import type { AgentApprovalRequest, Mode, ProtocolMessage, TrustItem } from "./index";
+import type {
+  AgentApprovalRequest,
+  Mode,
+  ProtocolMessage,
+  SessionSummary,
+  TimelineEntry,
+  TrustItem,
+} from "./index";
 
 /** A socket the test drives by hand: it records what the client sends and plays the service. */
 class FakeSocket {
@@ -141,11 +148,63 @@ function end(id: string): ProtocolMessage {
   return { type: "agent.message.end", session_id: "s1", message_id: id };
 }
 
-/** A connection that has received its session, as after a normal start. */
+function ready(canStop = false): ProtocolMessage {
+  return { type: "service.ready", can_stop: canStop, markdown_version: "1.0" };
+}
+
+type State = SessionSummary["state"];
+
+const AT = "2026-12-19T10:00:00Z";
+
+function summary(state: State, mode?: string): SessionSummary {
+  const summary: SessionSummary = {
+    session_id: "s1",
+    title: "first",
+    created_at: "2026-12-19T10:00:00Z",
+    last_turn_at: "2026-12-19T10:00:00Z",
+    state,
+  };
+  if (mode !== undefined) summary.mode_id = mode;
+  return summary;
+}
+
+function chatIs(state: State, mode?: string): ProtocolMessage {
+  return { type: "session.changed", summary: summary(state, mode) };
+}
+
+function historyPage(entries: TimelineEntry[], before: string | null = null): ProtocolMessage {
+  return { type: "session.history.page", session_id: "s1", entries, before };
+}
+
+/** Says that the service is ready with `message`, and gets the chat `s1` with nothing in it. */
+function getChat(
+  { socket, connection, seen }: Parts,
+  message: ProtocolMessage,
+  mode?: string,
+): void {
+  socket.open();
+  socket.receive(message);
+  connection.send("first");
+  const sent = socket.sent.at(-1);
+  const draft = sent && "draft_id" in sent ? sent.draft_id : undefined;
+  socket.receive({
+    type: "session.opened",
+    session_id: "s1",
+    ...(draft === undefined ? {} : { draft_id: draft }),
+    summary: summary("answering", mode),
+  });
+  socket.receive(start("m0"));
+  socket.receive(end("m0"));
+  socket.receive(chatIs("idle", mode));
+  socket.receive(historyPage([]));
+  socket.sent.length = 0;
+  seen.length = 0;
+}
+
+/** A connection that shows the chat `s1`. */
 async function connected(): Promise<Parts> {
   const parts = await connect();
-  parts.socket.open();
-  parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
+  getChat(parts, ready());
   return parts;
 }
 
@@ -170,16 +229,85 @@ describe("ServiceConnection", () => {
     expect(socket.url).toBe("ws://127.0.0.1:8460/ws");
   });
 
-  it("UI-1, MSG-3: is connecting until the service names the session, then connected", async () => {
+  it("UI-1, MSG-3: is connecting until the service is ready, then connected with an empty chat", async () => {
     const { socket, connection } = await connect();
     expect(connection.conversation.state).toBe("connecting");
 
-    // An open socket is not enough: the session comes with session.started.
+    // An open socket is not enough: the service says when it is ready.
     socket.open();
     expect(connection.conversation.state).toBe("connecting");
 
-    socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
+    socket.receive(ready());
     expect(connection.conversation.state).toBe("connected");
+    expect(connection.conversation.canSend).toBe(true);
+    expect(socket.sent).toEqual([]);
+  });
+
+  it("UI-23, SES-2: the first text of an empty chat goes with a draft id and gets the chat its id", async () => {
+    const { socket, connection } = await connect();
+    socket.receive(ready());
+
+    expect(connection.send("hello")).toBe(true);
+    expect(socket.sent).toEqual([{ type: "user.message", draft_id: "draft-1", text: "hello" }]);
+    expect(connection.conversation.canSend).toBe(false);
+
+    const opened = { type: "session.opened", session_id: "s1", summary: summary("answering") };
+    // An answer to a draft this client did not send changes nothing.
+    socket.receive({ ...opened, draft_id: "draft-9", session_id: "s9" } as ProtocolMessage);
+    socket.receive({ ...opened, draft_id: "draft-1" } as ProtocolMessage);
+    socket.receive(chatIs("answering"));
+    socket.receive(start("m1"));
+    socket.receive(end("m1"));
+    socket.receive(chatIs("idle"));
+    connection.send("again");
+
+    expect(socket.sent.at(-1)).toEqual({ type: "user.message", session_id: "s1", text: "again" });
+    // Nothing had to be read from the timeline.
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it("UI-23: a first text that is refused leaves the chat empty, and the next one starts it", async () => {
+    const { socket, connection } = await connect();
+    socket.receive(ready());
+    connection.send("hello");
+
+    socket.receive({ type: "error", draft_id: "draft-1", message: "Not now" });
+
+    expect(connection.conversation.entries.at(-1)).toEqual({ kind: "error", text: "Not now" });
+    expect(connection.conversation.canSend).toBe(true);
+    connection.send("again");
+    expect(socket.sent.at(-1)).toEqual({
+      type: "user.message",
+      draft_id: "draft-2",
+      text: "again",
+    });
+  });
+
+  it("UI-23: a connection lost before the first text was answered says so", async () => {
+    const { socket, timers, connection } = await connect();
+    socket.receive(ready());
+    connection.send("hello");
+
+    socket.drop();
+    await timers.fire();
+    socket.receive(ready());
+
+    expect(connection.conversation.entries).toEqual([
+      { kind: "user", text: "hello" },
+      { kind: "error", text: FIRST_TEXT_LOST },
+    ]);
+    expect(connection.conversation.canSend).toBe(true);
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it("UI-26: a busy chat gives the text back and says why", async () => {
+    const { socket, connection } = await connected();
+    connection.send("hi");
+
+    socket.receive({ type: "session.busy", session_id: "s1" });
+
+    expect(connection.conversation.entries).toEqual([{ kind: "notice", text: BUSY_NOTICE }]);
+    expect(connection.conversation.returned).toEqual({ id: 1, text: "hi" });
     expect(connection.conversation.canSend).toBe(true);
   });
 
@@ -194,7 +322,7 @@ describe("ServiceConnection", () => {
     expect(socket.sent).toEqual([]);
   });
 
-  it("MSG-3: sends nothing before session.started", async () => {
+  it("MSG-3: sends nothing before service.ready", async () => {
     const { socket, connection } = await connect();
     socket.open();
 
@@ -204,7 +332,7 @@ describe("ServiceConnection", () => {
     expect(connection.conversation.entries).toEqual([]);
   });
 
-  it("MSG-3, UI-2: sends the text as user.message of its session and shows it", async () => {
+  it("MSG-3, UI-2: sends the text as user.message of its chat and shows it", async () => {
     const { socket, connection } = await connected();
 
     expect(connection.send("hi")).toBe(true);
@@ -312,7 +440,7 @@ describe("ServiceConnection", () => {
     const late: Conversation[] = [];
     const unsubscribe = connection.subscribe((conversation) => late.push(conversation));
 
-    socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
+    socket.receive(ready());
     unsubscribe();
     connection.send("hi");
 
@@ -436,7 +564,7 @@ describe("ServiceConnection with device keys", () => {
     expect(socket.opened).toBe(1);
   });
 
-  it("UI-5, WS-6: after any other close checks the device again and reconnects into a new session", async () => {
+  it("UI-5, WS-6: after any other close checks the device again and shows the chat from its timeline", async () => {
     const { socket, device, timers, connection } = await connected();
     connection.send("hi");
 
@@ -450,18 +578,83 @@ describe("ServiceConnection with device keys", () => {
     expect(socket.opened).toBe(2);
     expect(connection.conversation.state).toBe("lost");
 
-    // The new session joins the old entries; sending goes to the new session.
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
+    socket.sent.length = 0;
+    socket.receive(ready());
+    expect(socket.sent).toEqual([
+      { type: "session.open", session_id: "s1" },
+      { type: "session.history", session_id: "s1" },
+    ]);
+    // What was shown stays, and input waits, until the timeline is here (UI-9).
     expect(connection.conversation.state).toBe("connected");
-    expect(connection.conversation.canSend).toBe(true);
-    connection.send("again");
-    expect(socket.sent.at(-1)).toEqual({ type: "user.message", session_id: "s2", text: "again" });
+    expect(connection.conversation.canSend).toBe(false);
+    expect(connection.conversation.entries).toEqual([{ kind: "user", text: "hi" }]);
+
+    socket.receive({ type: "session.opened", session_id: "s1", summary: summary("interrupted") });
+    expect(connection.conversation.canSend).toBe(false);
+    socket.receive(
+      historyPage([
+        { entry: "user", text: "hi", at: AT },
+        {
+          entry: "tool",
+          message_id: "m1",
+          tool_id: "t1",
+          kind: "read",
+          title: "a",
+          status: "done",
+        },
+        { entry: "agent", message_id: "m1", text: "You", end: "interrupted", at: AT },
+        { entry: "note", note: "interrupted", at: AT },
+      ]),
+    );
     expect(connection.conversation.entries).toEqual([
       { kind: "user", text: "hi" },
-      { kind: "notice", text: NEW_SESSION_NOTICE },
-      { kind: "user", text: "again" },
+      {
+        kind: "agent",
+        id: "m1",
+        text: "You",
+        items: [{ kind: "tool", toolId: "t1", toolKind: "read", title: "a", status: "done" }],
+        complete: false,
+        interrupted: true,
+      },
+      { kind: "notice", text: "The answer was interrupted when the service stopped." },
     ]);
+    expect(connection.conversation.canSend).toBe(true);
+    connection.send("again");
+    expect(socket.sent.at(-1)).toEqual({ type: "user.message", session_id: "s1", text: "again" });
+  });
+
+  it("UI-5: a chat the service does not have any more is left, and the next text starts another", async () => {
+    const { socket, timers, connection } = await connected();
+    connection.send("hi");
+    socket.drop();
+    await timers.fire();
+    socket.receive(ready());
+
+    // One answer to session.open, one to session.history.
+    socket.receive({ type: "error", session_id: "s1", message: "Unknown session: s1" });
+    socket.receive({ type: "error", session_id: "s1", message: "Unknown session: s1" });
+
+    expect(connection.conversation.entries).toEqual([
+      { kind: "user", text: "hi" },
+      { kind: "error", text: "Unknown session: s1" },
+    ]);
+    connection.send("again");
+    expect(socket.sent.at(-1)).toMatchObject({ type: "user.message", draft_id: "draft-2" });
+  });
+
+  it("UI-5: a timeline that cannot be read leaves the chat as it was shown", async () => {
+    const { socket, timers, connection } = await connected();
+    socket.drop();
+    await timers.fire();
+    socket.receive(ready());
+    socket.receive({ type: "session.opened", session_id: "s1", summary: summary("idle") });
+
+    socket.receive({ type: "error", session_id: "s1", message: "The timeline could not be read" });
+
+    expect(connection.conversation.canSend).toBe(true);
+    connection.send("again");
+    expect(socket.sent.at(-1)).toMatchObject({ type: "user.message", session_id: "s1" });
   });
 
   it("UI-9: marks an answer cut off by a lost connection as interrupted, and it grows no more", async () => {
@@ -493,11 +686,11 @@ describe("ServiceConnection with device keys", () => {
       interrupted: true,
     });
 
-    // In the new session it stays as it was, above the notice.
+    // It stays so on the next connection, until the timeline is here.
     await timers.fire();
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
-    expect(connection.conversation.entries.at(-2)).toMatchObject({ id: "m1", interrupted: true });
+    socket.receive(ready());
+    expect(connection.conversation.entries.at(-1)).toMatchObject({ id: "m1", interrupted: true });
   });
 
   it("UI-9: leaves complete answers unmarked when the connection ends", async () => {
@@ -521,21 +714,6 @@ describe("ServiceConnection with device keys", () => {
       items: [],
       complete: true,
     });
-  });
-
-  it("UI-10: announces every new session after the first, and accepts input only once it started", async () => {
-    const { socket, timers, connection } = await connected();
-    expect(connection.conversation.entries).toEqual([]);
-
-    socket.drop(1006);
-    await timers.fire();
-    socket.open();
-    expect(connection.conversation.canSend).toBe(false);
-    expect(connection.conversation.entries).toEqual([]);
-
-    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
-    expect(connection.conversation.entries).toEqual([{ kind: "notice", text: NEW_SESSION_NOTICE }]);
-    expect(connection.conversation.canSend).toBe(true);
   });
 
   it("UI-5: becomes unpaired when the device check after a close answers 401", async () => {
@@ -568,7 +746,7 @@ describe("ServiceConnection with device keys", () => {
     expect(socket.opened).toBe(1);
   });
 
-  it("UI-5: counts a socket that closes before its session as a failure, and session.started resets the pause", async () => {
+  it("UI-5: counts a socket that closes before service.ready as a failure, and service.ready resets the pause", async () => {
     const { socket, timers } = await connect();
 
     // The handshake is refused twice: the pauses grow.
@@ -578,9 +756,9 @@ describe("ServiceConnection with device keys", () => {
     await timers.fire();
     expect(timers.delays).toEqual([1000, 2000]);
 
-    // A session starts, then drops: the pause starts from one second again.
+    // The service is ready, then drops: the pause starts from one second again.
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s1", can_stop: false });
+    socket.receive(ready());
     socket.drop(1006);
     expect(timers.delays).toEqual([1000, 2000, 1000]);
   });
@@ -604,7 +782,7 @@ describe("ServiceConnection with device keys", () => {
     connection.close();
     const before = seen.length;
 
-    socket.receive({ type: "session.started", session_id: "s9", can_stop: false });
+    socket.receive(ready());
     socket.drop(1006);
 
     expect(seen).toHaveLength(before);
@@ -698,8 +876,7 @@ function request(id = "r1"): ProtocolMessage {
 /** A connection whose agent can stop an answer, as in `S-MSG-7`. */
 async function stoppable(): Promise<Parts> {
   const parts = await connect();
-  parts.socket.open();
-  parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: true });
+  getChat(parts, ready(true));
   return parts;
 }
 
@@ -987,8 +1164,10 @@ describe("ServiceConnection with tool calls, requests and Stop", () => {
 
     await timers.fire();
     socket.open();
-    socket.receive({ type: "session.started", session_id: "s2", can_stop: false });
-    connection.send("hi");
+    socket.receive(ready());
+    socket.receive({ type: "session.opened", session_id: "s1", summary: summary("idle") });
+    socket.receive(historyPage([]));
+    expect(connection.send("hi")).toBe(true);
     expect(connection.conversation.canStop).toBe(false);
   });
 
@@ -1058,24 +1237,14 @@ describe("the mode of the chat", () => {
     available: false,
     unavailable_because: "home_folder",
   };
-  const ready: ProtocolMessage = {
+  const withModes: ProtocolMessage = {
     type: "service.ready",
     can_stop: true,
     markdown_version: "1.0",
     modes: [ask, sandbox, full],
     new_chat_mode: "ask",
   };
-  const changedTo = (mode: string, session = "s1"): ProtocolMessage => ({
-    type: "session.changed",
-    summary: {
-      session_id: session,
-      title: "",
-      created_at: "2026-12-19T10:00:00Z",
-      last_turn_at: "2026-12-19T10:00:00Z",
-      state: "idle",
-      mode_id: mode,
-    },
-  });
+  const changedTo = (mode: string, state: State = "idle"): ProtocolMessage => chatIs(state, mode);
   const error = (message: string): ProtocolMessage => ({
     type: "error",
     session_id: "s1",
@@ -1084,12 +1253,25 @@ describe("the mode of the chat", () => {
 
   async function connectWithModes(): Promise<Parts> {
     const parts = await connect();
-    parts.socket.receive(ready);
-    parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: true });
+    getChat(parts, withModes, "ask");
     return parts;
   }
 
-  it("UI-27: a new chat is in the mode of service.ready, and every text carries it", async () => {
+  it("UI-27: an empty chat is in the mode of a new chat, and its first text carries it", async () => {
+    const { socket, connection } = await connect();
+    socket.receive(withModes);
+    expect(connection.conversation.mode).toMatchObject({ current: ask, newChat: ask, empty: true });
+    // It has no mode of its own to change.
+    expect(connection.setMode("sandbox")).toBe(false);
+
+    expect(connection.setNewChatMode("sandbox")).toBe(true);
+    socket.receive({ type: "settings.changed", new_chat_mode: "sandbox" });
+    expect(connection.conversation.mode).toMatchObject({ current: sandbox, empty: true });
+    connection.send("hi");
+    expect(socket.sent.at(-1)).toMatchObject({ draft_id: "draft-1", mode_id: "sandbox" });
+  });
+
+  it("UI-27: every text carries the mode of the chat", async () => {
     const { socket, connection } = await connectWithModes();
     expect(connection.conversation.mode).toEqual({
       modes: [ask, sandbox, full],
@@ -1139,7 +1321,7 @@ describe("the mode of the chat", () => {
     connection.send("hi");
     socket.receive(start("m1"));
     connection.setMode("sandbox");
-    socket.receive(changedTo("sandbox"));
+    socket.receive(changedTo("sandbox", "answering"));
     expect(connection.conversation.mode).toMatchObject({
       current: { id: "sandbox" },
       answering: { id: "ask" },
@@ -1200,7 +1382,7 @@ describe("the mode of the chat", () => {
       options: [{ id: "go", label: "Go on", kind: "allow_once", mode_id: "sandbox" }],
     });
     connection.answer("r1", "go");
-    socket.receive(changedTo("sandbox"));
+    socket.receive(changedTo("sandbox", "waiting"));
 
     expect(connection.conversation.mode?.current.id).toBe("sandbox");
     expect(connection.conversation.mode?.answering).toBeUndefined();
@@ -1237,18 +1419,200 @@ describe("the mode of the chat", () => {
     expect(connection.setMode("sandbox")).toBe(false);
   });
 
-  it("SES-27: a new connection starts in the mode of a new chat again", async () => {
+  it("UI-5, UI-27: the chat keeps its mode over a lost connection", async () => {
     const { socket, timers, connection } = await connectWithModes();
-    connection.setMode("sandbox");
-    socket.receive(changedTo("sandbox", "another"));
-    expect(connection.conversation.mode?.current.id).toBe("ask");
-    socket.receive(changedTo("sandbox"));
-
     socket.drop();
     await timers.fire();
-    socket.receive(ready);
-    socket.receive({ type: "session.started", session_id: "s2", can_stop: true });
-    expect(connection.conversation.mode?.current.id).toBe("ask");
+    socket.receive(withModes);
+    socket.receive({
+      type: "session.opened",
+      session_id: "s1",
+      summary: summary("idle", "sandbox"),
+    });
+    expect(connection.conversation.mode).toMatchObject({ current: sandbox, newChat: ask });
+  });
+
+  it("UI-33: a change of the mode is read from the timeline as a notice", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.setMode("sandbox");
+    socket.receive(changedTo("sandbox"));
+    expect(socket.sent.at(-1)).toEqual({ type: "session.history", session_id: "s1" });
+    // A text sent before the page is here stays below it.
+    connection.send("hi");
+
+    socket.receive(
+      historyPage([
+        { entry: "mode", mode_id: "sandbox", by: "owner", device: "laptop", at: AT },
+        { entry: "mode", mode_id: "sandbox", by: "agent", device: "laptop", at: AT },
+        { entry: "mode", mode_id: "ask", by: "reset", at: AT },
+        { entry: "mode", mode_id: "gone", by: "reset", at: AT },
+      ]),
+    );
+
+    expect(connection.conversation.entries).toEqual([
+      { kind: "notice", text: "Mode: Sandbox, set from laptop." },
+      { kind: "notice", text: "Mode: Sandbox, as the owner chose in the request above." },
+      { kind: "notice", text: "Mode: Ask: free modes were reset when a device was unpaired." },
+      { kind: "notice", text: "Mode: gone: free modes were reset when a device was unpaired." },
+      { kind: "user", text: "hi" },
+    ]);
+    expect(connection.conversation.canSend).toBe(false);
+  });
+});
+
+describe("the timeline of the chat", () => {
+  const user = (text: string): TimelineEntry => ({ entry: "user", text, at: AT });
+  const agent = (
+    id: string,
+    text: string,
+    end: "end" | "stopped" | "failed" | "interrupted" | null,
+  ): TimelineEntry => ({ entry: "agent", message_id: id, text, end, at: AT });
+  const approval = (id: string, outcome: string | null): TimelineEntry => ({
+    entry: "approval",
+    message_id: "m2",
+    request_id: id,
+    tool_id: "t1",
+    kind: "execute",
+    title: "Run echo hello",
+    details: "The fake agent asks to run: echo hello",
+    options: [
+      { id: "allow", label: "Allow", kind: "allow_once" },
+      { id: "decline", label: "Decline", kind: "reject_once" },
+    ],
+    outcome,
+  });
+
+  /** The chat `s1` opened again in `state`, with its timeline still to come. */
+  async function reopened(state: State): Promise<Parts> {
+    const parts = await stoppable();
+    parts.socket.drop();
+    await parts.timers.fire();
+    parts.socket.receive(ready(true));
+    parts.socket.receive({ type: "session.opened", session_id: "s1", summary: summary(state) });
+    parts.socket.sent.length = 0;
+    return parts;
+  }
+
+  it("UI-24: shows the notes of the service and how every answer ended", async () => {
+    const { socket, connection } = await reopened("idle");
+    socket.receive(
+      historyPage([
+        { entry: "note", note: "context_lost", at: AT },
+        agent("m1", "one, ", "end"),
+        agent("m1", "two", "end"),
+        agent("m3", "x", "stopped"),
+        { entry: "note", note: "no_client", at: AT },
+        agent("m4", "y", "failed"),
+        { entry: "note", note: "device_revoked", at: AT },
+      ]),
+    );
+
+    expect(connection.conversation.entries).toEqual([
+      { kind: "notice", text: "The agent does not remember the messages above." },
+      { kind: "agent", id: "m1", text: "one, two", items: [], complete: true },
+      { kind: "agent", id: "m3", text: "x", items: [], complete: true, stopped: true },
+      { kind: "notice", text: "Stopped: no client was connected." },
+      { kind: "agent", id: "m4", text: "y", items: [], complete: false, interrupted: true },
+      { kind: "notice", text: "Stopped: the device that started it was unpaired." },
+    ]);
+  });
+
+  it("SES-17, UI-22: an answer under way goes on from the page, and its request can be answered", async () => {
+    const { socket, connection } = await reopened("waiting");
+    socket.receive(
+      historyPage([
+        user("approve: hello"),
+        approval("r0", "decline"),
+        approval("r2", "declined"),
+        approval("r1", null),
+        agent("m2", "so ", null),
+      ]),
+    );
+
+    expect(answerOf(connection.conversation).items).toEqual([
+      { ...OPEN_REQUEST, requestId: "r0", state: "chosen", chosenOptionId: "decline" },
+      { ...OPEN_REQUEST, requestId: "r2", state: "closed" },
+      OPEN_REQUEST,
+    ]);
+    expect(connection.conversation).toMatchObject({ canSend: false, canStop: true });
+    expect(connection.answer("r1", "allow")).toBe(true);
+    socket.receive(delta("m2", "far"));
+    socket.receive(end("m2"));
+    expect(answerOf(connection.conversation)).toMatchObject({ text: "so far", complete: true });
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-12: an open request that did not fit the last page is read from the one before", async () => {
+    const { socket, connection } = await reopened("waiting");
+    socket.receive(historyPage([agent("m2", "long", null)], "1:0"));
+    expect(socket.sent).toEqual([{ type: "session.history", session_id: "s1", before: "1:0" }]);
+    expect(connection.conversation.canStop).toBe(true);
+
+    socket.receive(historyPage([user("approve: hello"), approval("r1", null)]));
+
+    expect(answerOf(connection.conversation)).toMatchObject({
+      text: "long",
+      items: [OPEN_REQUEST],
+    });
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it("UI-22: what another device writes in the chat is shown", async () => {
+    const { socket, connection } = await connected();
+
+    socket.receive(chatIs("answering"));
+    expect(connection.conversation.canSend).toBe(false);
+    expect(socket.sent).toEqual([{ type: "session.history", session_id: "s1" }]);
+    socket.receive(start("m2"));
+    socket.receive(historyPage([user("from the phone"), agent("m2", "", null)]));
+    socket.receive(delta("m2", "answer"));
+    expect(connection.conversation.entries).toMatchObject([
+      { kind: "user", text: "from the phone" },
+      { kind: "agent", text: "answer" },
+    ]);
+
+    // It failed: only the other device is told why.
+    socket.receive(chatIs("idle"));
+    expect(answerOf(connection.conversation)).toMatchObject({ interrupted: true });
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-24: the note before the first answer after a reconnect is read", async () => {
+    const { socket, connection } = await reopened("idle");
+    socket.receive(historyPage([user("one")]));
+    connection.send("two");
+    // A change of another kind does not take the text for answered.
+    socket.receive(chatIs("idle"));
+    expect(connection.conversation.canSend).toBe(false);
+
+    socket.receive(chatIs("answering"));
+    expect(socket.sent.at(-1)).toEqual({ type: "session.history", session_id: "s1" });
+    socket.receive(
+      historyPage([user("one"), { entry: "note", note: "context_lost", at: AT }, user("two")]),
+    );
+    expect(connection.conversation.entries.map((entry) => entry.kind)).toEqual([
+      "user",
+      "notice",
+      "user",
+    ]);
+
+    // Only once: the next text of this client is followed without the timeline.
+    socket.receive(start("m2"));
+    socket.receive(end("m2"));
+    socket.receive(chatIs("idle"));
+    connection.send("three");
+    socket.receive(chatIs("answering"));
+    expect(socket.sent.at(-1)).toMatchObject({ type: "user.message" });
+  });
+
+  it("only the last of two pages asked for is shown", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(chatIs("answering"));
+    socket.receive(chatIs("answering", "sandbox"));
+    socket.receive(historyPage([user("old")]));
+    expect(connection.conversation.entries).toEqual([]);
+    socket.receive(historyPage([user("new")]));
+    expect(connection.conversation.entries).toEqual([{ kind: "user", text: "new" }]);
   });
 });
 
@@ -1280,13 +1644,15 @@ describe("trust in the folder", () => {
 
   async function open(trusted: boolean): Promise<Parts> {
     const parts = await connect();
-    parts.socket.receive({
+    const message: ProtocolMessage = {
       type: "service.ready",
       can_stop: true,
       markdown_version: "1.0",
       folder_trusted: trusted,
-    });
-    parts.socket.receive({ type: "session.started", session_id: "s1", can_stop: true });
+    };
+    // Without the trust no chat can be created.
+    if (trusted) getChat(parts, message);
+    else parts.socket.receive(message);
     return parts;
   }
 
@@ -1413,15 +1779,14 @@ describe("trust in the folder", () => {
     expect(connection.conversation.returned).toEqual({ id: 1, text: "two" });
     expect(connection.conversation.canStop).toBe(false);
 
-    // The agent lost its session with the trust, and the owner is told once it is back.
+    // The agent lost its session with the trust; the timeline says whether it remembers the chat.
     socket.receive(page([hook], null));
     connection.giveTrust();
     socket.receive(changed(true));
-    expect(connection.conversation.entries.at(-1)).toEqual({
-      kind: "notice",
-      text: TRUST_SESSION_NOTICE,
-    });
     expect(connection.conversation.canSend).toBe(true);
+    connection.send("two");
+    socket.receive(chatIs("answering"));
+    expect(socket.sent.at(-1)).toEqual({ type: "session.history", session_id: "s1" });
   });
 
   it("TRUST-5: an answer under way goes on when the trust is lost, and its failure is told", async () => {

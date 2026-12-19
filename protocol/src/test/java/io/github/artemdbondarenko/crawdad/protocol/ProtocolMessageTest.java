@@ -30,7 +30,6 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPa
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
@@ -55,7 +54,6 @@ class ProtocolMessageTest {
     /** A required non-empty field: the record built with the given value in that field, valid values elsewhere. */
     static Stream<Arguments> nonEmptyFields() {
         return Stream.of(
-                field("session_id", v -> new SessionStarted(v, false)),
                 field("session_id", v -> new UserMessage(v, "hello")),
                 field("text", v -> new UserMessage("s1", v)),
                 field("session_id", v -> new AgentMessageStart(v, "m1")),
@@ -168,8 +166,8 @@ class ProtocolMessageTest {
 
     @Test
     @Tag("MSG-3")
-    void sessionStartedNeedsCanStop() {
-        assertThatThrownBy(() -> new SessionStarted("s1", null))
+    void serviceReadyNeedsCanStop() {
+        assertThatThrownBy(() -> new ProtocolMessage.ServiceReady(null, "1.0"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: can_stop");
     }

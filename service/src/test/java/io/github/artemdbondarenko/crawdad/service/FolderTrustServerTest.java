@@ -13,6 +13,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGet;
@@ -20,8 +21,13 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGi
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistory;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionList;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry.Note;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
@@ -60,7 +66,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Trust in the working folder on a real server with the fake agent and two devices ({@code S-TRUST-1} to 6). */
+/**
+ * Trust in the working folder on a real server with the fake agent and two devices ({@code S-TRUST-1} to 6), and what
+ * a stop of the server and a revocation do to its chats.
+ */
 class FolderTrustServerTest {
 
     private static final String UNTRUSTED =
@@ -99,7 +108,7 @@ class FolderTrustServerTest {
                 FolderTrustStore.in(data, devices.lastRevocation()), Clock.systemUTC());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", agent, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats, trust);
+                newChats, trust, CrawdadServer.ChatStores.in(data));
     }
 
     @AfterEach
@@ -121,14 +130,14 @@ class FolderTrustServerTest {
         Inbox laptop = connect(laptopKey);
         Inbox phone = connect(phoneKey);
         assertThat(laptop.next(ServiceReady.class).folderTrusted()).isFalse();
-        String session = laptop.next(SessionStarted.class).sessionId();
-        phone.next(SessionStarted.class);
+        phone.next(ServiceReady.class);
 
-        laptop.send(new UserMessage(session, "hi"));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
-        // Changing modes works all the same.
-        laptop.send(new SessionModeSet(session, "sandbox"));
-        assertThat(laptop.next(SessionChanged.class).summary().modeId()).isEqualTo("sandbox");
+        laptop.send(UserMessage.ofDraft("draft", "hi"));
+        assertThat(laptop.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(null, "draft", UNTRUSTED));
+        // No chat was created for it.
+        laptop.send(new SessionList(null));
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new SessionListPage(List.of(), null));
         assertThat(agent.calls).isEmpty();
 
         laptop.send(new FolderTrustGet(null));
@@ -140,12 +149,12 @@ class FolderTrustServerTest {
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(true));
         assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(true));
 
-        laptop.send(new UserMessage(session, "hi"));
+        String session = laptop.newChat("hi");
         assertThat(laptop.next(AgentMessageEnd.class).sessionId()).isEqualTo(session);
         laptop.send(new UserMessage(session, "again"));
         laptop.next(AgentMessageEnd.class);
-        // One session for both texts, in the mode the owner chose before there was one.
-        assertThat(agent.calls).containsExactly("start sandbox");
+        // One session for both texts.
+        assertThat(agent.calls).containsExactly("start ask");
 
         server.stop();
         startServer();
@@ -163,19 +172,19 @@ class FolderTrustServerTest {
         Inbox laptop = trustingLaptop();
         Inbox phone = connect(phoneKey);
         assertThat(phone.next(ServiceReady.class).folderTrusted()).isTrue();
-        String session = phone.next(SessionStarted.class).sessionId();
+        String session = phone.newChat("hello");
+        phone.next(AgentMessageEnd.class);
         write("fake-hooks.txt", "lint: ./lint.sh\nformat: ./format.sh");
 
         phone.send(new UserMessage(session, "hi"));
 
-        assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(phone.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         agent.await("end");
         // A new connection is told too, and starts nothing.
         Inbox another = connect(phoneKey);
         assertThat(another.next(ServiceReady.class).folderTrusted()).isFalse();
-        another.next(SessionStarted.class);
 
         FolderTrustPage page = ask(phone);
         assertThat(page.unchanged()).isEqualTo(1);
@@ -186,6 +195,10 @@ class FolderTrustServerTest {
         phone.send(new UserMessage(session, "hi"));
         phone.next(AgentMessageEnd.class);
         assertThat(agent.calls).containsExactly("start ask", "end", "start ask");
+        // The fake agent does not resume sessions, and the timeline says so (SES-9).
+        phone.send(new SessionHistory(session, null));
+        assertThat(phone.next(SessionHistoryPage.class).entries()).filteredOn(Note.class::isInstance)
+                .extracting(entry -> ((Note) entry).note()).containsExactly("context_lost");
     }
 
     /** {@code S-TRUST-3}. */
@@ -196,26 +209,24 @@ class FolderTrustServerTest {
         write("FAKE.md", "Be brief.\n");
         Inbox laptop = trustingLaptop();
         Inbox phone = connect(phoneKey);
-        String waiting = phone.next(SessionStarted.class).sessionId();
-        phone.send(new UserMessage(waiting, "approve: one"));
+        String waiting = phone.newChat("approve: one");
         AgentApprovalRequest open = phone.next(AgentApprovalRequest.class);
         Inbox other = connect(laptopKey);
-        String session = other.next(SessionStarted.class).sessionId();
         agent.duringTurn = () -> write("FAKE.md", "Be brief.\nBe kind.\n");
 
-        other.send(new UserMessage(session, "hi"));
+        other.newChat("hi");
 
         other.next(AgentMessageEnd.class);
-        assertThat(other.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(other.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         assertThat(ask(other).items()).extracting(TrustItem::diff).containsExactly("+Be kind.");
         // The answer under way on the phone goes on to its end, and only then its session ends.
-        assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(phone.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         agent.await("end");
         assertThat(agent.calls).containsOnlyOnce("end");
         phone.send(new ApprovalAnswer(waiting, open.requestId(), "allow"));
         phone.next(AgentMessageEnd.class);
         agent.await("end", "end");
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
     }
 
     /** {@code S-TRUST-4}. */
@@ -224,7 +235,7 @@ class FolderTrustServerTest {
     @Tag("TRUST-8")
     void anAnswerToAnOutdatedQuestionTrustsNothing() throws Exception {
         Inbox laptop = connect(laptopKey);
-        laptop.next(SessionStarted.class);
+        laptop.next(ServiceReady.class);
         FolderTrustPage page = ask(laptop);
         write("FAKE.md", "Be brief.");
 
@@ -256,7 +267,7 @@ class FolderTrustServerTest {
         }
         write("fake-hooks.txt", hooks.toString());
         Inbox laptop = connect(laptopKey);
-        laptop.next(SessionStarted.class);
+        laptop.next(ServiceReady.class);
         FolderTrustPage first = ask(laptop);
         write("fake-hooks.txt", "");
 
@@ -274,12 +285,12 @@ class FolderTrustServerTest {
     void revokingAnyDeviceTakesTheTrustBack() throws Exception {
         write("FAKE.md", "Be brief.");
         Inbox laptop = trustingLaptop();
-        laptop.send(new UserMessage(laptop.started, "hi"));
+        laptop.newChat("hi");
         laptop.next(AgentMessageEnd.class);
 
         devices.revoke("phone", connections);
 
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         FolderTrustPage page = ask(laptop);
         assertThat(page.items()).extracting(TrustItem::change).containsExactly("new");
         assertThat(data.data().resolve("folder-trust.json")).hasContent("{\"version\":1,\"folders\":[]}");
@@ -291,13 +302,16 @@ class FolderTrustServerTest {
     @Tag("TRUST-5")
     void aRevocationBetweenTheCheckAndTheTurnKeepsTheTextFromTheAgent() throws Exception {
         Inbox laptop = trustingLaptop();
-        String session = laptop.started;
+        String session = laptop.newChat("hello");
+        laptop.next(AgentMessageEnd.class);
+        // The listing after the answer.
+        laptop.idle();
         // The listing of the check before the turn is the last thing before the text goes out.
         agent.afterListing = () -> devices.revoke("phone", connections);
 
         laptop.send(new UserMessage(session, "hi"));
 
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
     }
 
@@ -306,7 +320,7 @@ class FolderTrustServerTest {
     @Tag("TRUST-10")
     void aDeviceRevokedWhileItsAnswerWasOnTheWayTrustsNothing() throws Exception {
         Inbox phone = connect(phoneKey);
-        phone.next(SessionStarted.class);
+        phone.next(ServiceReady.class);
         FolderTrustPage page = ask(phone);
         synchronized (devices) {
             // The answer reaches the service and waits for the registry, which the revocation holds.
@@ -326,11 +340,10 @@ class FolderTrustServerTest {
         Inbox laptop = trustingLaptop();
         agent.duringStart = () -> devices.revoke("phone", connections);
 
-        laptop.send(new UserMessage(laptop.started, "hi"));
+        String session = laptop.newChat("hi");
 
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(false));
-        assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(laptop.started, UNTRUSTED));
+        assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
         agent.await("end");
     }
 
@@ -342,11 +355,11 @@ class FolderTrustServerTest {
             throw new IOException("secret");
         };
 
-        laptop.send(new UserMessage(laptop.started, "hi"));
-        assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(laptop.started, "The agent could not answer"));
+        String session = laptop.newChat("hi");
+        assertThat(laptop.next(ProtocolMessage.Error.class))
+                .isEqualTo(new ProtocolMessage.Error(session, "The agent could not answer"));
 
-        laptop.send(new UserMessage(laptop.started, "again"));
+        laptop.send(new UserMessage(session, "again"));
         laptop.next(AgentMessageEnd.class);
     }
 
@@ -354,7 +367,7 @@ class FolderTrustServerTest {
     @Tag("TRUST-8")
     void trustThatCannotBeSavedIsNotGiven() throws Exception {
         Inbox laptop = connect(laptopKey);
-        laptop.next(SessionStarted.class);
+        laptop.next(ServiceReady.class);
         FolderTrustPage page = ask(laptop);
         // A folder in the place of the file cannot be replaced.
         Files.createDirectories(data.data().resolve("folder-trust.json").resolve("in-the-way"));
@@ -366,10 +379,51 @@ class FolderTrustServerTest {
         assertThat(connect(laptopKey).next(ServiceReady.class).folderTrusted()).isFalse();
     }
 
+    /** {@code S-SES-7} on a real server: its stop is not taken for the last client leaving. */
+    @Test
+    @Tag("SES-10")
+    void aStopOfTheServiceInterruptsTheAnswer() throws Exception {
+        Inbox laptop = trustingLaptop();
+        String session = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+
+        server.stop();
+        startServer();
+
+        laptop = connect(laptopKey);
+        laptop.send(new SessionOpen(session));
+        assertThat(laptop.next(SessionOpened.class).summary().state()).isEqualTo("interrupted");
+        assertThat(notes(laptop, session)).containsExactly("interrupted");
+    }
+
+    @Test
+    @Tag("SES-14")
+    @Tag("DEV-6")
+    void revokingADeviceStopsTheAnswerToItsText() throws Exception {
+        Inbox laptop = trustingLaptop();
+        Inbox phone = connect(phoneKey);
+        String session = phone.newChat("approve: hello");
+        phone.next(AgentApprovalRequest.class);
+        laptop.send(new SessionOpen(session));
+        laptop.next(SessionOpened.class);
+
+        devices.revoke("phone", connections);
+
+        assertThat(laptop.next(AgentMessageStopped.class).sessionId()).isEqualTo(session);
+        assertThat(notes(laptop, session)).containsExactly("device_revoked");
+        agent.await("end");
+    }
+
+    private static List<String> notes(Inbox inbox, String session) throws InterruptedException {
+        inbox.send(new SessionHistory(session, null));
+        return inbox.next(SessionHistoryPage.class).entries().stream().filter(Note.class::isInstance)
+                .map(entry -> ((Note) entry).note()).toList();
+    }
+
     /** Connected, with the folder trusted from here, once everything before that has been read. */
     private Inbox trustingLaptop() throws Exception {
         Inbox laptop = connect(laptopKey);
-        laptop.started = laptop.next(SessionStarted.class).sessionId();
+        laptop.next(ServiceReady.class);
         give(laptop, ask(laptop));
         laptop.next(FolderTrustChanged.class);
         agent.calls.clear();
@@ -503,8 +557,6 @@ class FolderTrustServerTest {
         private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         final CompletableFuture<String> closed = new CompletableFuture<>();
         Session session;
-        /** The id of the chat, when {@code trustingLaptop} read it. */
-        String started;
 
         @Override
         public void onWebSocketText(String text) {
@@ -526,13 +578,24 @@ class FolderTrustServerTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message of the type; those before it are skipped. */
+        /** Sends the first text of a new chat and returns the id the chat got. */
+        String newChat(String text) throws InterruptedException {
+            send(UserMessage.ofDraft("draft", text));
+            return next(SessionOpened.class).sessionId();
+        }
+
+        /** Waits until the service has looked at the folder after the last answer too. */
+        void idle() throws InterruptedException {
+            Thread.sleep(100);
+        }
+
+        /** The next message of the type; those before it and the changes of the list of chats are skipped. */
         <T extends ProtocolMessage> T next(Class<T> type) throws InterruptedException {
             while (true) {
                 String frame = frames.poll(5, TimeUnit.SECONDS);
                 assertThat(frame).as("waiting for " + type.getSimpleName()).isNotNull();
                 ProtocolMessage message = ProtocolCodec.read(frame);
-                if (type.isInstance(message)) {
+                if (type.isInstance(message) && !(message instanceof SessionChanged)) {
                     return type.cast(message);
                 }
             }

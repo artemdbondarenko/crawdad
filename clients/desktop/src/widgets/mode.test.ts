@@ -114,6 +114,22 @@ describe("the mode widget", () => {
     expect(role("mode-label").dataset["free"]).toBe("");
   });
 
+  it("UI-27, UI-32: in an empty chat the list is the one of new chats", () => {
+    connection.change({
+      mode: { modes: [ASK, SANDBOX], current: ASK, newChat: ASK, empty: true },
+    });
+    role("mode-change").click();
+    expect(role("new-chat-mode-line").textContent).toContain("New chats with this agent");
+    expect(has("new-chat-mode-change")).toBe(false);
+
+    choose("sandbox");
+    role("mode-confirm-yes").click();
+
+    expect(connection.setForNew).toEqual(["sandbox"]);
+    expect(connection.set).toEqual([]);
+    expect(has("mode-list")).toBe(false);
+  });
+
   it("UI-27: shows nothing until the service has told the modes", () => {
     const { state, entries, canSend, canStop } = connection.conversation;
     connection.conversation = { state, entries, canSend, canStop };

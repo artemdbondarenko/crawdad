@@ -1,0 +1,91 @@
+package io.github.artemdbondarenko.crawdad.service.session;
+
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+
+/** The entries of a timeline as the messages of the protocol, and what it takes to fit them in a frame. */
+final class TimelineMessages {
+
+    /** The largest frame a client accepts ({@code MSG-1}). */
+    static final int MAX_FRAME_BYTES = 64 * 1024;
+
+    /** Ends {@code details} that were cut to fit a frame ({@code MSG-16}). */
+    static final String CUT_NOTICE = "\n[The rest of the details was cut.]";
+
+    /** As long as a cursor of the store gets. */
+    private static final String LONGEST_CURSOR = "999999999:999999999";
+
+    private TimelineMessages() {}
+
+    static SessionHistoryPage page(String sessionId, TimelineStore.TimelinePage page) {
+        return new SessionHistoryPage(sessionId, page.entries().stream().map(TimelineMessages::message).toList(),
+                page.before());
+    }
+
+    /** How many bytes the array of the entries of a page may take. */
+    static int pageBytes(String sessionId) {
+        // The brackets of the empty array are part of both.
+        return MAX_FRAME_BYTES - size(new SessionHistoryPage(sessionId, List.of(), LONGEST_CURSOR)) + 2;
+    }
+
+    /** The request with its details cut, if need be, so that it fits a page of the timeline alone. */
+    static TimelineEntry.Approval fitting(String sessionId, TimelineEntry.Approval request) {
+        return request.withDetails(fitting(request.details(), details -> new SessionHistoryPage(sessionId,
+                List.of(message(request.withDetails(details))), LONGEST_CURSOR)));
+    }
+
+    /** {@code details}, or as much of them as fits the frame of {@code message} together with the notice. */
+    static String fitting(String details, Function<String, ProtocolMessage> message) {
+        if (size(message.apply(details)) <= MAX_FRAME_BYTES) {
+            return details;
+        }
+        // The longest prefix, in code points.
+        int low = 0;
+        int high = details.codePointCount(0, details.length());
+        while (low < high) {
+            int middle = (low + high + 1) >>> 1;
+            if (size(message.apply(cut(details, middle))) <= MAX_FRAME_BYTES) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return cut(details, low);
+    }
+
+    private static String cut(String details, int codePoints) {
+        return details.substring(0, details.offsetByCodePoints(0, codePoints)) + CUT_NOTICE;
+    }
+
+    static int size(ProtocolMessage message) {
+        return ProtocolCodec.write(message).getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    static String wireName(Enum<?> value) {
+        return value.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static ProtocolMessage.TimelineEntry message(TimelineEntry entry) {
+        return switch (entry) {
+            case TimelineEntry.User user -> new ProtocolMessage.TimelineEntry.User(user.text(), user.at().toString());
+            case TimelineEntry.Agent agent -> new ProtocolMessage.TimelineEntry.Agent(agent.messageId(), agent.text(),
+                    agent.end() == null ? null : wireName(agent.end()), agent.at().toString());
+            case TimelineEntry.Tool tool -> new ProtocolMessage.TimelineEntry.Tool(tool.messageId(), tool.toolId(),
+                    tool.kind(), tool.title(), tool.status());
+            case TimelineEntry.Approval request -> new ProtocolMessage.TimelineEntry.Approval(request.messageId(),
+                    request.requestId(), request.toolId(), request.kind(), request.title(), request.details(),
+                    request.options().stream().map(option -> new ApprovalOption(option.id(), option.label(),
+                            option.kind(), option.modeId())).toList(), request.outcome());
+            case TimelineEntry.Note note ->
+                    new ProtocolMessage.TimelineEntry.Note(wireName(note.note()), note.at().toString());
+            case TimelineEntry.Mode mode -> new ProtocolMessage.TimelineEntry.Mode(mode.modeId(), wireName(mode.by()),
+                    mode.device(), mode.at().toString());
+        };
+    }
+}

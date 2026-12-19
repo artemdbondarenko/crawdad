@@ -179,4 +179,3 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `TRUST-5` | A chat whose live session ended with the trust gets a new session with its next text, not the old one resumed, so the agent does not remember what came before; the client says so. | #110 |

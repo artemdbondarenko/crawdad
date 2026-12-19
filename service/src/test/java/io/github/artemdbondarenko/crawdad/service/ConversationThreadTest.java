@@ -13,14 +13,12 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApproval
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import java.lang.reflect.Proxy;
-import java.time.InstantSource;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -89,11 +87,11 @@ class ConversationThreadTest {
     void textsQueuedWhenTheConnectionEndsAreNotSentToTheAgent() throws Exception {
         HeldAgent agent = new HeldAgent();
         CrawdadServer.Endpoint endpoint = endpoint(agent);
-        endpoint.onWebSocketOpen(session());
+        open(endpoint, session());
 
         // Jetty's thread is not held by the answer: both texts are taken at once.
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage("s", "first")));
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage("s", "second")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "first")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "second")));
         assertThat(agent.firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
 
         endpoint.onWebSocketClose(1001, "gone", org.eclipse.jetty.websocket.api.Callback.NOOP);
@@ -113,9 +111,11 @@ class ConversationThreadTest {
         final List<String> calls = new CopyOnWriteArrayList<>();
         final BlockingQueue<String> wakeUps = new LinkedBlockingQueue<>();
         final CountDownLatch answerEnded = new CountDownLatch(1);
+        volatile Runnable whileStarting = () -> {};
 
         @Override
         public SessionStart startSession(String modeId) {
+            whileStarting.run();
             return SessionStart.withoutExternalId("s");
         }
 
@@ -190,6 +190,19 @@ class ConversationThreadTest {
                 CrawdadServer.Heartbeat.DEFAULT);
     }
 
+    private static void open(CrawdadServer.Endpoint endpoint, Session session) {
+        endpoint.onWebSocketOpen(session);
+        endpoint.onWebSocketText(ProtocolCodec.write(new ProtocolMessage.SessionOpen(Endpoints.CHAT)));
+    }
+
+    private static void awaitCall(WaitingAgent agent, String... calls) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!agent.calls.equals(List.of(calls))) {
+            assertThat(System.nanoTime()).as("waiting for " + List.of(calls)).isLessThan(deadline);
+            Thread.sleep(5);
+        }
+    }
+
     private static void await(List<ProtocolMessage> sent, Class<? extends ProtocolMessage> type) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (sent.stream().noneMatch(type::isInstance)) {
@@ -210,18 +223,18 @@ class ConversationThreadTest {
         WaitingAgent agent = new WaitingAgent();
         List<ProtocolMessage> sent = new CopyOnWriteArrayList<>();
         CrawdadServer.Endpoint endpoint = endpoint(agent);
-        endpoint.onWebSocketOpen(recording(sent));
-        await(sent, SessionStarted.class);
+        open(endpoint, recording(sent));
+        await(sent, SessionOpened.class);
 
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage("s", "approve: hello")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello")));
         await(sent, AgentApprovalRequest.class);
         // A text sent while the answer is under way waits for its end (MSG-20).
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage("s", "next")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "next")));
         Thread.sleep(100);
         assertThat(agent.texts).containsExactly("approve: hello");
 
         // The answer does not queue behind the turn it unblocks: no deadlock.
-        endpoint.onWebSocketText(ProtocolCodec.write(new ApprovalAnswer("s", "r1", "allow")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new ApprovalAnswer(Endpoints.CHAT, "r1", "allow")));
 
         assertThat(agent.answerEnded.await(5, TimeUnit.SECONDS)).isTrue();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -241,12 +254,12 @@ class ConversationThreadTest {
         WaitingAgent agent = new WaitingAgent();
         List<ProtocolMessage> sent = new CopyOnWriteArrayList<>();
         CrawdadServer.Endpoint endpoint = endpoint(agent);
-        endpoint.onWebSocketOpen(recording(sent));
-        await(sent, SessionStarted.class);
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage("s", "approve: hello")));
+        open(endpoint, recording(sent));
+        await(sent, SessionOpened.class);
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello")));
         await(sent, AgentApprovalRequest.class);
 
-        endpoint.onWebSocketText(ProtocolCodec.write(new TurnStop("s")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new TurnStop(Endpoints.CHAT)));
 
         await(sent, AgentMessageStopped.class);
         assertThat(agent.calls).containsExactly("stop");
@@ -255,13 +268,14 @@ class ConversationThreadTest {
 
     @Test
     @Tag("ADAPTER-14")
+    @Tag("SES-13")
     void closingTheConnectionEndsTheSessionAtOnceAndSendsNothingMore() throws Exception {
         WaitingAgent agent = new WaitingAgent();
         List<ProtocolMessage> sent = new CopyOnWriteArrayList<>();
         CrawdadServer.Endpoint endpoint = endpoint(agent);
-        endpoint.onWebSocketOpen(recording(sent));
-        await(sent, SessionStarted.class);
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage("s", "approve: hello")));
+        open(endpoint, recording(sent));
+        await(sent, SessionOpened.class);
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello")));
         await(sent, AgentApprovalRequest.class);
         int before = sent.size();
 
@@ -269,44 +283,31 @@ class ConversationThreadTest {
         endpoint.onWebSocketClose(1001, "gone", org.eclipse.jetty.websocket.api.Callback.NOOP);
         endpoint.onWebSocketError(new java.io.IOException("gone"));
 
-        assertThat(agent.calls).containsExactly("end s");
+        awaitCall(agent, "end s");
         // The answer ends, and what the agent reports after the end reaches no client.
         assertThat(agent.answerEnded.await(5, TimeUnit.SECONDS)).isTrue();
         Thread.sleep(100);
         assertThat(sent).hasSize(before);
 
         // A late answer from the client does not reach the agent either.
-        endpoint.onWebSocketText(ProtocolCodec.write(new ApprovalAnswer("s", "r1", "allow")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new ApprovalAnswer(Endpoints.CHAT, "r1", "allow")));
         assertThat(agent.calls).containsExactly("end s");
     }
 
     @Test
     @Tag("ADAPTER-14")
-    void aConnectionClosedBeforeItsFirstTextEndsItsSession() throws Exception {
+    @Tag("SES-13")
+    void aSessionThatStartsAfterTheLastConnectionClosedIsEndedAtOnce() throws Exception {
         WaitingAgent agent = new WaitingAgent();
         List<ProtocolMessage> sent = new CopyOnWriteArrayList<>();
         CrawdadServer.Endpoint endpoint = endpoint(agent);
-        endpoint.onWebSocketOpen(recording(sent));
-        await(sent, SessionStarted.class);
+        agent.whileStarting = () -> endpoint.onWebSocketClose(1001, "gone",
+                org.eclipse.jetty.websocket.api.Callback.NOOP);
+        open(endpoint, recording(sent));
 
-        endpoint.onWebSocketClose(1000, "", org.eclipse.jetty.websocket.api.Callback.NOOP);
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "hello")));
 
-        assertThat(agent.calls).containsExactly("end s");
-    }
-
-    @Test
-    @Tag("ADAPTER-14")
-    void aSessionThatStartsAfterTheConnectionClosedIsEndedAtOnce() {
-        WaitingAgent agent = new WaitingAgent();
-        List<String> sent = new CopyOnWriteArrayList<>();
-        ClientConnection connection = new ClientConnection(agent, Endpoints.safeModes(agent),
-                modeId -> Optional.empty(), Endpoints.trustedFolder(), Endpoints.device("d1", "laptop"),
-                InstantSource.system(), sent::add);
-
-        connection.end();
-        connection.open();
-
-        assertThat(agent.calls).containsExactly("end s");
-        assertThat(sent).isEmpty();
+        awaitCall(agent, "end s");
+        assertThat(agent.texts).isEmpty();
     }
 }

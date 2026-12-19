@@ -11,12 +11,23 @@ import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import io.github.artemdbondarenko.crawdad.service.session.Chats;
+import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
+import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.SessionEntry;
+import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
+import io.github.artemdbondarenko.crawdad.service.session.SessionState;
+import io.github.artemdbondarenko.crawdad.service.session.SessionStore;
+import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Optional;
+import java.util.concurrent.Executor;
+import java.util.stream.Stream;
 import org.eclipse.jetty.util.thread.Scheduler;
 
 /** Endpoints of a WebSocket for tests that drive one without a server. */
@@ -27,8 +38,33 @@ final class Endpoints {
     /** The endpoint of a connection of the device {@code deviceId}, with no free mode available. */
     static Endpoint of(AgentAdapter adapter, ConnectionRegistry connections, String deviceId, Scheduler scheduler,
             Heartbeat heartbeat) {
-        return new Endpoint(adapter, safeModes(adapter), (from, modeId) -> Optional.empty(), trustedFolder(),
+        NewChatMode newChats = safeModes(adapter);
+        FolderGate folder = trustedFolder();
+        Chats chats = chats(adapter, newChats, folder, InstantSource.system(),
+                task -> Thread.ofVirtual().start(task), CHAT);
+        return new Endpoint(chats, newChats, (from, modeId) -> Optional.empty(), folder,
                 connections, device(deviceId, "laptop"), scheduler, heartbeat);
+    }
+
+    /** The id of a chat that is in the registry from the start. */
+    static final String CHAT = "00000000-0000-4000-8000-000000000001";
+
+    /** The chats of a service with {@code existing} in its registry, all idle and titled with their ids. */
+    static Chats chats(AgentAdapter adapter, NewChatMode newChats, FolderGate folder, InstantSource clock,
+            Executor threads, String... existing) {
+        try {
+            Path temporary = Files.createTempDirectory("crawdad-test-");
+            temporary.toFile().deleteOnExit();
+            DataDirectory data = new DataDirectory(temporary.resolve("data"), temporary.resolve("run"));
+            SessionStore store = JsonSessionStore.in(data);
+            Instant then = Instant.parse("2026-12-12T10:00:00Z");
+            store.save(Stream.of(existing).map(id -> new SessionEntry(id, newChats.adapter(),
+                    newChats.workingDirectory().toString(), null, id, then, then, SessionState.IDLE, null)).toList());
+            return new Chats(adapter, SessionRegistry.open(store), JsonlTimelineStore.in(data), newChats, folder,
+                    Optional.empty(), clock, threads);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     static Device device(String id, String name) {

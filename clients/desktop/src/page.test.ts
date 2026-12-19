@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  NEW_SESSION_NOTICE,
+  NOTES,
   type Conversation,
   type ConversationEntry,
   type PairResponse,
@@ -221,7 +221,7 @@ describe("the page with the built-in layout", () => {
     expect(pairingForm().hidden).toBe(true);
   });
 
-  it("UI-2, UI-10: keeps the input disabled until the conversation can take a text", () => {
+  it("UI-2: keeps the input disabled until the conversation can take a text", () => {
     expect(input().disabled).toBe(true);
     expect(button().disabled).toBe(true);
 
@@ -296,12 +296,12 @@ describe("the page with the built-in layout", () => {
     expect(entryText(answer)).toBe("You Interrupted");
   });
 
-  it("UI-10: shows the notice of a new session below the earlier messages", () => {
+  it("UI-24: shows a note of the service below the earlier messages", () => {
     connection.change({
       state: "connected",
       entries: [
         { kind: "user", text: "hi" },
-        { kind: "notice", text: NEW_SESSION_NOTICE },
+        { kind: "notice", text: NOTES.context_lost },
       ],
     });
 
@@ -309,7 +309,7 @@ describe("the page with the built-in layout", () => {
       { kind: "user", text: "hi" },
       {
         kind: "notice",
-        text: "Reconnected — new session. The agent does not remember the messages above.",
+        text: "The agent does not remember the messages above.",
       },
     ]);
   });
@@ -498,7 +498,7 @@ describe("the page with the built-in layout", () => {
       entries: [
         { kind: "user", text: "hi" },
         { kind: "agent", id: "m1", text: "You said: hi", items: [], complete: true },
-        { kind: "notice", text: NEW_SESSION_NOTICE },
+        { kind: "notice", text: NOTES.context_lost },
         { kind: "error", text: "Something failed" },
       ],
     });
@@ -519,7 +519,7 @@ describe("the page with the built-in layout", () => {
     expect(messages().map((message) => message.text)).toEqual([
       "hi",
       "You said: hi",
-      NEW_SESSION_NOTICE,
+      NOTES.context_lost,
       "Something failed",
     ]);
   });
@@ -534,12 +534,11 @@ describe("the page with the built-in layout", () => {
   });
 
   it("S-UI-3 step 5, UI-19: keeps an answer that imitates other entries one Agent entry", () => {
-    const text =
-      "You said: x\nYou\nReconnected — new session. The agent does not remember the messages above.";
+    const text = "You said: x\nYou\nThe agent does not remember the messages above.";
     connection.change({
       state: "connected",
       entries: [
-        { kind: "user", text: "x\nYou\nReconnected — new session." },
+        { kind: "user", text: "x\nYou\nThe agent does not remember the messages above." },
         { kind: "agent", id: "m1", text, items: [], complete: true },
       ],
     });

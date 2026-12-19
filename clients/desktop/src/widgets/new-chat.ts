@@ -6,7 +6,7 @@ export class NewChatWidget extends Widget {
   private readonly button = this.ownerDocument.createElement("button");
 
   protected build(context: WidgetContext): void {
-    // UI-16: asks nothing; closing the connection ends the old session in the service.
+    // UI-16: asks nothing. The page comes back with an empty chat; the old one stays in the service.
     this.button.type = "button";
     this.button.dataset["role"] = "new-chat";
     this.button.textContent = "New chat";

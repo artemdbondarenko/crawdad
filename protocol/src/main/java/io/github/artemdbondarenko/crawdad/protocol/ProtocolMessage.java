@@ -16,7 +16,6 @@ import java.util.regex.Pattern;
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
-    @JsonSubTypes.Type(value = ProtocolMessage.SessionStarted.class, name = "session.started"),
     @JsonSubTypes.Type(value = ProtocolMessage.ServiceReady.class, name = "service.ready"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionList.class, name = "session.list"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionListPage.class, name = "session.list.page"),
@@ -92,16 +91,6 @@ public sealed interface ProtocolMessage {
 
     /** Where a symbolic link on the path of an item leads: inside or outside the repository. */
     Set<String> TRUST_LINKS = Set.of("inside", "outside");
-
-    /** Service to client, right after the connection opens; {@code canStop} says whether turn.stop works. */
-    record SessionStarted(String sessionId, Boolean canStop) implements ProtocolMessage {
-        public SessionStarted {
-            requireNotEmpty(sessionId, "session_id");
-            if (canStop == null) {
-                throw new IllegalArgumentException("Missing field: can_stop");
-            }
-        }
-    }
 
     /**
      * Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR}. The modes,

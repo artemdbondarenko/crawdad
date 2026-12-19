@@ -15,7 +15,6 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageS
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
@@ -105,14 +104,16 @@ class WalkingSkeletonTest {
         // The owner enters the code of crawdad pair; the page gets the key cookie of this address.
         HttpCookie key = pair();
 
-        // The page connects to /ws on the same address with the key; the service opens a session and says so.
+        // The page connects to /ws on the same address with the key; the service says what the agent can.
         Inbox inbox = connect(key);
         assertThat(inbox.first()).isInstanceOfSatisfying(ProtocolMessage.ServiceReady.class, ready -> {
             assertThat(ready.canStop()).isTrue();
             assertThat(ready.modes()).extracting(ProtocolMessage.Mode::id).containsExactly("ask", "sandbox");
             assertThat(ready.newChatMode()).isEqualTo("ask");
         });
-        assertThat(inbox.first()).isInstanceOf(SessionStarted.class);
+        // No chat yet: the list is empty (S-SES-1).
+        inbox.send(new ProtocolMessage.SessionList(null));
+        assertThat(inbox.first()).isEqualTo(new ProtocolMessage.SessionListPage(List.of(), null));
     }
 
     @Test
@@ -156,11 +157,7 @@ class WalkingSkeletonTest {
     @Tag("FAKE-6")
     void sMsg5TheOwnerAllowsAToolCall() throws Exception {
         Inbox inbox = connect(pair());
-        SessionStarted started = (SessionStarted) inbox.next();
-        String sessionId = started.sessionId();
-        assertThat(started.canStop()).isTrue();
-
-        inbox.send(new UserMessage(sessionId, "approve: hello"));
+        String sessionId = inbox.newChat("approve: hello");
         String messageId = ((AgentMessageStart) inbox.next()).messageId();
         AgentTool running = (AgentTool) inbox.next();
         assertThat(running).isEqualTo(new AgentTool(sessionId, messageId, running.toolId(), "execute", "echo hello",
@@ -184,8 +181,7 @@ class WalkingSkeletonTest {
     @Tag("FAKE-7")
     void sMsg7TheOwnerStopsTheAnswer() throws Exception {
         Inbox inbox = connect(pair());
-        String sessionId = inbox.next().sessionId();
-        inbox.send(new UserMessage(sessionId, "approve: hello"));
+        String sessionId = inbox.newChat("approve: hello");
         String messageId = ((AgentMessageStart) inbox.next()).messageId();
         AgentTool running = (AgentTool) inbox.next();
         AgentApprovalRequest request = (AgentApprovalRequest) inbox.next();
@@ -203,18 +199,17 @@ class WalkingSkeletonTest {
     }
 
     @Test
-    @Tag("UI-16")
+    @Tag("SES-13")
     @Tag("ADAPTER-14")
-    void sUi4ClosingTheConnectionWithAnOpenRequestDeclinesItAndEndsTheSession() throws Exception {
-        // The owner asks for a tool call; the request is open, as when New chat is pressed in S-UI-4.
+    void closingTheConnectionWithAnOpenRequestDeclinesItAndEndsTheSession() throws Exception {
+        // The owner asks for a tool call; the request is open.
         Inbox inbox = connect(pair());
-        String sessionId = inbox.next().sessionId();
-        inbox.send(new UserMessage(sessionId, "approve: hello"));
+        String sessionId = inbox.newChat("approve: hello");
         String messageId = ((AgentMessageStart) inbox.next()).messageId();
         AgentTool running = (AgentTool) inbox.next();
         AgentApprovalRequest request = (AgentApprovalRequest) inbox.next();
 
-        // New chat loads the page again: the browser closes the WebSocket as going away.
+        // The owner closes the only tab: the browser closes the WebSocket as going away.
         inbox.session.close(StatusCode.SHUTDOWN, "page reloaded", Callback.NOOP);
 
         // The session ends, and the agent closes the request, declines the call and stops the answer.
@@ -229,7 +224,8 @@ class WalkingSkeletonTest {
                 new AgentEvent.ToolCall(messageId, running.toolId(), ToolKind.EXECUTE, "echo hello",
                         ToolStatus.DECLINED),
                 new AgentEvent.Stopped(messageId));
-        assertThat(adapter.ended).containsExactly(sessionId);
+        // The session of the agent has an id of its own, which the client was not told (SES-5).
+        assertThat(adapter.ended).hasSize(1).doesNotContain(sessionId);
     }
 
     @Test
@@ -242,10 +238,8 @@ class WalkingSkeletonTest {
     @Tag("FAKE-1")
     void e2MessageGetsAStreamedAnswer() throws Exception {
         Inbox inbox = connect(pair());
-        String sessionId = inbox.next().sessionId();
-
         // The owner sends a text; the answer arrives as start, several parts and end.
-        inbox.send(new UserMessage(sessionId, "hello walking skeleton"));
+        String sessionId = inbox.newChat("hello walking skeleton");
         List<ProtocolMessage> first = inbox.answer();
         assertThat(first.getFirst()).isInstanceOf(AgentMessageStart.class);
         assertThat(first.getLast()).isInstanceOf(AgentMessageEnd.class);
@@ -286,21 +280,21 @@ class WalkingSkeletonTest {
     @Tag("MSG-11")
     void aTooLargeMessageClosesTheConnection() throws Exception {
         Inbox inbox = connect(pair());
-        inbox.next();
+        inbox.first();
 
         // A frame one byte over the limit: the service closes the connection instead of reading it.
         inbox.session.sendText("x".repeat(CrawdadServer.MAX_TEXT_MESSAGE_SIZE + 1), Callback.NOOP);
 
         assertThat(inbox.closed.get(5, TimeUnit.SECONDS)).isEqualTo(StatusCode.MESSAGE_TOO_LARGE);
-        // The adapter only opened the session; the message never reached it.
-        assertThat(adapter.calls.get()).isEqualTo(1);
+        assertThat(adapter.calls.get()).isZero();
     }
 
     @Test
     @Tag("MSG-1")
     void aMessageOfExactly64KibIsAccepted() throws Exception {
         Inbox inbox = connect(pair());
-        String sessionId = inbox.next().sessionId();
+        String sessionId = inbox.newChat("hello");
+        inbox.answer();
 
         // Letters of two bytes and an emoji of four, so that the limit is counted in bytes, not characters.
         String frame = messageOfBytes(sessionId, CrawdadServer.MAX_TEXT_MESSAGE_SIZE);
@@ -318,7 +312,9 @@ class WalkingSkeletonTest {
     @Tag("MSG-11")
     void aMessageOneByteOver64KibInFewerCharactersClosesTheConnection() throws Exception {
         Inbox inbox = connect(pair());
-        String sessionId = inbox.next().sessionId();
+        String sessionId = inbox.newChat("hello");
+        inbox.answer();
+        int calls = adapter.calls.get();
 
         String frame = messageOfBytes(sessionId, CrawdadServer.MAX_TEXT_MESSAGE_SIZE + 1);
         assertThat(frame.getBytes(StandardCharsets.UTF_8)).hasSize(65_537);
@@ -326,7 +322,7 @@ class WalkingSkeletonTest {
         inbox.session.sendText(frame, Callback.NOOP);
 
         assertThat(inbox.closed.get(5, TimeUnit.SECONDS)).isEqualTo(StatusCode.MESSAGE_TOO_LARGE);
-        assertThat(adapter.calls.get()).isEqualTo(1);
+        assertThat(adapter.calls.get()).isEqualTo(calls);
     }
 
     /** A {@code user.message} whose frame is exactly {@code size} bytes of UTF-8, its text mostly not ASCII. */
@@ -427,10 +423,20 @@ class WalkingSkeletonTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message after {@code service.ready}, which every connection starts with. */
+        /** Sends the first text of a new chat and returns the id the chat got; the answer follows. */
+        String newChat(String text) throws InterruptedException {
+            send(UserMessage.ofDraft("draft", text));
+            return ((ProtocolMessage.SessionOpened) next()).sessionId();
+        }
+
+        /** The next message but {@code service.ready} and the changes of the list of chats. */
         ProtocolMessage next() throws InterruptedException {
             ProtocolMessage message = first();
-            return message instanceof ProtocolMessage.ServiceReady ? first() : message;
+            while (message instanceof ProtocolMessage.ServiceReady
+                    || message instanceof ProtocolMessage.SessionChanged) {
+                message = first();
+            }
+            return message;
         }
 
         ProtocolMessage first() throws InterruptedException {

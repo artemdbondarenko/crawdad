@@ -144,17 +144,18 @@ public final class JsonlTimelineStore implements TimelineStore {
     }
 
     @Override
-    public synchronized TimelinePage page(String sessionId, String before, int maxBytes) throws IOException {
+    public synchronized TimelinePage page(String sessionId, List<TimelineEntry> underWay, String before, int maxBytes)
+            throws IOException {
         Path file = fileOf(sessionId);
         if (maxBytes < 3) {
             throw new IllegalArgumentException("A page needs room for an entry: " + maxBytes);
         }
         List<String> lines = readLines(sessionId, file);
-        List<Piece> pieces = pieces(sessionId, lines, maxBytes);
+        List<Piece> pieces = pieces(sessionId, lines, underWay, maxBytes);
         int end = pieces.size();
         if (before != null) {
             Matcher cursor = CURSOR.matcher(before);
-            if (!cursor.matches() || Integer.parseInt(cursor.group(1)) > lines.size()) {
+            if (!cursor.matches() || Integer.parseInt(cursor.group(1)) > lines.size() + underWay.size()) {
                 throw new IllegalArgumentException("Not a cursor of this timeline");
             }
             int line = Integer.parseInt(cursor.group(1));
@@ -192,15 +193,20 @@ public final class JsonlTimelineStore implements TimelineStore {
         return lines;
     }
 
-    /** Every entry that can be read, the answers too long for a page cut into parts. */
-    private static List<Piece> pieces(String sessionId, List<String> lines, int maxBytes) {
+    /**
+     * Every entry that can be read, then those of {@code underWay} at the lines they will get; the answers too long
+     * for a page cut into parts.
+     */
+    private static List<Piece> pieces(String sessionId, List<String> lines, List<TimelineEntry> underWay,
+            int maxBytes) {
         List<Piece> pieces = new ArrayList<>();
         int unreadable = 0;
         int tooLong = 0;
-        for (int line = 0; line < lines.size(); line++) {
+        for (int line = 0; line < lines.size() + underWay.size(); line++) {
             TimelineEntry entry;
             try {
-                entry = JSON.readValue(lines.get(line), TimelineEntry.class);
+                entry = line < lines.size() ? JSON.readValue(lines.get(line), TimelineEntry.class)
+                        : underWay.get(line - lines.size());
             } catch (JacksonException e) {
                 entry = null;
             }
@@ -209,11 +215,14 @@ public final class JsonlTimelineStore implements TimelineStore {
                 continue;
             }
             int bytes = size(entry);
-            if (bytes + 2 <= maxBytes) {
+            // An answer is measured as if it had ended already, so that its parts stay the same once it does.
+            int around = entry instanceof TimelineEntry.Agent agent ? size(agent.withoutText()) : 0;
+            int kept = entry instanceof TimelineEntry.Agent agent ? bytes - size(agent.withText("")) + around : bytes;
+            if (kept + 2 <= maxBytes) {
                 pieces.add(new Piece(line, 0, entry, bytes));
-            } else if (entry instanceof TimelineEntry.Agent agent && size(agent.withText("")) + 2 < maxBytes) {
+            } else if (entry instanceof TimelineEntry.Agent agent && around + 2 < maxBytes) {
                 int part = 0;
-                for (String text : JsonText.parts(agent.text(), maxBytes - 2 - size(agent.withText("")))) {
+                for (String text : JsonText.parts(agent.text(), maxBytes - 2 - around)) {
                     TimelineEntry.Agent piece = agent.withText(text);
                     pieces.add(new Piece(line, part++, piece, size(piece)));
                 }

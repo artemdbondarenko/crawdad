@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.protocol;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
@@ -38,6 +39,8 @@ public final class ProtocolCodec {
                     .setCoercion(CoercionInputShape.Float, CoercionAction.Fail))
             .build();
 
+    private static final JsonMapper ANY_JSON = new JsonMapper();
+
     private ProtocolCodec() {}
 
     /** Reads one message; anything that is not a valid message gives {@link ProtocolException}. */
@@ -56,6 +59,28 @@ public final class ProtocolCodec {
         } catch (JacksonException e) {
             throw new ProtocolException("Not a protocol message", e);
         }
+    }
+
+    /**
+     * The {@code error} that answers {@code json}, a text {@link #read} rejected: it names the chat or the new chat
+     * of that text, when the text named one ({@code MSG-8}).
+     */
+    public static ProtocolMessage.Error refusal(String json, String message) {
+        String sessionId = null;
+        String draftId = null;
+        try {
+            JsonNode named = ANY_JSON.readTree(json);
+            sessionId = idIn(named, "session_id");
+            draftId = sessionId == null ? idIn(named, "draft_id") : null;
+        } catch (JacksonException e) {
+            // Not JSON: it names nothing.
+        }
+        return new ProtocolMessage.Error(sessionId, draftId, message);
+    }
+
+    private static String idIn(JsonNode named, String field) {
+        String id = named.path(field).isString() ? named.path(field).stringValue() : "";
+        return id.isEmpty() ? null : id;
     }
 
     public static String write(ProtocolMessage message) {

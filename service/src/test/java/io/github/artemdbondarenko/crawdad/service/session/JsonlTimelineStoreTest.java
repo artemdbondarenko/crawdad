@@ -265,16 +265,18 @@ class JsonlTimelineStoreTest {
     @Test
     @Tag("SES-17")
     void anAnswerIsCutOnlyWhenItDoesNotFitAndOnlyWhenAPartCanHoldText() throws IOException {
-        Agent answer = new Agent("m1", "ab", End.END, AT);
+        // An answer is measured as if it had the longest end and time there are.
+        Instant longest = Instant.ofEpochSecond(0, 1);
+        Agent answer = new Agent("m1", "ab", End.INTERRUPTED, longest);
         store.append(CHAT, answer);
         int whole = JSON.writeValueAsBytes(answer).length;
-        int empty = JSON.writeValueAsBytes(new Agent("m1", "", End.END, AT)).length;
+        int empty = JSON.writeValueAsBytes(new Agent("m1", "", End.INTERRUPTED, longest)).length;
 
         assertThat(store.page(CHAT, null, whole + 2).entries()).containsExactly(answer);
         TimelinePage cut = store.page(CHAT, null, empty + 3);
-        assertThat(cut.entries()).containsExactly(new Agent("m1", "b", End.END, AT));
+        assertThat(cut.entries()).containsExactly(new Agent("m1", "b", End.INTERRUPTED, longest));
         assertThat(store.page(CHAT, cut.before(), empty + 3).entries())
-                .containsExactly(new Agent("m1", "a", End.END, AT));
+                .containsExactly(new Agent("m1", "a", End.INTERRUPTED, longest));
         assertThat(store.page(CHAT, null, empty + 2).entries()).isEmpty();
     }
 

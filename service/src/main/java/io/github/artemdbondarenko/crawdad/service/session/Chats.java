@@ -1,0 +1,328 @@
+package io.github.artemdbondarenko.crawdad.service.session;
+
+import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.service.device.Device;
+import io.github.artemdbondarenko.crawdad.service.log.LogText;
+import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
+import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry.Reset;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import java.io.IOException;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.time.Instant;
+import java.time.InstantSource;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * The chats of this run — those of the registry that are of its adapter and its working folder ({@code SES-3}) — and
+ * the connections that are told of them. A chat of another run is answered as one that does not exist
+ * ({@code SES-24}). Thread-safe.
+ */
+public final class Chats {
+
+    private static final Logger LOG = System.getLogger(Chats.class.getName());
+
+    static final String UNTRUSTED =
+            "The owner has not trusted the working folder; the text was not sent to the agent";
+
+    /** How many characters of the first text make the title ({@code SES-6}). */
+    private static final int TITLE_LENGTH = 40;
+
+    private static final Pattern CURSOR = Pattern.compile("[1-9][0-9]{0,8}");
+    private static final String LONGEST_CURSOR = "999999999";
+
+    private final AgentAdapter adapter;
+    private final boolean canStop;
+    private final SessionRegistry registry;
+    private final TimelineStore timelines;
+    private final NewChatMode newChats;
+    private final FolderGate folder;
+    private final InstantSource clock;
+    private final Executor threads;
+    private final Set<ChatClient> clients = new CopyOnWriteArraySet<>();
+    /** In the order of creation; guarded by itself. */
+    private final Map<String, Chat> chats = new LinkedHashMap<>();
+    private volatile boolean stopped;
+
+    /**
+     * Opens the chats of the adapter and the folder of {@code newChats}. A chat cut by the last stop gets its note
+     * ({@code SES-10}), and modes set before {@code lastRevocation} are reset, should an earlier run have failed to
+     * ({@code SES-35}). {@code threads} runs each task on a thread of its own.
+     */
+    public Chats(AgentAdapter adapter, SessionRegistry registry, TimelineStore timelines, NewChatMode newChats,
+            FolderGate folder, Optional<Instant> lastRevocation, InstantSource clock, Executor threads) {
+        this.adapter = adapter;
+        this.canStop = adapter.canStop();
+        this.registry = registry;
+        this.timelines = timelines;
+        this.newChats = newChats;
+        this.folder = folder;
+        this.clock = clock;
+        this.threads = threads;
+        registry.interrupted().forEach(id -> append(id, new TimelineEntry.Note(NoteKind.INTERRUPTED,
+                clock.instant())));
+        int reset = lastRevocation.map(at -> resetStored(at, Set.of())).orElse(0);
+        if (reset > 0) {
+            LOG.log(Level.INFO, "Free modes were reset at start: {0} chats", String.valueOf(reset));
+        }
+        for (SessionEntry entry : registry.snapshot()) {
+            if (entry.adapter().equals(newChats.adapter())
+                    && entry.workdir().equals(newChats.workingDirectory().toString())) {
+                chats.put(entry.sessionId(), new Chat(this, entry, false));
+            }
+        }
+    }
+
+    AgentAdapter adapter() {
+        return adapter;
+    }
+
+    /** Whether the agent can stop an answer ({@code MSG-18}). */
+    public boolean canStop() {
+        return canStop;
+    }
+
+    SessionRegistry registry() {
+        return registry;
+    }
+
+    TimelineStore timelines() {
+        return timelines;
+    }
+
+    ModePolicy modes() {
+        return newChats.policy();
+    }
+
+    FolderGate folder() {
+        return folder;
+    }
+
+    InstantSource clock() {
+        return clock;
+    }
+
+    Executor threads() {
+        return threads;
+    }
+
+    // The connections
+
+    /** From now on {@code client} is told of every change of a chat ({@code SES-20}). */
+    public void connected(ChatClient client) {
+        clients.add(client);
+    }
+
+    /**
+     * The connection has closed. After the last one nothing goes on: requests are declined, answers stopped, live
+     * sessions ended ({@code SES-13}).
+     */
+    public void disconnected(ChatClient client) {
+        if (!clients.remove(client)) {
+            return;
+        }
+        boolean last = clients.isEmpty();
+        all().forEach(last ? Chat::allLeft : chat -> chat.close(client));
+    }
+
+    boolean nobodyConnected() {
+        return clients.isEmpty() || stopped;
+    }
+
+    void tellAll(ProtocolMessage message) {
+        clients.forEach(client -> client.send(message));
+    }
+
+    private List<Chat> all() {
+        synchronized (chats) {
+            return List.copyOf(chats.values());
+        }
+    }
+
+    // What the clients ask for
+
+    /** Sends a page of the list, oldest chat first ({@code SES-19}). */
+    public void list(ChatClient client, String cursor) {
+        List<Chat> all = all();
+        // The cursor of a page is the number of chats before it; none is ever removed.
+        if (cursor != null && (!CURSOR.matcher(cursor).matches() || Integer.parseInt(cursor) > all.size())) {
+            client.send(new ProtocolMessage.Error(null, "Unknown cursor"));
+            return;
+        }
+        int index = cursor == null ? 0 : Integer.parseInt(cursor);
+        int empty = TimelineMessages.size(new SessionListPage(List.of(), LONGEST_CURSOR));
+        int used = empty;
+        List<SessionSummary> page = new ArrayList<>();
+        for (; index < all.size(); index++) {
+            SessionSummary summary = all.get(index).summary();
+            // One byte more for the comma between two chats.
+            int bytes = TimelineMessages.size(new SessionListPage(List.of(summary), LONGEST_CURSOR)) - empty + 1;
+            if (used + bytes > TimelineMessages.MAX_FRAME_BYTES) {
+                break;
+            }
+            page.add(summary);
+            used += bytes;
+        }
+        client.send(new SessionListPage(page, index < all.size() ? String.valueOf(index) : null));
+    }
+
+    public void open(ChatClient client, String sessionId) {
+        with(client, sessionId, chat -> chat.open(client));
+    }
+
+    public void close(ChatClient client, String sessionId) {
+        with(client, sessionId, chat -> chat.close(client));
+    }
+
+    public void history(ChatClient client, String sessionId, String before) {
+        with(client, sessionId, chat -> chat.history(client, before));
+    }
+
+    /** Takes a text; {@code shownMode} is the mode the client showed, or null ({@code SES-30}). */
+    public void text(ChatClient client, String sessionId, String text, String shownMode) {
+        with(client, sessionId, chat -> chat.text(client, text, shownMode));
+    }
+
+    /** {@code shown} says whether the connection was sent the request ({@code SES-11}). */
+    public void answer(ChatClient client, String sessionId, String requestId, String optionId, boolean shown) {
+        with(client, sessionId, chat -> chat.answer(client, requestId, optionId, shown));
+    }
+
+    public void stop(ChatClient client, String sessionId) {
+        with(client, sessionId, chat -> chat.stop(client));
+    }
+
+    public void setMode(ChatClient client, String sessionId, String modeId) {
+        with(client, sessionId, chat -> chat.setMode(client, modeId));
+    }
+
+    private void with(ChatClient client, String sessionId, Consumer<Chat> action) {
+        Chat chat;
+        synchronized (chats) {
+            chat = chats.get(sessionId);
+        }
+        if (chat == null) {
+            client.send(new ProtocolMessage.Error(sessionId, "Unknown session: " + sessionId));
+        } else {
+            action.accept(chat);
+        }
+    }
+
+    /**
+     * Creates a chat for the first text of a new one and answers the text ({@code SES-2}), or answers with an error
+     * and creates none. It may wait for the adapter to list files.
+     */
+    public void create(ChatClient client, String draftId, String text, String shownMode) {
+        Instant at = clock.instant();
+        folder.check();
+        if (client.gone() || stopped) {
+            return;
+        }
+        if (!folder.trusted()) {
+            client.send(new ProtocolMessage.Error(null, draftId, UNTRUSTED));
+            return;
+        }
+        String modeId = newChats.id();
+        if (shownMode != null && !shownMode.equals(modeId)) {
+            client.send(new ProtocolMessage.Error(null, draftId,
+                    "The mode of new chats has changed; check it and send the text again"));
+            return;
+        }
+        SessionEntry entry = new SessionEntry(UUID.randomUUID().toString(), newChats.adapter(),
+                newChats.workingDirectory().toString(), null, title(text), at, at, SessionState.ANSWERING,
+                new ChosenMode(modeId, client.device().id(), at));
+        Chat chat = new Chat(this, entry, true);
+        synchronized (chats) {
+            try {
+                registry.add(entry);
+            } catch (IOException e) {
+                LOG.log(Level.WARNING, "A new chat cannot be saved: " + LogText.cause(e));
+                client.send(new ProtocolMessage.Error(null, draftId, "The chat could not be created"));
+                return;
+            }
+            chats.put(entry.sessionId(), chat);
+        }
+        if (!modeId.equals(newChats.id())) {
+            // Reset by a revocation that did not see this chat yet (SES-35).
+            chat.resetMode();
+        }
+        chat.begin(client, draftId, text, shownMode, at);
+    }
+
+    /** The first characters of the text on one line ({@code SES-6}). */
+    static String title(String text) {
+        String line = text.replace("\r\n", " ").replaceAll("[\\n\\r\\t\\u000B\\f\\u0085\\u2028\\u2029]", " ");
+        return line.codePointCount(0, line.length()) <= TITLE_LENGTH ? line
+                : line.substring(0, line.offsetByCodePoints(0, TITLE_LENGTH)) + "…";
+    }
+
+    // What happens to the service
+
+    /** The owner does not trust the folder any more: every live session ends, after its answer ({@code TRUST-5}). */
+    public void trustLost() {
+        all().forEach(Chat::trustLost);
+    }
+
+    /**
+     * A device was revoked: the answers to its texts stop ({@code SES-14}) and every free mode goes back to the safe
+     * one, in every folder ({@code SES-35}). Returns how many modes were reset.
+     */
+    public int deviceRevoked(Predicate<Device> revoked, Instant revokedAt) {
+        List<Chat> own = all();
+        own.forEach(chat -> chat.deviceRevoked(revoked));
+        int reset = (int) own.stream().filter(Chat::resetMode).count();
+        Set<String> done;
+        synchronized (chats) {
+            done = Set.copyOf(chats.keySet());
+        }
+        return reset + resetStored(revokedAt, done);
+    }
+
+    private int resetStored(Instant revokedAt, Set<String> except) {
+        String safe = modes().safe().id();
+        // The one mode of an adapter that reports none is both free and the safe one.
+        Set<String> confined = modes().modes().stream().filter(mode -> !mode.free() || mode.id().equals(safe))
+                .map(Mode::id).collect(Collectors.toSet());
+        Instant now = clock.instant();
+        Reset reset = registry.resetModes(newChats.adapter(), confined, new ChosenMode(safe, null, now), revokedAt,
+                except);
+        // A cleared mode of another adapter has no entry: the id of its safe mode is not known here.
+        reset.safe().forEach(id -> append(id, new TimelineEntry.Mode(safe, ChangedBy.RESET, null, now)));
+        return reset.count();
+    }
+
+    private void append(String sessionId, TimelineEntry entry) {
+        try {
+            timelines.append(sessionId, entry);
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.log(Level.WARNING, "The timeline of chat " + LogText.safe(sessionId) + " cannot be written: "
+                    + LogText.cause(e));
+        }
+    }
+
+    /** The service stops: answers under way are kept as far as they have come, marked interrupted ({@code SES-10}). */
+    public void shutDown() {
+        stopped = true;
+        all().forEach(Chat::interrupt);
+    }
+}

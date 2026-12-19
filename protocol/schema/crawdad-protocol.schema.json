@@ -5,7 +5,6 @@
   "type": "object",
   "required": ["type"],
   "oneOf": [
-    { "$ref": "#/$defs/SessionStarted" },
     { "$ref": "#/$defs/ServiceReady" },
     { "$ref": "#/$defs/SessionList" },
     { "$ref": "#/$defs/SessionListPage" },
@@ -257,18 +256,6 @@
       },
       "required": ["id", "label", "kind"],
       "additionalProperties": false
-    },
-    "SessionStarted": {
-      "description": "Service to client, right after the connection opens: the session of this connection, and whether the agent can stop an answer (turn.stop).",
-      "type": "object",
-      "properties": {
-        "type": { "const": "session.started" },
-        "session_id": { "$ref": "#/$defs/SessionId" },
-        "can_stop": { "type": "boolean" }
-      },
-      "required": ["type", "session_id", "can_stop"],
-      "additionalProperties": false,
-      "examples": [{ "type": "session.started", "session_id": "3f2b9c1e", "can_stop": true }]
     },
     "ServiceReady": {
       "description": "Service to client, first after the connection opens: whether the agent can stop an answer (turn.stop), the version of the Markdown dialect of the answers, the modes of the agent, the mode of a new chat, and whether the owner trusts the working folder.",

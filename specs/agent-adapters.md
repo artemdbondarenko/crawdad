@@ -544,6 +544,5 @@ declares.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `ADAPTER-14` | The service ends the session when its connection closes. | #108 |
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |
