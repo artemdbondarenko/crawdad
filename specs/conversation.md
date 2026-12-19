@@ -745,4 +745,4 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 |---|---|---|
 | `UI-27` | In the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. | #128 |
 | `MSG-3` | In the schema `folder_trusted` is optional; a client takes its absence as trusted. | #128 |
-| `UI-16`, `UI-18`, `UI-20`–`UI-23`, `UI-25` | The client keeps the list of chats, sorts it, changes the chat it shows and can load earlier pages of its timeline, but the page offers none of it yet. **New chat** loads the page again; the earlier chat goes on in the service. | #111, #112 |
+| `UI-20`–`UI-22`, `UI-25` | The client keeps the list of chats, sorts it, changes the chat it shows and can load earlier pages of its timeline, but the page offers none of it yet. After **New chat** the earlier chat goes on in the service and cannot be chosen on the page. | #112 |

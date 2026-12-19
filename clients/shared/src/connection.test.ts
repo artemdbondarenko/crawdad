@@ -267,6 +267,8 @@ describe("ServiceConnection", () => {
     connection.send("again");
 
     expect(socket.sent.at(-1)).toEqual({ type: "user.message", session_id: "s1", text: "again" });
+    // It is the same chat all along, though it got its id on the way.
+    expect(connection.conversation.visit).toBe(0);
     // Nothing had to be read from the timeline.
     expect(socket.sent).toHaveLength(2);
   });
@@ -1903,6 +1905,7 @@ describe("several chats", () => {
     socket.receive(pageOf("s2", [user("two")]));
     expect(texts(connection)).toEqual(["two"]);
     expect(connection.conversation.canSend).toBe(true);
+    expect(connection.conversation.visit).toBe(1);
     connection.send("more");
     expect(socket.sent.at(-1)).toEqual({
       type: "user.message",
@@ -1960,9 +1963,13 @@ describe("several chats", () => {
     expect(connection.conversation).toMatchObject({ entries: [], canSend: true });
     expect(connection.chats.list).not.toHaveProperty("current");
 
+    const { visit } = connection.conversation;
     const before = seen.length;
     expect(connection.newChat()).toBe(false);
-    expect(seen).toHaveLength(before);
+    // Only what was typed has to go (UI-18).
+    expect(seen).toHaveLength(before + 1);
+    expect(connection.conversation.visit).not.toBe(visit);
+    expect(socket.sent).toHaveLength(1);
     connection.send("hello");
     expect(socket.sent.at(-1)).toMatchObject({ type: "user.message", text: "hello" });
     expect(socket.sent.at(-1)).toHaveProperty("draft_id");

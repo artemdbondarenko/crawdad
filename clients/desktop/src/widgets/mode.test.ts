@@ -33,6 +33,7 @@ const FULL: Mode = {
 /** Plays the connection and records what the page asks of it. */
 class FakeConnection implements ChatConnection {
   conversation: Conversation = {
+    visit: 0,
     state: "connected",
     entries: [],
     canSend: true,
@@ -71,6 +72,9 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  newChat(): boolean {
     return true;
   }
   change(update: Partial<Conversation>): void {
@@ -130,9 +134,23 @@ describe("the mode widget", () => {
     expect(has("mode-list")).toBe(false);
   });
 
+  it("UI-27: the open list and a question in it do not follow the owner to another chat", () => {
+    role("mode-change").click();
+    choose("sandbox");
+    expect(has("mode-confirm")).toBe(true);
+
+    connection.change({
+      visit: 1,
+      mode: { modes: [ASK, SANDBOX], current: ASK, newChat: ASK, empty: true },
+    });
+    expect(has("mode-list")).toBe(false);
+    role("mode-change").click();
+    expect(has("mode-confirm")).toBe(false);
+  });
+
   it("UI-27: shows nothing until the service has told the modes", () => {
-    const { state, entries, canSend, canStop } = connection.conversation;
-    connection.conversation = { state, entries, canSend, canStop };
+    const { visit, state, entries, canSend, canStop } = connection.conversation;
+    connection.conversation = { visit, state, entries, canSend, canStop };
     connection.change({});
     expect(role("mode").hidden).toBe(true);
   });

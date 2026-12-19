@@ -7,7 +7,13 @@ import { mountPage } from "./mount";
 
 /** A connection whose conversation the test sets. */
 class FakeConnection implements ChatConnection {
-  conversation: Conversation = { state: "connected", entries: [], canSend: true, canStop: false };
+  conversation: Conversation = {
+    visit: 0,
+    state: "connected",
+    entries: [],
+    canSend: true,
+    canStop: false,
+  };
   private readonly listeners = new Set<(conversation: Conversation) => void>();
 
   subscribe(listener: (conversation: Conversation) => void): () => void {
@@ -39,6 +45,9 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  newChat(): boolean {
     return true;
   }
 
