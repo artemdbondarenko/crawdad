@@ -35,6 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code 0600} in a {@code 0700} directory ({@code FILE-4}). The store counts the size of each timeline and of all of
  * them and refuses an entry past their limits ({@code SES-25}). A line that cannot be read is left out of every page
  * with a warning ({@code SES-18}); the log never gets an entry's content ({@code SES-26}).
+ *
+ * <p>The draft of an answer is {@code timelines/<session_id>.draft}, written as the answer comes: a line is an entry,
+ * or a JSON string with the next part of the text.
  */
 public final class JsonlTimelineStore implements TimelineStore {
 
@@ -49,6 +52,9 @@ public final class JsonlTimelineStore implements TimelineStore {
     private static final Logger LOG = System.getLogger(JsonlTimelineStore.class.getName());
 
     private static final String SUFFIX = ".jsonl";
+    private static final String DRAFT_SUFFIX = ".draft";
+    /** How long the text of a draft may wait to be forced to the disk. */
+    private static final long FORCE_NANOS = 1_000_000_000L;
     private static final Pattern CURSOR = Pattern.compile("([0-9]{1,9}):([0-9]{1,9})");
     private static final FileAttribute<Set<PosixFilePermission>> OWNER_FILE =
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
@@ -73,6 +79,8 @@ public final class JsonlTimelineStore implements TimelineStore {
     private final long allLimit;
     private final Map<String, Long> sizes;
     private long total;
+    /** The sizes of the drafts of this run together. */
+    private long drafts;
 
     private JsonlTimelineStore(Path directory, long timelineLimit, long allLimit, Map<String, Long> sizes) {
         this.directory = directory;
@@ -243,6 +251,139 @@ public final class JsonlTimelineStore implements TimelineStore {
 
     private static int size(TimelineEntry entry) {
         return JSON.writeValueAsBytes(entry).length;
+    }
+
+    @Override
+    public Draft draft(String sessionId) throws IOException {
+        fileOf(sessionId);
+        Path file = directory.resolve(sessionId + DRAFT_SUFFIX);
+        Files.deleteIfExists(file);
+        return new FileDraft(sessionId, file, FileChannel.open(file, Set.of(StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS), OWNER_FILE));
+    }
+
+    private final class FileDraft implements Draft {
+
+        private final String sessionId;
+        private final Path file;
+        private final FileChannel channel;
+        private long size;
+        private long forcedAt = System.nanoTime();
+
+        FileDraft(String sessionId, Path file, FileChannel channel) {
+            this.sessionId = sessionId;
+            this.file = file;
+            this.channel = channel;
+        }
+
+        @Override
+        public void keep(TimelineEntry entry) throws IOException {
+            write(JSON.writeValueAsBytes(entry));
+            force();
+        }
+
+        @Override
+        public void keep(String text) throws IOException {
+            write(JSON.writeValueAsBytes(text));
+            if (System.nanoTime() - forcedAt >= FORCE_NANOS) {
+                force();
+            }
+        }
+
+        private void write(byte[] line) throws IOException {
+            ByteBuffer buffer = ByteBuffer.allocate(line.length + 1).put(line).put((byte) '\n').flip();
+            synchronized (JsonlTimelineStore.this) {
+                // Once it ends, the answer takes about as much of the timeline as the draft does now.
+                if (sizes.getOrDefault(sessionId, 0L) + size + buffer.limit() > timelineLimit
+                        || total + drafts + buffer.limit() > allLimit) {
+                    throw new TimelineFullException("The answer under way in chat " + sessionId
+                            + " does not fit its timeline");
+                }
+                size += buffer.limit();
+                drafts += buffer.limit();
+            }
+            while (buffer.hasRemaining()) {
+                channel.write(buffer);
+            }
+        }
+
+        private void force() throws IOException {
+            channel.force(false);
+            forcedAt = System.nanoTime();
+        }
+
+        @Override
+        public void delete() throws IOException {
+            synchronized (JsonlTimelineStore.this) {
+                drafts -= size;
+                size = 0;
+            }
+            try {
+                channel.close();
+            } finally {
+                Files.deleteIfExists(file);
+            }
+        }
+    }
+
+    @Override
+    public List<String> leftDrafts() throws IOException {
+        List<String> left = new ArrayList<>();
+        try (Stream<Path> files = Files.list(directory)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                String name = file.getFileName().toString();
+                String id = name.endsWith(DRAFT_SUFFIX) ? name.substring(0, name.length() - DRAFT_SUFFIX.length()) : "";
+                if (id.equals(parsedUuid(id)) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    left.add(id);
+                }
+            }
+        }
+        return left;
+    }
+
+    @Override
+    public List<TimelineEntry> readDraft(String sessionId) throws IOException {
+        fileOf(sessionId);
+        String content = new String(Files.readAllBytes(directory.resolve(sessionId + DRAFT_SUFFIX)),
+                StandardCharsets.UTF_8);
+        List<TimelineEntry> parts = new ArrayList<>();
+        TimelineEntry.Agent answer = null;
+        int unreadable = 0;
+        for (String line : content.split("\n")) {
+            if (line.isEmpty()) {
+                continue;
+            }
+            TimelineEntry part;
+            try {
+                if (line.startsWith("\"")) {
+                    part = answer == null ? null : answer.withText(JSON.readValue(line, String.class));
+                } else {
+                    part = JSON.readValue(line, TimelineEntry.class);
+                }
+            } catch (JacksonException e) {
+                // Such as the last line, cut by the crash.
+                part = null;
+            }
+            if (part instanceof TimelineEntry.Agent agent) {
+                answer = agent;
+            }
+            if (part == null) {
+                unreadable++;
+            } else {
+                parts.add(part);
+            }
+        }
+        if (unreadable > 0) {
+            LOG.log(Level.WARNING, "The answer that was under way in chat " + sessionId + " has " + unreadable
+                    + " parts that cannot be read; they are left out");
+        }
+        return parts;
+    }
+
+    @Override
+    public void deleteDraft(String sessionId) throws IOException {
+        fileOf(sessionId);
+        Files.deleteIfExists(directory.resolve(sessionId + DRAFT_SUFFIX));
     }
 
     /** The file of the chat; a {@code session_id} is a UUID, so it cannot name a path elsewhere. */

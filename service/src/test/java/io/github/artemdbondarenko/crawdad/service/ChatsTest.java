@@ -43,11 +43,14 @@ import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionState;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -65,6 +68,7 @@ import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -442,10 +446,24 @@ class ChatsTest {
 
     @Test
     @Tag("SES-10")
-    void aChatCutByACrashGetsItsNoteAtTheNextStart() throws Exception {
+    @Tag("SES-16")
+    void aKilledServiceFindsTheAnswerAtTheNextStart() throws Exception {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "as far "));
+            listener.accept(new AgentEvent.ToolCall("m1", "t1", ToolKind.READ, "a", AgentEvent.ToolStatus.RUNNING));
+            listener.accept(request("r1"));
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.ToolCall("m1", "t1", ToolKind.READ, "a", AgentEvent.ToolStatus.DONE));
+            listener.accept(new AgentEvent.Delta("m1", "as \"this\"\n"));
+            listener.accept(request("r2"));
+            agent.waitForAWord();
+        };
         Client laptop = connect("laptop");
-        String one = laptop.newChat("approve: hello");
+        String one = laptop.newChat("hello");
+        laptop.answer(one, laptop.next(AgentApprovalRequest.class), "allow");
         laptop.next(AgentApprovalRequest.class);
+        laptop.send(new SessionModeSet(one, "sandbox"));
 
         // No shutDown(): the service was killed.
         start(A, Optional.empty());
@@ -453,7 +471,110 @@ class ChatsTest {
 
         assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("interrupted");
         laptop.open(one);
-        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Note interrupted");
+        List<TimelineEntry> found = laptop.history(one);
+        assertThat(kinds(found)).containsExactly("User hello", "Tool done", "Approval allow", "Approval closed",
+                "Mode sandbox owner laptop", "Agent as far as \"this\"\n interrupted", "Note interrupted");
+        // It is there once, whatever number of starts there is.
+        start(A, Optional.empty());
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(laptop.history(one)).isEqualTo(found);
+        assertThat(drafts()).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-10")
+    void aStartThatWasKilledWhileItPutAnAnswerBackIsGoneOnWith() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+        Path draft = drafts().getFirst();
+        byte[] content = Files.readAllBytes(draft);
+        start(A, Optional.empty());
+        Path timeline = data.data().resolve("timelines").resolve(one + ".jsonl");
+        List<String> whole = Files.readAllLines(timeline);
+        assertThat(whole).hasSize(5);
+
+        // Killed after each entry in turn, the note included.
+        for (int kept = 1; kept <= whole.size(); kept++) {
+            Files.write(timeline, whole.subList(0, kept));
+            Files.write(draft, content);
+
+            start(A, Optional.empty());
+
+            laptop = connect("laptop");
+            laptop.open(one);
+            assertThat(kinds(laptop.history(one))).as("killed after " + kept).containsExactly("User approve: hello",
+                    "Tool running", "Approval closed", "Agent  interrupted", "Note interrupted");
+        }
+    }
+
+    @Test
+    @Tag("SES-10")
+    void aServiceKilledJustAfterTheAnswerEndedInterruptsNothing() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        Path draft = drafts().getFirst();
+        byte[] content = Files.readAllBytes(draft);
+        laptop.answer(one, request, "allow");
+        laptop.idle(one);
+        await(() -> !Files.exists(draft));
+        chats.shutDown();
+        Files.write(draft, content);
+
+        start(A, Optional.empty());
+
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Tool done", "Approval allow",
+                "Agent You said: hello end");
+        assertThat(drafts()).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-10")
+    @Tag("SES-18")
+    void aDraftThatIsCutOrBrokenGivesWhatCanBeRead() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+        Files.writeString(drafts().getFirst(), "\"so far\"\nnot json\n\"cut by the cra", StandardOpenOption.APPEND);
+
+        start(A, Optional.empty());
+
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Tool running",
+                "Approval closed", "Agent so far interrupted", "Note interrupted");
+    }
+
+    @Test
+    @Tag("SES-10")
+    void aDraftLastsAsLongAsTheAnswerAndIsForTheOwnerOnly() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+        assertThat(drafts()).hasSize(1).allSatisfy(draft -> assertThat(PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(draft))).isEqualTo("rw-------"));
+
+        laptop.send(new TurnStop(one));
+        laptop.next(AgentMessageStopped.class);
+
+        await(() -> drafts().isEmpty());
+    }
+
+    private List<Path> drafts() {
+        try (Stream<Path> files = Files.list(data.data().resolve("timelines"))) {
+            return files.filter(file -> file.toString().endsWith(".draft")).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static AgentEvent.ApprovalRequest request(String id) {
+        return new AgentEvent.ApprovalRequest("m1", id, null, ToolKind.EDIT, "Change", "",
+                List.of(new AgentEvent.Option("allow", "Allow", OptionKind.ALLOW_ONCE)));
     }
 
     /** {@code S-SES-8}. */

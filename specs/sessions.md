@@ -168,6 +168,7 @@ Covers: `SES-10`, `SES-17`, `UI-24`.
 2. After the next start, `one` is marked in the list as interrupted. Nothing is resumed.
 3. The owner opens `one`. The answer is shown as far as it had come, marked interrupted, followed by
    **The answer was interrupted when the service stopped.** The owner can send the next text.
+4. The same holds when the service does not stop by itself but is killed.
 
 ### S-SES-8. A chat held elsewhere
 
@@ -462,5 +463,5 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-10` | When the service is killed, the answer under way is lost but for the text of the owner: the timeline gets the note only. A service that is stopped keeps the answer as far as it had come. | #108 |
+| `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
 | `SES-27`, `SES-30` | A text without `mode_id` is accepted. | #128 |

@@ -21,6 +21,8 @@ import java.lang.System.Logger.Level;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,8 +87,9 @@ public final class Chats {
             LOG.log(Level.INFO, "Chats marked interrupted at start: {0}",
                     String.valueOf(registry.interrupted().size()));
         }
-        registry.interrupted().forEach(id -> append(id, new TimelineEntry.Note(NoteKind.INTERRUPTED,
-                clock.instant())));
+        Set<String> recovered = recoverAnswers();
+        registry.interrupted().stream().filter(id -> !recovered.contains(id)).forEach(
+                id -> append(id, new TimelineEntry.Note(NoteKind.INTERRUPTED, clock.instant())));
         int reset = lastRevocation.map(at -> resetStored(at, Set.of())).orElse(0);
         if (reset > 0) {
             LOG.log(Level.INFO, "Free modes were reset at start: {0} chats", String.valueOf(reset));
@@ -97,6 +100,72 @@ public final class Chats {
                 chats.put(entry.sessionId(), new Chat(this, entry, false));
             }
         }
+    }
+
+    /** Puts the answers of a service that was killed into their timelines; returns the chats it found them for. */
+    private Set<String> recoverAnswers() {
+        Set<String> recovered = new HashSet<>();
+        try {
+            for (String id : timelines.leftDrafts()) {
+                recovered.add(id);
+                recoverAnswer(id);
+            }
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "The answers that were under way cannot be read: " + LogText.cause(e));
+        }
+        return recovered;
+    }
+
+    /**
+     * Adds what the draft has and the timeline does not, then the note. A start that was killed in the middle of this,
+     * or a service that was killed just as the answer ended, left a part of it there already.
+     */
+    private void recoverAnswer(String id) {
+        try {
+            Instant now = clock.instant();
+            List<TimelineEntry> kept = timelines.page(id, null, Integer.MAX_VALUE).entries();
+            Map<Object, TimelineEntry> byKey = new HashMap<>();
+            kept.forEach(entry -> byKey.put(key(entry), entry));
+            boolean ended = false;
+            boolean added = false;
+            for (TimelineEntry entry : Answer.interrupted(timelines.readDraft(id), now)) {
+                TimelineEntry there = byKey.get(key(entry));
+                if (there == null) {
+                    added = true;
+                    appendIfFits(id, entry);
+                } else if (there instanceof TimelineEntry.Agent answer) {
+                    ended = answer.end() != TimelineEntry.End.INTERRUPTED;
+                }
+            }
+            boolean noted = !added && !kept.isEmpty() && kept.getLast() instanceof TimelineEntry.Note note
+                    && note.note() == NoteKind.INTERRUPTED;
+            if (!ended && !noted) {
+                appendIfFits(id, new TimelineEntry.Note(NoteKind.INTERRUPTED, now));
+            }
+            timelines.deleteDraft(id);
+        } catch (IOException e) {
+            // The draft stays for the next start.
+            LOG.log(Level.WARNING, "The answer that was under way in chat " + LogText.safe(id)
+                    + " cannot be put into its timeline: " + LogText.cause(e));
+        }
+    }
+
+    private void appendIfFits(String id, TimelineEntry entry) throws IOException {
+        try {
+            timelines.append(id, entry);
+        } catch (TimelineStore.TimelineFullException e) {
+            limits.timelineFull(id);
+        }
+    }
+
+    /** What tells an entry from the others of its chat, whatever became of it. */
+    private static Object key(TimelineEntry entry) {
+        return switch (entry) {
+            case TimelineEntry.Agent answer -> List.of("agent", answer.messageId());
+            case TimelineEntry.Tool call -> List.of("tool", call.messageId(), call.toolId());
+            case TimelineEntry.Approval request -> List.of("approval", request.requestId());
+            default -> entry;
+        };
     }
 
     AgentAdapter adapter() {
