@@ -75,6 +75,8 @@ export {
   type TrustQuestion,
 } from "./connection";
 
+export { ChatRegistry, type ChatList, type ChatSort } from "./chats";
+
 export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 export {

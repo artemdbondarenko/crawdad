@@ -1,3 +1,4 @@
+import { ChatRegistry } from "./chats";
 import type {
   AgentApprovalRequest,
   AgentTool,
@@ -10,10 +11,13 @@ import type {
   Mode,
   NoteEntry,
   ServiceReady,
+  SessionClose,
   SessionHistory,
   SessionHistoryPage,
+  SessionList,
   SessionModeSet,
   SessionOpen,
+  SessionOpened,
   SessionSummary,
   SettingsNewChatModeSet,
   TimelineEntry,
@@ -204,6 +208,8 @@ export interface Conversation {
   trust?: TrustQuestion;
   /** The last text the service gave back, such as when the trust was lost; `id` tells two of them apart. */
   returned?: { id: number; text: string };
+  /** The timeline goes on above the first entry; `loadOlder()` brings the next page (`UI-25`). */
+  hasOlder?: true;
 }
 
 /** Where the page came from, such as `location`. */
@@ -244,14 +250,47 @@ const CLOSE_UNPAIRED = 4001;
 const FIRST_PAUSE_MS = 1000;
 const LONGEST_PAUSE_MS = 30_000;
 
+/** What the client knows of the chat it shows. */
+class ChatView {
+  /** Undefined while the chat is empty (`UI-23`). */
+  sessionId: string | undefined;
+  /** The id the first text of the empty chat was sent with, until the service names the chat. */
+  draftId: string | undefined;
+  /** The last summary of the chat that came. */
+  summary: SessionSummary | undefined;
+  /** The chat is asked for, and the service has not said that it is open: what comes of it is of an earlier visit. */
+  unconfirmed = false;
+  /** The chat is opened, and its timeline has not come yet (`UI-5`, `UI-22`). */
+  opening = false;
+  /** The pages of the timeline asked for and not here yet; `older` ones go above the others. */
+  pagesAsked: Array<"last" | "older"> = [];
+  timeline: readonly TimelineEntry[] = [];
+  /** The cursor of the page before `timeline`; null when there is none. */
+  before: string | null = null;
+  entries: ConversationEntry[] = [];
+  waitingForAnswer = false;
+  /** A text of this client that no answer has started for yet. */
+  unanswered: string | undefined;
+  /** The service may put a note before the next answer, as after the chat was opened again. */
+  mayGetNote = false;
+  modeId: string | undefined;
+  /** The mode of the answer under way. */
+  answerModeId: string | undefined;
+  /** The mode of the option the owner chose in a request: the answer goes on in it (`SES-33`). */
+  chosenModeId: string | undefined;
+  /** A change of the mode the service has not confirmed; `refused` once an `error` came instead. */
+  modeRequest: { id: string; refused: boolean } | undefined;
+  returned: Conversation["returned"];
+}
+
 /**
  * The client side of the conversation with the service. `start()` checks the device key with
  * `GET /device`, then opens the WebSocket; after a close it checks and reconnects with growing pauses
  * and shows the chat again from its timeline (`UI-5`). Joins the parts of each answer by `message_id`
  * and tells subscribers about every change.
  *
- * It shows one chat: an empty one, which is the client's alone (`UI-23`), until the first text gets it an
- * id. The service sends what the clients are not told as it happens — texts from other devices, notes,
+ * It shows one chat at a time and has only that one open: an empty one, which is the client's alone
+ * (`UI-23`), until the first text gets it an id, or one of the list (`UI-22`). The service sends what the clients are not told as it happens — texts from other devices, notes,
  * changes of the mode — only in pages of the timeline, so the last page is read anew when there may be some.
  */
 export class ServiceConnection {
@@ -261,44 +300,26 @@ export class ServiceConnection {
   private readonly timers: Timers;
   private readonly listeners = new Set<(conversation: Conversation) => void>();
   private socket: Socket | undefined;
-  /** The chat that is shown; undefined while it is empty. */
-  private sessionId: string | undefined;
-  /** The id the first text of the empty chat was sent with, until the service names the chat. */
-  private draftId: string | undefined;
+  /** The list of chats (`UI-20`, `UI-21`). */
+  readonly chats = new ChatRegistry();
+  /** The chat that is shown; another object for another chat, so that nothing of one is left in the other. */
+  private chat = new ChatView();
   private drafts = 0;
-  /** The last summary of the chat that came. */
-  private summary: SessionSummary | undefined;
-  /** The chat is asked for again, and the service has not said that it is open. */
-  private unconfirmed = false;
-  /** The chat is opened again, and its timeline has not come yet (`UI-5`). */
-  private opening = false;
-  /** The pages of the timeline asked for and not here yet; `older` ones go above the others. */
-  private pagesAsked: Array<"last" | "older"> = [];
-  private timeline: readonly TimelineEntry[] = [];
-  /** A text of this client that no answer has started for yet. */
-  private unanswered: string | undefined;
-  /** The service may put a note before the next answer, as after the chat was opened again. */
-  private mayGetNote = false;
+  /** First texts of chats the owner left before the service had named them. */
+  private readonly leftDrafts = new Set<string>();
+  /** Every `session.open` the service has not answered, in order, with the view that waits for it. */
+  private opens: Array<{ sessionId: string; view: ChatView }> = [];
+  private returnedTexts = 0;
   private state: ConnectionState = "connecting";
-  private entries: ConversationEntry[] = [];
-  private waitingForAnswer = false;
   /** What `service.ready` said (`MSG-3`). */
   private agentCanStop = false;
   private modes: readonly Mode[] = [];
-  private modeId: string | undefined;
   private newChatModeId: string | undefined;
-  /** The mode of the answer under way. */
-  private answerModeId: string | undefined;
-  /** The mode of the option the owner chose in a request: the answer goes on in it (`SES-33`). */
-  private chosenModeId: string | undefined;
-  /** A change of the mode the service has not confirmed; `refused` once an `error` came instead. */
-  private modeRequest: { id: string; refused: boolean } | undefined;
   /** What the owner is asked while the folder is not trusted. */
   private question: TrustQuestion | undefined;
   private fingerprint: string | undefined;
   /** The messages about trust the service has not answered yet; it answers them in order. */
   private trustRequests: Array<"get" | "give"> = [];
-  private returned: Conversation["returned"];
   private running = false;
   /** Bumped on every stop, so a device check or a socket of an earlier run is ignored. */
   private run = 0;
@@ -327,15 +348,15 @@ export class ServiceConnection {
   get conversation(): Conversation {
     const conversation: Conversation = {
       state: this.state,
-      entries: this.entries.map(copy),
+      entries: this.chat.entries.map(copy),
       // A text carries the mode the owner sees, so it waits until a change of it is confirmed (`SES-30`).
       canSend:
         this.state === "connected" &&
-        !this.opening &&
-        !this.waitingForAnswer &&
+        !this.chat.opening &&
+        !this.chat.waitingForAnswer &&
         !this.changingMode &&
         this.question === undefined,
-      canStop: this.state === "connected" && this.waitingForAnswer && this.agentCanStop,
+      canStop: this.state === "connected" && this.chat.waitingForAnswer && this.agentCanStop,
     };
     if (this.question) {
       conversation.trust = {
@@ -343,9 +364,12 @@ export class ServiceConnection {
         canTrust: this.question.canTrust && this.state === "connected",
       };
     }
-    if (this.returned) conversation.returned = this.returned;
-    const empty = this.sessionId === undefined;
-    const current = this.mode(empty ? this.newChatModeId : this.modeId);
+    if (this.chat.returned) conversation.returned = this.chat.returned;
+    if (this.state === "connected" && !this.chat.opening && this.chat.before !== null) {
+      conversation.hasOlder = true;
+    }
+    const empty = this.chat.sessionId === undefined;
+    const current = this.mode(empty ? this.newChatModeId : this.chat.modeId);
     if (current) {
       conversation.mode = {
         modes: this.modes,
@@ -353,10 +377,54 @@ export class ServiceConnection {
         newChat: this.mode(this.newChatModeId) ?? current,
       };
       if (empty) conversation.mode.empty = true;
-      const answering = this.waitingForAnswer ? this.mode(this.answerModeId) : undefined;
+      const answering = this.chat.waitingForAnswer ? this.mode(this.chat.answerModeId) : undefined;
       if (answering && answering !== current) conversation.mode.answering = answering;
     }
     return conversation;
+  }
+
+  /**
+   * Shows a chat of the list (`UI-22`) and leaves the one that was shown, which goes on in the service. False, and
+   * nothing changed, when it is shown already, not in the list, or there is no connection.
+   */
+  openChat(sessionId: string): boolean {
+    const summary = this.chats.find(sessionId);
+    if (this.state !== "connected" || !summary || sessionId === this.chat.sessionId) return false;
+    this.leaveChat();
+    this.chat.sessionId = sessionId;
+    this.chat.summary = summary;
+    this.chat.modeId = summary.mode_id;
+    this.chat.answerModeId = summary.mode_id;
+    this.openAgain(sessionId);
+    this.changed();
+    return true;
+  }
+
+  /** Shows an empty chat (`UI-16`, `UI-23`); false when the one that is shown is empty already. It stops nothing. */
+  newChat(): boolean {
+    if (this.chat.sessionId === undefined && this.chat.entries.length === 0) return false;
+    this.leaveChat();
+    this.changed();
+    return true;
+  }
+
+  private leaveChat(): void {
+    const { sessionId, draftId } = this.chat;
+    if (sessionId !== undefined && this.state === "connected") this.closeChat(sessionId);
+    if (draftId !== undefined) this.leftDrafts.add(draftId);
+    this.chat = new ChatView();
+  }
+
+  private closeChat(sessionId: string): void {
+    const message: SessionClose = { type: "session.close", session_id: sessionId };
+    this.socket?.send(JSON.stringify(message));
+  }
+
+  /** Asks for the page before what is shown (`UI-25`); false when there is none, or one is on its way. */
+  loadOlder(): boolean {
+    if (!this.conversation.hasOlder || this.chat.pagesAsked.length > 0) return false;
+    this.askForPage(this.chat.before ?? undefined);
+    return true;
   }
 
   private mode(id: string | undefined): Mode | undefined {
@@ -364,7 +432,7 @@ export class ServiceConnection {
   }
 
   private get changingMode(): boolean {
-    return this.modeRequest !== undefined && !this.modeRequest.refused;
+    return this.chat.modeRequest !== undefined && !this.chat.modeRequest.refused;
   }
 
   /** Calls `listener` on every change; returns the function that stops it. */
@@ -377,20 +445,20 @@ export class ServiceConnection {
   send(text: string): boolean {
     if (!this.conversation.canSend) return false;
     let message: UserMessage;
-    if (this.sessionId === undefined) {
+    if (this.chat.sessionId === undefined) {
       // The first text of an empty chat (`UI-23`).
-      this.draftId = `draft-${++this.drafts}`;
-      this.modeId = this.newChatModeId;
-      message = { type: "user.message", draft_id: this.draftId, text };
+      this.chat.draftId = `draft-${++this.drafts}`;
+      this.chat.modeId = this.newChatModeId;
+      message = { type: "user.message", draft_id: this.chat.draftId, text };
     } else {
-      message = { type: "user.message", session_id: this.sessionId, text };
+      message = { type: "user.message", session_id: this.chat.sessionId, text };
     }
-    if (this.modeId !== undefined) message.mode_id = this.modeId;
-    this.answerModeId = this.modeId;
+    if (this.chat.modeId !== undefined) message.mode_id = this.chat.modeId;
+    this.chat.answerModeId = this.chat.modeId;
     this.socket?.send(JSON.stringify(message));
-    this.entries.push({ kind: "user", text });
-    this.unanswered = text;
-    this.waitingForAnswer = true;
+    this.chat.entries.push({ kind: "user", text });
+    this.chat.unanswered = text;
+    this.chat.waitingForAnswer = true;
     this.changed();
     return true;
   }
@@ -402,15 +470,19 @@ export class ServiceConnection {
    */
   answer(requestId: string, optionId: string): boolean {
     const request = this.request(requestId);
-    if (request?.state !== "open" || this.sessionId === undefined || this.state !== "connected") {
+    if (
+      request?.state !== "open" ||
+      this.chat.sessionId === undefined ||
+      this.state !== "connected"
+    ) {
       return false;
     }
     const option = request.options.find((item) => item.id === optionId);
     if (!option) return false;
-    this.chosenModeId = option.mode_id;
+    this.chat.chosenModeId = option.mode_id;
     const message: ApprovalAnswer = {
       type: "approval.answer",
-      session_id: this.sessionId,
+      session_id: this.chat.sessionId,
       request_id: requestId,
       option_id: optionId,
     };
@@ -423,8 +495,8 @@ export class ServiceConnection {
 
   /** Sends `turn.stop` (`UI-15`); false, and nothing sent, when **Stop** is not shown. */
   stop(): boolean {
-    if (!this.conversation.canStop || this.sessionId === undefined) return false;
-    const message: TurnStop = { type: "turn.stop", session_id: this.sessionId };
+    if (!this.conversation.canStop || this.chat.sessionId === undefined) return false;
+    const message: TurnStop = { type: "turn.stop", session_id: this.chat.sessionId };
     this.socket?.send(JSON.stringify(message));
     return true;
   }
@@ -436,16 +508,16 @@ export class ServiceConnection {
    * to confirm first (`UI-29`).
    */
   setMode(modeId: string): boolean {
-    if (this.sessionId === undefined || this.state !== "connected" || this.changingMode) {
+    if (this.chat.sessionId === undefined || this.state !== "connected" || this.changingMode) {
       return false;
     }
-    if (modeId === this.modeId || !this.mode(modeId)?.available) return false;
+    if (modeId === this.chat.modeId || !this.mode(modeId)?.available) return false;
     const message: SessionModeSet = {
       type: "session.mode.set",
-      session_id: this.sessionId,
+      session_id: this.chat.sessionId,
       mode_id: modeId,
     };
-    this.modeRequest = { id: modeId, refused: false };
+    this.chat.modeRequest = { id: modeId, refused: false };
     this.socket?.send(JSON.stringify(message));
     this.changed();
     return true;
@@ -547,17 +619,19 @@ export class ServiceConnection {
 
   private closed(code: number, run: number): void {
     this.socket = undefined;
-    if (this.draftId !== undefined) {
-      this.entries.push({ kind: "error", text: FIRST_TEXT_LOST });
-      this.draftId = undefined;
+    if (this.chat.draftId !== undefined) {
+      this.chat.entries.push({ kind: "error", text: FIRST_TEXT_LOST });
+      this.chat.draftId = undefined;
     }
-    this.unanswered = undefined;
-    this.opening = false;
-    this.pagesAsked = [];
-    this.waitingForAnswer = false;
+    this.leftDrafts.clear();
+    this.opens = [];
+    this.chat.unanswered = undefined;
+    this.chat.opening = false;
+    this.chat.pagesAsked = [];
+    this.chat.waitingForAnswer = false;
     this.agentCanStop = false;
-    this.modeRequest = undefined;
-    this.chosenModeId = undefined;
+    this.chat.modeRequest = undefined;
+    this.chat.chosenModeId = undefined;
     this.trustRequests = [];
     // The events of this socket are ignored from now on, so an unfinished answer cannot grow again,
     // and its requests can no longer be answered.
@@ -592,41 +666,41 @@ export class ServiceConnection {
     try {
       message = JSON.parse(data) as ProtocolMessage;
     } catch {
-      this.entries.push({
+      this.chat.entries.push({
         kind: "error",
         text: "The service sent a message the client cannot read",
       });
       this.changed();
       return;
     }
+    if (message.type.startsWith("agent.") && "session_id" in message) {
+      if (!this.ofShownChat(message)) return;
+    }
     switch (message.type) {
       case "service.ready":
         this.ready(message);
         break;
+      case "session.list.page": {
+        const next = this.chats.page(message);
+        if (next !== undefined) this.askForList(next);
+        return;
+      }
       case "session.opened":
-        if (message.draft_id === undefined) {
-          if (message.session_id !== this.sessionId) return;
-          this.modeId = message.summary.mode_id ?? this.modeId;
-          this.unconfirmed = false;
-        } else {
-          if (message.draft_id !== this.draftId) return;
-          this.draftId = undefined;
-          this.sessionId = message.session_id;
-        }
-        this.summary = message.summary;
+        if (!this.opened(message)) return;
         break;
       case "session.history.page":
-        if (message.session_id !== this.sessionId) return;
+        if (!this.ofShownChat(message)) return;
         this.historyPage(message);
         break;
       case "session.changed":
-        if (message.summary.session_id !== this.sessionId) return;
+        this.chats.update(message.summary);
+        if (!this.ofShownChat(message.summary)) return;
         this.summaryChanged(message.summary);
         break;
       case "session.busy":
-        if (message.session_id !== this.sessionId) return;
+        if (message.session_id !== this.chat.sessionId) return;
         this.takeBackText();
-        this.entries.push({ kind: "notice", text: BUSY_NOTICE });
+        this.chat.entries.push({ kind: "notice", text: BUSY_NOTICE });
         break;
       case "settings.changed":
         this.newChatModeId = message.new_chat_mode;
@@ -638,8 +712,8 @@ export class ServiceConnection {
         this.trustChanged(message.trusted);
         break;
       case "agent.message.start":
-        this.unanswered = undefined;
-        this.waitingForAnswer = true;
+        this.chat.unanswered = undefined;
+        this.chat.waitingForAnswer = true;
         this.agentEntry(message.message_id);
         break;
       case "agent.message.delta":
@@ -672,30 +746,34 @@ export class ServiceConnection {
           break;
         }
         if (message.draft_id !== undefined) {
-          if (message.draft_id !== this.draftId) return;
+          if (message.draft_id !== this.chat.draftId) return;
           // There is no chat: it stays empty, and the next text starts one anew.
-          this.draftId = undefined;
+          this.chat.draftId = undefined;
         }
+        if (message.draft_id !== undefined) this.leftDrafts.delete(message.draft_id);
         if (message.session_id !== undefined) {
-          if (message.session_id !== this.sessionId) return;
-          if (this.opening) {
+          if (message.session_id !== this.chat.sessionId) return;
+          if (this.chat.opening) {
             // Without its timeline the chat stays as it was shown; one the service does not have is left.
-            if (this.unconfirmed) this.sessionId = undefined;
-            this.unconfirmed = false;
-            this.opening = false;
-            this.pagesAsked = [];
+            if (this.chat.unconfirmed) {
+              this.chat.sessionId = undefined;
+              this.opens = this.opens.filter((open) => open.sessionId !== message.session_id);
+            }
+            this.chat.unconfirmed = false;
+            this.chat.opening = false;
+            this.chat.pagesAsked = [];
           }
         }
         if (!ofNoChat && this.question && this.takeBackText()) break;
-        this.entries.push({ kind: "error", text: message.message });
+        this.chat.entries.push({ kind: "error", text: message.message });
         // Not about the chat, such as a refused setting: an answer or a change of its mode goes on.
         if (ofNoChat) break;
-        if (this.modeRequest && !this.modeRequest.refused && this.waitingForAnswer) {
+        if (this.chat.modeRequest && !this.chat.modeRequest.refused && this.chat.waitingForAnswer) {
           // Taken as the answer to the change of the mode; modeChanged() tells when it was not.
-          this.modeRequest.refused = true;
+          this.chat.modeRequest.refused = true;
           break;
         }
-        this.modeRequest = undefined;
+        this.chat.modeRequest = undefined;
         this.answerFailed();
         break;
       }
@@ -714,75 +792,132 @@ export class ServiceConnection {
     this.newChatModeId = message.new_chat_mode;
     this.question = undefined;
     if (message.folder_trusted === false) this.ask();
-    if (this.sessionId !== undefined) this.openAgain(this.sessionId);
+    this.chats.read();
+    this.askForList();
+    if (this.chat.sessionId !== undefined) this.openAgain(this.chat.sessionId);
+  }
+
+  private askForList(cursor?: string): void {
+    const message: SessionList = { type: "session.list" };
+    if (cursor !== undefined) message.cursor = cursor;
+    this.socket?.send(JSON.stringify(message));
+  }
+
+  /** Whether the message is of the chat that is shown, and of this visit to it. */
+  private ofShownChat(message: { session_id?: string }): boolean {
+    return message.session_id === this.chat.sessionId && !this.chat.unconfirmed;
+  }
+
+  /** A chat is open for this connection: one the client asked for, or a new one; false when it is not shown. */
+  private opened(message: SessionOpened): boolean {
+    this.chats.update(message.summary);
+    if (message.draft_id !== undefined) {
+      if (message.draft_id !== this.chat.draftId) {
+        // The owner went on to another chat before the service had named this one.
+        if (this.leftDrafts.delete(message.draft_id)) this.closeChat(message.session_id);
+        return false;
+      }
+      this.chat.draftId = undefined;
+      this.chat.sessionId = message.session_id;
+    } else {
+      const index = this.opens.findIndex((open) => open.sessionId === message.session_id);
+      const [open] = index < 0 ? [] : this.opens.splice(index, 1);
+      if (open?.view !== this.chat) return false;
+      this.chat.unconfirmed = false;
+      this.chat.modeId = message.summary.mode_id ?? this.chat.modeId;
+    }
+    this.chat.summary = message.summary;
+    return true;
   }
 
   /** The chat is shown from its timeline once the last page of it is here (`UI-5`). */
   private openAgain(sessionId: string): void {
     const message: SessionOpen = { type: "session.open", session_id: sessionId };
     this.socket?.send(JSON.stringify(message));
-    this.unconfirmed = true;
-    this.opening = true;
-    this.mayGetNote = true;
+    this.opens.push({ sessionId, view: this.chat });
+    this.chat.unconfirmed = true;
+    this.chat.opening = true;
+    this.chat.mayGetNote = true;
     this.askForPage();
   }
 
   /** Asks for the last page of the timeline, or the one before `before`. */
   private askForPage(before?: string): void {
-    if (this.sessionId === undefined) return;
-    const message: SessionHistory = { type: "session.history", session_id: this.sessionId };
+    if (this.chat.sessionId === undefined) return;
+    const message: SessionHistory = { type: "session.history", session_id: this.chat.sessionId };
     if (before !== undefined) message.before = before;
-    this.pagesAsked.push(before === undefined ? "last" : "older");
+    this.chat.pagesAsked.push(before === undefined ? "last" : "older");
     this.socket?.send(JSON.stringify(message));
   }
 
   private historyPage(page: SessionHistoryPage): void {
-    const asked = this.pagesAsked.shift();
+    const asked = this.chat.pagesAsked.shift();
     // Another last page is on its way: it has what came meanwhile.
-    if (this.pagesAsked.includes("last")) return;
-    this.timeline = asked === "older" ? [...page.entries, ...this.timeline] : page.entries;
-    const answering = this.summary?.state === "answering" || this.summary?.state === "waiting";
-    this.entries = fromTimeline(this.timeline, this.modes);
+    if (this.chat.pagesAsked.includes("last")) return;
+    if (asked === "older") {
+      this.chat.timeline = [...page.entries, ...this.chat.timeline];
+      this.chat.before = page.before;
+    } else {
+      this.lastPage(page);
+    }
+    const answering =
+      this.chat.summary?.state === "answering" || this.chat.summary?.state === "waiting";
+    this.chat.entries = fromTimeline(this.chat.timeline, this.modes);
     if (!answering) this.interruptAnswers();
-    this.waitingForAnswer = answering || this.unanswered !== undefined;
+    this.chat.waitingForAnswer = answering || this.chat.unanswered !== undefined;
     // An open request must be in sight, however long the answer is after it.
-    const open = this.entries.some(
+    const open = this.chat.entries.some(
       (entry) => entry.kind === "agent" && entry.items.some((item) => isOpen(item)),
     );
-    if (this.summary?.state === "waiting" && !open && page.before !== null) {
+    if (this.chat.summary?.state === "waiting" && !open && page.before !== null) {
       this.askForPage(page.before);
       return;
     }
-    this.opening = false;
-    if (this.unanswered !== undefined) this.entries.push({ kind: "user", text: this.unanswered });
+    this.chat.opening = false;
+    if (this.chat.unanswered !== undefined)
+      this.chat.entries.push({ kind: "user", text: this.chat.unanswered });
+  }
+
+  /** Puts the last page, read anew, under the older entries that are shown already; without a gap only. */
+  private lastPage(page: SessionHistoryPage): void {
+    const first = page.entries[0];
+    const index = first
+      ? this.chat.timeline.findIndex((entry) => entryKey(entry) === entryKey(first))
+      : -1;
+    if (page.before !== null && index > 0) {
+      this.chat.timeline = [...this.chat.timeline.slice(0, index), ...page.entries];
+      return;
+    }
+    this.chat.timeline = page.entries;
+    this.chat.before = page.before;
   }
 
   /** Input follows the state of the chat, also when another device wrote in it (`UI-22`). */
   private summaryChanged(summary: SessionSummary): void {
-    const before = this.summary;
-    this.summary = summary;
+    const before = this.chat.summary;
+    this.chat.summary = summary;
     const answering = summary.state === "answering" || summary.state === "waiting";
     const wasAnswering = before?.state === "answering" || before?.state === "waiting";
     let read = summary.mode_id !== before?.mode_id;
     if (answering && !wasAnswering) {
       // The text came from another device, or the service may have put a note before it.
-      read ||= this.unanswered === undefined || this.mayGetNote;
-      this.mayGetNote = false;
-      if (!this.waitingForAnswer) this.answerModeId = summary.mode_id;
-      this.unanswered = undefined;
-      this.waitingForAnswer = true;
-    } else if (!answering && this.unanswered === undefined) {
+      read ||= this.chat.unanswered === undefined || this.chat.mayGetNote;
+      this.chat.mayGetNote = false;
+      if (!this.chat.waitingForAnswer) this.chat.answerModeId = summary.mode_id;
+      this.chat.unanswered = undefined;
+      this.chat.waitingForAnswer = true;
+    } else if (!answering && this.chat.unanswered === undefined) {
       // Over without a word to this client, such as when it failed for another one.
       this.interruptAnswers();
-      this.waitingForAnswer = false;
+      this.chat.waitingForAnswer = false;
     }
     this.modeChanged(summary.mode_id);
-    if (read && !this.opening) this.askForPage();
+    if (read && !this.chat.opening) this.askForPage();
   }
 
   /** What has not ended will not: the answer is marked and its requests are closed (`UI-9`). */
   private interruptAnswers(): void {
-    for (const entry of this.entries) {
+    for (const entry of this.chat.entries) {
       if (entry.kind === "agent" && !entry.complete) {
         entry.interrupted = true;
         closeRequests(entry);
@@ -828,7 +963,7 @@ export class ServiceConnection {
   private trustChanged(trusted: boolean): void {
     if (!trusted) {
       // The session of the agent ends with the trust; it may not remember the chat after that.
-      this.mayGetNote = true;
+      this.chat.mayGetNote = true;
       this.ask();
       return;
     }
@@ -847,52 +982,52 @@ export class ServiceConnection {
 
   /** The text that the service did not take goes back to the owner (`UI-26`, `UI-34`). */
   private takeBackText(): boolean {
-    const last = this.entries.at(-1);
-    if (this.unanswered === undefined || last?.kind !== "user") return false;
-    this.entries.pop();
-    this.returned = { id: (this.returned?.id ?? 0) + 1, text: last.text };
-    this.unanswered = undefined;
-    this.waitingForAnswer = false;
+    const last = this.chat.entries.at(-1);
+    if (this.chat.unanswered === undefined || last?.kind !== "user") return false;
+    this.chat.entries.pop();
+    this.chat.returned = { id: ++this.returnedTexts, text: last.text };
+    this.chat.unanswered = undefined;
+    this.chat.waitingForAnswer = false;
     return true;
   }
 
   private modeChanged(modeId: string | undefined): void {
     if (modeId === undefined) return;
-    this.modeId = modeId;
-    if (this.chosenModeId === modeId) {
-      this.answerModeId = modeId;
-      this.chosenModeId = undefined;
+    this.chat.modeId = modeId;
+    if (this.chat.chosenModeId === modeId) {
+      this.chat.answerModeId = modeId;
+      this.chat.chosenModeId = undefined;
     }
-    if (this.modeRequest?.id !== modeId) return;
-    const { refused } = this.modeRequest;
-    this.modeRequest = undefined;
+    if (this.chat.modeRequest?.id !== modeId) return;
+    const { refused } = this.chat.modeRequest;
+    this.chat.modeRequest = undefined;
     // The service did change the mode, so the error that came before was about the answer.
     if (refused) this.answerFailed();
   }
 
   /** The answer failed (`MSG-9`): nothing can answer its requests any more. */
   private answerFailed(): void {
-    if (this.waitingForAnswer) {
-      for (const entry of this.entries) {
+    if (this.chat.waitingForAnswer) {
+      for (const entry of this.chat.entries) {
         if (entry.kind === "agent" && !entry.complete) closeRequests(entry);
       }
     }
-    this.unanswered = undefined;
-    this.waitingForAnswer = false;
+    this.chat.unanswered = undefined;
+    this.chat.waitingForAnswer = false;
   }
 
   /** The answer with this id, created on its first event. */
   private agentEntry(id: string): AgentEntry {
-    return agentEntryIn(this.entries, id);
+    return agentEntryIn(this.chat.entries, id);
   }
 
   /** The end of an answer, by `agent.message.end` or `agent.message.stopped`, closes its requests. */
   private finish(entry: AgentEntry): void {
     entry.complete = true;
     closeRequests(entry);
-    this.waitingForAnswer = false;
-    this.chosenModeId = undefined;
-    if (this.modeRequest?.refused) this.modeRequest = undefined;
+    this.chat.waitingForAnswer = false;
+    this.chat.chosenModeId = undefined;
+    if (this.chat.modeRequest?.refused) this.chat.modeRequest = undefined;
   }
 
   /** A tool call starts, or a known one changes in place (`UI-14`). */
@@ -928,7 +1063,7 @@ export class ServiceConnection {
 
   /** The request with this id in any answer. */
   private request(id: string): RequestItem | undefined {
-    for (const entry of this.entries) {
+    for (const entry of this.chat.entries) {
       if (entry.kind !== "agent") continue;
       for (const item of entry.items) {
         if (item.kind === "request" && item.requestId === id) return item;
@@ -938,6 +1073,7 @@ export class ServiceConnection {
   }
 
   private changed(): void {
+    this.chats.show(this.chat.sessionId);
     const conversation = this.conversation;
     for (const listener of this.listeners) listener(conversation);
   }
@@ -1012,6 +1148,20 @@ function fromTimeline(
     }
   }
   return entries;
+}
+
+/** Tells an entry from every other of its chat, also once the answer it belongs to has ended. */
+function entryKey(entry: TimelineEntry): string {
+  switch (entry.entry) {
+    case "agent":
+      return JSON.stringify([entry.entry, entry.message_id, entry.text]);
+    case "tool":
+      return JSON.stringify([entry.entry, entry.message_id, entry.tool_id]);
+    case "approval":
+      return JSON.stringify([entry.entry, entry.request_id]);
+    default:
+      return JSON.stringify(entry);
+  }
 }
 
 function isOpen(item: AnswerItem): boolean {
