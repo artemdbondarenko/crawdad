@@ -78,6 +78,24 @@ include Codex CLI and is not made or endorsed by OpenAI.
 
 How to build the adapter and start the service with it: [development](docs/development.md#the-codex-adapter).
 
+## Your chats
+
+Crawdad keeps every chat with the agent on the computer where its service runs. The list of chats, and
+each chat as you saw it, outlive a reload of the page, a restart of the service and a reboot. The agent
+remembers a chat it goes on with where its adapter can give the context back; otherwise the chat says
+that it does not.
+
+- The chats are files in `~/.local/share/crawdad/` (or in `$XDG_DATA_HOME/crawdad/`), open to your OS user
+  only: `sessions.json` is the list, and `timelines/` holds the conversations, with commands, paths and
+  output, which may contain secrets.
+- The service shows the chats of the agent and the working folder it was started with. The others stay in
+  the files.
+- Every paired device sees every chat.
+- There is no way yet to delete a chat in Crawdad
+  ([issue 114](https://github.com/artemdbondarenko/crawdad/issues/114)).
+
+The rules are in [Chats](specs/sessions.md).
+
 ## How the project is built
 
 - **Specification first.** Requirements are written down before code. The specification lives in

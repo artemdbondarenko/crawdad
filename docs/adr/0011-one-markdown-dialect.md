@@ -57,7 +57,8 @@ Facts that shape the answer:
    version contains.
 
 5. **The service tells the client the dialect of the conversation.** The service derives the version
-   of the dialect from the contract version the adapter declares and sends it in `session.started`.
+   of the dialect from the contract version the adapter declares and sends it when a connection opens, in
+   `service.ready` since [ADR-0012](0012-session-registry.md).
    The client renders an answer exactly by that version, shows constructs of later versions as text,
    and shows the whole answer as text when it does not know the version. The version never comes from
    the text of an answer and does not change within a session.
