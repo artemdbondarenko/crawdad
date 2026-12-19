@@ -45,4 +45,9 @@ public final class ConnectionRegistry {
     public synchronized List<Connection> connectionsOf(String deviceId) {
         return List.copyOf(byDevice.getOrDefault(deviceId, Set.of()));
     }
+
+    /** A copy of the connections of every device. */
+    public synchronized List<Connection> all() {
+        return byDevice.values().stream().flatMap(Set::stream).toList();
+    }
 }

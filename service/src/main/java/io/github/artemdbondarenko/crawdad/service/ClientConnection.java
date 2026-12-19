@@ -8,6 +8,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.mode.ChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.charset.StandardCharsets;
@@ -17,8 +18,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * The service side of one WebSocket connection, which is one agent session. Passes the user's
@@ -46,11 +49,14 @@ final class ClientConnection {
 
     private final AgentAdapter adapter;
     private final Consumer<String> send;
+    private final NewChatMode newChats;
+    private final Function<String, Optional<String>> setNewChatMode;
     private final ModePolicy modes;
     private final String deviceName;
     private final InstantSource clock;
     private final Instant createdAt;
-    private final ChatMode mode;
+    /** Null until {@link #open}; guarded by {@code this}. */
+    private ChatMode mode;
     private volatile String sessionId;
     private boolean canStop;
 
@@ -69,28 +75,42 @@ final class ClientConnection {
     /** The modes the owner let the agent go on in, by request; of the answer under way ({@code SES-33}). */
     private final Map<String, String> agreedModes = new HashMap<>();
     private boolean answering;
+    /** The mode was reset during the answer under way, so the answer must not go on ({@code SES-35}). */
+    private boolean resetMeanwhile;
     private Instant lastTurnAt;
+    /** The client has been told the id of the session. */
+    private boolean announced;
     /** The connection has closed; guarded by {@code this}. */
     private boolean ended;
 
-    /** {@code deviceName} is for the log; {@code send} delivers one text frame to the client. */
-    ClientConnection(AgentAdapter adapter, ModePolicy modes, String deviceName, InstantSource clock,
-            Consumer<String> send) {
+    /**
+     * {@code setNewChatMode} sets the mode of a new chat for the device of the connection and returns why it did
+     * not, if so; {@code deviceName} is for the log; {@code send} delivers one text frame to the client.
+     */
+    ClientConnection(AgentAdapter adapter, NewChatMode newChats, Function<String, Optional<String>> setNewChatMode,
+            String deviceName, InstantSource clock, Consumer<String> send) {
         this.adapter = adapter;
-        this.modes = modes;
+        this.newChats = newChats;
+        this.setNewChatMode = setNewChatMode;
+        this.modes = newChats.policy();
         this.deviceName = deviceName;
         this.clock = clock;
         this.createdAt = clock.instant();
         this.lastTurnAt = createdAt;
-        this.mode = new ChatMode(modes, clock);
         this.send = send;
     }
 
     /** Tells the client what the agent can do and its modes, starts the session and tells its id. */
     void open() {
         boolean stoppable = adapter.canStop();
-        String startingMode = modes.safe().id();
-        send(new ProtocolMessage.ServiceReady(stoppable, MARKDOWN_VERSION, ModeMessages.of(modes), startingMode, null));
+        String startingMode;
+        synchronized (this) {
+            // Read and kept in one step, so that a reset finds either the old setting gone or this chat (SES-35).
+            startingMode = newChats.id();
+            mode = new ChatMode(modes, startingMode, clock);
+            send(new ProtocolMessage.ServiceReady(stoppable, MARKDOWN_VERSION, ModeMessages.of(modes), startingMode,
+                    null));
+        }
         String id = adapter.startSession(startingMode).id();
         boolean endedMeanwhile;
         synchronized (this) {
@@ -103,7 +123,38 @@ final class ClientConnection {
             adapter.endSession(id);
             return;
         }
-        send(new ProtocolMessage.SessionStarted(id, stoppable));
+        synchronized (this) {
+            send(new ProtocolMessage.SessionStarted(id, stoppable));
+            announced = true;
+            if (!mode.id().equals(startingMode)) {
+                send(new ProtocolMessage.SessionChanged(summary()));
+            }
+        }
+    }
+
+    /** Tells the client the mode of a new chat; one that has not been told any yet gets it from {@link #open}. */
+    synchronized void newChatModeChanged(String modeId) {
+        if (mode != null && !ended) {
+            send(new ProtocolMessage.SettingsChanged(modeId));
+        }
+    }
+
+    /**
+     * Puts a free mode of the chat back to the safe one, because a device was revoked, and stops the answer under
+     * way ({@code SES-35}); false when the mode was not a free one.
+     */
+    synchronized boolean resetMode() {
+        if (mode == null || ended || !mode.reset()) {
+            return false;
+        }
+        if (announced) {
+            send(new ProtocolMessage.SessionChanged(summary()));
+        }
+        if (answering) {
+            resetMeanwhile = true;
+            stopAnswer();
+        }
+        return true;
     }
 
     /** Whether {@link #open} has started the session; before that, frames must wait for it. */
@@ -147,6 +198,11 @@ final class ClientConnection {
             sendError(e.getMessage());
             return;
         }
+        if (message instanceof ProtocolMessage.SettingsNewChatModeSet set) {
+            // An error without a session: it is not about the chat, whose answer may be under way.
+            setNewChatMode.apply(set.modeId()).ifPresent(why -> send(new ProtocolMessage.Error(null, why)));
+            return;
+        }
         if (message.sessionId() == null) {
             // The messages of the list of chats and a new chat's draft_id come with the registry of chats.
             sendError("A message must name the session of this connection");
@@ -162,7 +218,8 @@ final class ClientConnection {
             case ProtocolMessage.TurnStop stop -> stop();
             case ProtocolMessage.SessionModeSet set -> setMode(set.modeId());
             default -> sendError(
-                    "A client may only send user.message, approval.answer, turn.stop and session.mode.set");
+                    "A client may only send user.message, approval.answer, turn.stop, session.mode.set and "
+                            + "settings.new_chat_mode.set");
         }
     }
 
@@ -181,6 +238,7 @@ final class ClientConnection {
                 return;
             }
             answering = true;
+            resetMeanwhile = false;
             lastTurnAt = clock.instant();
         }
         try {
@@ -335,6 +393,10 @@ final class ClientConnection {
             stopRunaway("asked with no option the owner may choose");
             return;
         }
+        if (event instanceof AgentEvent.Start && resetMeanwhile) {
+            // The reset came before the agent had an answer to stop.
+            stopAnswer();
+        }
         send(switch (event) {
             case AgentEvent.Start start -> new ProtocolMessage.AgentMessageStart(sessionId, start.messageId());
             case AgentEvent.Delta delta ->
@@ -390,9 +452,14 @@ final class ClientConnection {
         }).toList();
     }
 
-    /** Stops an answer of an agent that left what the owner agreed to; off this thread, which holds the monitor. */
+    /** Stops an answer of an agent that left what the owner agreed to. */
     private void stopRunaway(String why) {
         LOG.log(Level.WARNING, "The agent {0} in session {1}; its answer is stopped", why, LogText.safe(sessionId));
+        stopAnswer();
+    }
+
+    /** Stops the answer, or ends the session of an agent that cannot; off this thread, which holds the monitor. */
+    private void stopAnswer() {
         boolean stoppable = canStop;
         Thread.ofVirtual().name("crawdad-stop").start(() -> {
             try {

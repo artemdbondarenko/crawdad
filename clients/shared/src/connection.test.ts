@@ -1090,7 +1090,11 @@ describe("the mode of the chat", () => {
 
   it("UI-27: a new chat is in the mode of service.ready, and every text carries it", async () => {
     const { socket, connection } = await connectWithModes();
-    expect(connection.conversation.mode).toEqual({ modes: [ask, sandbox, full], current: ask });
+    expect(connection.conversation.mode).toEqual({
+      modes: [ask, sandbox, full],
+      current: ask,
+      newChat: ask,
+    });
 
     connection.send("hi");
     expect(socket.sent.at(-1)).toEqual({
@@ -1199,6 +1203,37 @@ describe("the mode of the chat", () => {
 
     expect(connection.conversation.mode?.current.id).toBe("sandbox");
     expect(connection.conversation.mode?.answering).toBeUndefined();
+  });
+
+  it("UI-32: the mode of new chats is shown once confirmed and leaves the chat alone", async () => {
+    const { socket, connection } = await connectWithModes();
+    expect(connection.setNewChatMode("ask")).toBe(false);
+    expect(connection.setNewChatMode("full")).toBe(false);
+    expect(connection.setNewChatMode("sandbox")).toBe(true);
+    expect(socket.sent).toEqual([{ type: "settings.new_chat_mode.set", mode_id: "sandbox" }]);
+    expect(connection.conversation.mode?.newChat.id).toBe("ask");
+    expect(connection.conversation.canSend).toBe(true);
+
+    socket.receive({ type: "settings.changed", new_chat_mode: "sandbox" });
+    expect(connection.conversation.mode).toMatchObject({
+      current: { id: "ask" },
+      newChat: { id: "sandbox" },
+    });
+
+    socket.drop();
+    expect(connection.setNewChatMode("ask")).toBe(false);
+  });
+
+  it("UI-7: an error that names no chat leaves the answer and a change of the mode alone", async () => {
+    const { socket, connection } = await connectWithModes();
+    connection.send("hi");
+    socket.receive(start("m1"));
+    connection.setMode("sandbox");
+    socket.receive({ type: "error", message: "The mode of new chats could not be saved" });
+
+    expect(connection.conversation.entries.at(-1)).toMatchObject({ kind: "error" });
+    expect(connection.conversation).toMatchObject({ canSend: false, canStop: true });
+    expect(connection.setMode("sandbox")).toBe(false);
   });
 
   it("SES-27: a new connection starts in the mode of a new chat again", async () => {

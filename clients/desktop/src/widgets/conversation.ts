@@ -189,6 +189,7 @@ function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): H
           confirmElement(
             doc,
             mode,
+            `Switch to ${mode.label}`,
             () => choices.confirm(part.requestId, option.id),
             () => choices.cancel(),
           ),

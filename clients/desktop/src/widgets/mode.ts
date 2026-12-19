@@ -8,14 +8,18 @@ import {
 import { button, confirmElement, propertiesElement } from "./mode-parts";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
+/** Whose mode the open list changes. */
+type Target = "chat" | "new-chat";
+
 /**
- * `mode`: the mode of the chat and the list to change it (`UI-27`–`UI-30`). It is drawn again only when
+ * `mode`: the mode of the chat and the list to change it (`UI-27`–`UI-30`), and in the open list the mode of
+ * new chats with a list of its own (`UI-32`). It is drawn again only when
  * something it shows has changed, so the parts of an answer do not take the focus from its buttons.
  */
 export class ModeWidget extends Widget {
   private readonly box = this.ownerDocument.createElement("section");
   private connection: ChatConnection | undefined;
-  private open = false;
+  private open: Target | undefined;
   /** The free mode the owner chose and has not confirmed yet (`UI-29`). */
   private confirming: string | undefined;
   private drawn = "";
@@ -39,14 +43,8 @@ export class ModeWidget extends Widget {
 
   private parts(mode: ChatMode, connected: boolean): HTMLElement[] {
     const doc = this.ownerDocument;
-    const { current, answering, modes } = mode;
-    const line = doc.createElement("p");
-    line.dataset["role"] = "mode-line";
-    const label = doc.createElement("strong");
-    label.dataset["role"] = "mode-label";
-    if (isFree(current)) label.dataset["free"] = "";
-    label.textContent = current.label;
-    line.append("Mode: ", label);
+    const { current, answering, modes, newChat } = mode;
+    const line = this.line("mode", "Mode: ", current);
     const parts: HTMLElement[] = [line];
 
     if (answering) {
@@ -62,15 +60,44 @@ export class ModeWidget extends Widget {
     }
     const change = button(doc, this.open ? "Close" : "Change", () => {
       if (this.open) this.close();
-      else this.open = true;
+      else this.open = "chat";
       this.redraw();
     });
     change.dataset["role"] = "mode-change";
-    change.setAttribute("aria-expanded", String(this.open));
+    change.setAttribute("aria-expanded", String(this.open !== undefined));
     change.disabled = !connected;
     line.append(" ", change);
-    if (this.open) parts.push(this.list(modes, current));
+    if (!this.open) return parts;
+
+    const forNew = this.open === "new-chat";
+    const newLine = this.line(
+      "new-chat-mode",
+      "New chats with this agent in this folder: ",
+      newChat,
+    );
+    const changeNew = button(doc, forNew ? "Back" : "Change", () => {
+      this.open = forNew ? "chat" : "new-chat";
+      this.confirming = undefined;
+      this.redraw();
+    });
+    changeNew.dataset["role"] = "new-chat-mode-change";
+    changeNew.setAttribute("aria-expanded", String(forNew));
+    newLine.append(" ", changeNew);
+    // The list stands under the line of the mode it changes.
+    if (forNew) parts.push(newLine, this.list(modes, newChat));
+    else parts.push(this.list(modes, current), newLine);
     return parts;
+  }
+
+  private line(role: string, text: string, mode: Mode): HTMLElement {
+    const line = this.ownerDocument.createElement("p");
+    line.dataset["role"] = `${role}-line`;
+    const label = this.ownerDocument.createElement("strong");
+    label.dataset["role"] = `${role}-label`;
+    if (isFree(mode)) label.dataset["free"] = "";
+    label.textContent = mode.label;
+    line.append(text, label);
+    return line;
   }
 
   private list(modes: readonly Mode[], current: Mode): HTMLElement {
@@ -101,6 +128,9 @@ export class ModeWidget extends Widget {
           confirmElement(
             doc,
             mode,
+            this.open === "new-chat"
+              ? `Start new chats in ${mode.label}`
+              : `Switch to ${mode.label}`,
             () => this.set(mode),
             () => {
               this.confirming = undefined;
@@ -115,8 +145,9 @@ export class ModeWidget extends Widget {
   }
 
   private choose(mode: Mode): void {
-    if (mode.id === this.connection?.conversation.mode?.current.id) {
-      this.close();
+    const modes = this.connection?.conversation.mode;
+    if (mode.id === (this.open === "new-chat" ? modes?.newChat : modes?.current)?.id) {
+      this.done();
     } else if (isFree(mode)) {
       this.confirming = mode.id;
     } else {
@@ -127,12 +158,26 @@ export class ModeWidget extends Widget {
   }
 
   private set(mode: Mode): void {
-    if (this.connection?.setMode(mode.id)) this.close();
+    const sent =
+      this.open === "new-chat"
+        ? this.connection?.setNewChatMode(mode.id)
+        : this.connection?.setMode(mode.id);
+    if (sent) this.done();
     this.redraw();
   }
 
+  /** After a choice for new chats the owner is back at the chat, where the line shows what is set. */
+  private done(): void {
+    if (this.open === "new-chat") {
+      this.open = "chat";
+      this.confirming = undefined;
+    } else {
+      this.close();
+    }
+  }
+
   private close(): void {
-    this.open = false;
+    this.open = undefined;
     this.confirming = undefined;
   }
 

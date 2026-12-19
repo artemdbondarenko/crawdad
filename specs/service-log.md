@@ -138,6 +138,7 @@ Covers: `LOG-3`.
 | The working folder is no longer trusted | INFO | adapter, working folder, why: changed, another folder, revoked device or not listed; number of items and fingerprint when listed | — | `TRUST-5`, `TRUST-11` |
 | Trust is taken back | INFO | number of folders, at revocation or at start | — | `TRUST-10` |
 | The file of the modes of new chats or of trusted folders cannot be used | WARNING | file, why | — | `SES-34`, `TRUST-9` |
+| The mode of a new chat, or a reset of free modes, cannot be saved | WARNING | the failure | — | `SES-34`, `SES-35` |
 | Trust taken back cannot be saved | WARNING | the failure | — | `TRUST-10` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
@@ -169,4 +170,4 @@ Covers: `LOG-3`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LOG-2` | The events of chats (`SES-*`) are not written: there are no chats. | #108 |
-| `LOG-2` | Of the events of modes, only the modes at start and a change of the mode of a chat are written; the events of trust are not: there are none. | #128 |
+| `LOG-2` | The events of trust are not written: there are none. | #128 |

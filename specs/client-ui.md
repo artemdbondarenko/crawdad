@@ -115,7 +115,7 @@ Covers: `PAGE-3`.
   | `new-chat` | **New chat** (`UI-16`) | — |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
-  | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`) | `data-role="mode"`, see `STYLE-4` |
+  | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`) | `data-role="chat"`, `data-role="stop"` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
@@ -199,6 +199,7 @@ Covers: `PAGE-3`.
   | `data-run` | a mark in the details (`UI-12`) | the kind of the run |
   | `data-role="option-mode"` | the mode an option of a request changes to (`UI-31`) | — |
   | `data-role="mode-label"`, `"mode-next"`, `"mode-change"` | the mode of the chat, the line of `UI-30`, the button that opens the list | — |
+  | `data-role="new-chat-mode-line"`, `"new-chat-mode-label"`, `"new-chat-mode-change"` | the mode of new chats in the open list (`UI-32`), its label, the button that opens its list | — |
   | `data-role="mode-list"`, `data-mode` | the list of modes, a mode in it | the id of the mode |
   | `data-role="mode-choice"`, `"mode-description"`, `"mode-properties"`, `"mode-unavailable"` | parts of a mode in the list | — |
   | `data-free` | the label or the button of a mode | present for a free mode |

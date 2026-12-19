@@ -29,6 +29,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.nio.charset.StandardCharsets;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -56,8 +57,8 @@ class ClientConnectionTest {
     /** Opens the connection; {@code canStop} is what the adapter says about stopping. */
     private void open(boolean canStop) {
         adapter.canStop = canStop;
-        connection = new ClientConnection(adapter, Endpoints.safeModes(adapter), "laptop", InstantSource.system(),
-                sent::add);
+        connection = new ClientConnection(adapter, Endpoints.safeModes(adapter),
+                modeId -> Optional.empty(), "laptop", InstantSource.system(), sent::add);
         connection.open();
     }
 
@@ -526,8 +527,10 @@ class ClientConnectionTest {
         connection.receive(ProtocolCodec.write(new AgentApprovalClosed(SESSION, "m1", "r1")));
 
         assertThat(errors()).containsExactly(
-                "A client may only send user.message, approval.answer, turn.stop and session.mode.set",
-                "A client may only send user.message, approval.answer, turn.stop and session.mode.set");
+                "A client may only send user.message, approval.answer, turn.stop, session.mode.set and "
+                        + "settings.new_chat_mode.set",
+                "A client may only send user.message, approval.answer, turn.stop, session.mode.set and "
+                        + "settings.new_chat_mode.set");
         assertThat(adapter.texts).isEmpty();
     }
 

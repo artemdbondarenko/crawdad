@@ -15,6 +15,8 @@ import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry.Unusable
 import io.github.artemdbondarenko.crawdad.service.log.LogLine;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
@@ -46,6 +48,7 @@ import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
+import java.time.InstantSource;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -172,6 +175,23 @@ public final class CrawdadService {
         return agent;
     }
 
+    /**
+     * The mode of a new chat, once a reset that an earlier run could not save is done ({@code SES-35}); says in the
+     * log when the owner set one that is not available now ({@code SES-32}).
+     */
+    private static NewChatMode newChatMode(ModePolicy modes, AgentAdapters.Chosen agent, DataDirectory data,
+            DeviceRegistry devices) throws IOException {
+        NewChatMode newChats = new NewChatMode(modes, NewChatModeStore.in(data), agent.name(),
+                agent.workingDirectory(), InstantSource.system());
+        int reset = devices.lastRevocation().map(newChats::reset).orElse(0);
+        if (reset > 0) {
+            LOG.log(Level.INFO, "Free modes were reset at start: {0} settings", String.valueOf(reset));
+        }
+        newChats.notInForce().ifPresent(set -> LOG.log(Level.INFO,
+                "The mode of new chats, {0}, is not available; the safe one is taken", LogText.safe(set)));
+        return newChats;
+    }
+
     /** Stops a server that started before the start failed; its control socket goes with it. */
     private static void stopAfterFailedStart(CrawdadServer server, Exception failure) {
         try {
@@ -258,13 +278,14 @@ public final class CrawdadService {
                             .map(reason -> "not available: " + reason.name().toLowerCase(Locale.ROOT))
                             .orElse("available") + ")")
                     .collect(Collectors.joining(", ")));
+            NewChatMode newChats = newChatMode(modes, agent, data, devices);
             Optional<OwnPackage> ui = UiPackages.choose(data.ui());
             ConnectionRegistry connections = new ConnectionRegistry();
             PairingCodes codes = new PairingCodes();
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
-                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, modes);
+                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats);
             } catch (Exception e) {
                 control.close();
                 throw e;

@@ -17,16 +17,21 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOptio
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -42,16 +47,26 @@ class ModeConversationTest {
 
     private final RecordingAgent agent = new RecordingAgent();
     private final List<ProtocolMessage> sent = new CopyOnWriteArrayList<>();
+    private final List<String> asked = new CopyOnWriteArrayList<>();
+    private NewChatMode newChats;
+    private String refusal;
     private ClientConnection connection;
     private String session;
 
     /** A connection of a service that works in {@code workdir} and keeps its data in {@code /no/data}. */
     private void open(String workdir) {
-        ModePolicy modes = new ModePolicy(agent.modes(), Path.of(workdir), Path.of("/no/data"), Path.of("/no/home"));
-        connection = new ClientConnection(agent, modes, "laptop", () -> AT,
-                frame -> sent.add(ProtocolCodec.read(frame)));
+        create(workdir);
         connection.open();
         session = sent.getLast().sessionId();
+    }
+
+    private void create(String workdir) {
+        ModePolicy modes = new ModePolicy(agent.modes(), Path.of(workdir), Path.of("/no/data"), Path.of("/no/home"));
+        newChats = Endpoints.newChats(modes);
+        connection = new ClientConnection(agent, newChats, modeId -> {
+            asked.add(modeId);
+            return Optional.ofNullable(refusal);
+        }, "laptop", () -> AT, frame -> sent.add(ProtocolCodec.read(frame)));
     }
 
     @Test
@@ -299,6 +314,123 @@ class ModeConversationTest {
         assertThat(sent).noneMatch(AgentApprovalRequest.class::isInstance);
     }
 
+    @Test
+    @Tag("SES-27")
+    void aChatStartsInTheModeOfANewChat() throws Exception {
+        create("/no/work");
+        // Nothing to tell or to reset before the connection has read the setting.
+        connection.newChatModeChanged("sandbox");
+        assertThat(connection.resetMode()).isFalse();
+        assertThat(sent).isEmpty();
+        newChats.set("sandbox", "d1");
+
+        connection.open();
+        session = sent.getLast().sessionId();
+        say("hi", "sandbox");
+
+        assertThat(((ServiceReady) sent.getFirst()).newChatMode()).isEqualTo("sandbox");
+        assertThat(agent.startModes).containsExactly("sandbox");
+        assertThat(agent.turnModes).containsExactly("sandbox");
+        assertThat(agent.calls).containsExactly("turn");
+    }
+
+    @Test
+    @Tag("SES-34")
+    void theModeOfANewChatIsSetWithoutTouchingTheChat() {
+        open("/no/work");
+        sent.clear();
+
+        connection.receive(ProtocolCodec.write(new SettingsNewChatModeSet("sandbox")));
+        assertThat(asked).containsExactly("sandbox");
+        assertThat(sent).isEmpty();
+        refusal = "no";
+        connection.receive(ProtocolCodec.write(new SettingsNewChatModeSet("sandbox")));
+        connection.newChatModeChanged("sandbox");
+
+        assertThat(sent).containsExactly(new ProtocolMessage.Error(null, "no"), new SettingsChanged("sandbox"));
+        say("hi", "ask");
+        assertThat(agent.turnModes).containsExactly("ask");
+    }
+
+    @Test
+    @Tag("SES-35")
+    void aResetTakesTheFreeModeBackAndStopsTheAnswer() throws Exception {
+        open("/no/work");
+        assertThat(connection.resetMode()).isFalse();
+        setMode("sandbox");
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            assertThat(connection.resetMode()).isTrue();
+        };
+
+        say("hi", "sandbox");
+
+        assertThat(agent.stopped.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(((SessionChanged) sent.getLast()).summary().modeId()).isEqualTo("ask");
+        // A text that was on its way in the free mode does not run.
+        say("again", "sandbox");
+        assertThat(errors()).containsExactly("The mode of the chat has changed; check it and send the text again");
+        assertThat(agent.turnModes).containsExactly("sandbox");
+    }
+
+    @Test
+    @Tag("SES-35")
+    void aResetBeforeTheAgentHasAnAnswerToStopStopsItOnceItStarts() throws Exception {
+        open("/no/work");
+        setMode("sandbox");
+        agent.script = listener -> {
+            connection.resetMode();
+            awaitStops(1);
+            listener.accept(new AgentEvent.Start("m1"));
+        };
+        say("hi", "sandbox");
+        awaitStops(2);
+
+        agent.script = listener -> listener.accept(new AgentEvent.Start("m2"));
+        say("again", "ask");
+        Thread.sleep(100);
+        assertThat(agent.stops).hasValue(2);
+    }
+
+    @Test
+    @Tag("SES-35")
+    void aResetWithNoAnswerUnderWayStopsNothing() throws Exception {
+        open("/no/work");
+        setMode("sandbox");
+
+        assertThat(connection.resetMode()).isTrue();
+        assertThat(agent.stopped.await(100, TimeUnit.MILLISECONDS)).isFalse();
+
+        setMode("sandbox");
+        connection.end();
+        assertThat(connection.resetMode()).isFalse();
+        sent.clear();
+        connection.newChatModeChanged("ask");
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-35")
+    void aResetWhileTheSessionStartsIsToldAfterTheSession() throws Exception {
+        create("/no/work");
+        newChats.set("sandbox", "d1");
+        agent.whileStarting = () -> connection.resetMode();
+
+        connection.open();
+
+        assertThat(sent).hasSize(3);
+        assertThat(sent.get(1)).isInstanceOf(ProtocolMessage.SessionStarted.class);
+        assertThat(((SessionChanged) sent.get(2)).summary().modeId()).isEqualTo("ask");
+    }
+
+    private void awaitStops(int count) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (agent.stops.get() < count) {
+            assertThat(System.nanoTime()).as("waiting for stop " + count).isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
     private void setMode(String modeId) {
         connection.receive(ProtocolCodec.write(new SessionModeSet(session, modeId)));
     }
@@ -361,6 +493,9 @@ class ModeConversationTest {
         final List<String> turnModes = new CopyOnWriteArrayList<>();
         final CountDownLatch stopped = new CountDownLatch(1);
         volatile Consumer<Consumer<AgentEvent>> script;
+        final List<String> startModes = new CopyOnWriteArrayList<>();
+        final AtomicInteger stops = new AtomicInteger();
+        volatile Runnable whileStarting = () -> {};
         volatile boolean dropFails;
         volatile boolean canStop = true;
         final CountDownLatch ended = new CountDownLatch(1);
@@ -372,6 +507,8 @@ class ModeConversationTest {
 
         @Override
         public SessionStart startSession(String modeId) {
+            startModes.add(modeId);
+            whileStarting.run();
             return fake.startSession(modeId);
         }
 
@@ -407,6 +544,7 @@ class ModeConversationTest {
 
         @Override
         public void stop(String sessionId) {
+            stops.incrementAndGet();
             stopped.countDown();
             fake.stop(sessionId);
         }
