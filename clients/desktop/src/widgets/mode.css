@@ -3,6 +3,7 @@
  * every widget it takes its values from the tokens of base (STYLE-3).
  */
 [data-role="mode-line"],
+[data-role="new-chat-mode-line"],
 [data-role="mode-next"],
 [data-role="mode-description"],
 [data-role="mode-unavailable"],
@@ -13,6 +14,7 @@
 
 /* A mode that lets something go without the owner stands out from a safe one. */
 [data-role="mode-label"][data-free],
+[data-role="new-chat-mode-label"][data-free],
 [data-role="mode-choice"][data-free] {
   color: var(--cd-color-notice);
 }

@@ -37,9 +37,10 @@ class FakeConnection implements ChatConnection {
     entries: [],
     canSend: true,
     canStop: false,
-    mode: { modes: [ASK, SANDBOX, FULL], current: ASK },
+    mode: { modes: [ASK, SANDBOX, FULL], current: ASK, newChat: ASK },
   };
   readonly set: string[] = [];
+  readonly setForNew: string[] = [];
   readonly answers: Array<[string, string]> = [];
   private readonly listeners = new Set<(conversation: Conversation) => void>();
 
@@ -60,6 +61,10 @@ class FakeConnection implements ChatConnection {
   }
   setMode(modeId: string): boolean {
     this.set.push(modeId);
+    return true;
+  }
+  setNewChatMode(modeId: string): boolean {
+    this.setForNew.push(modeId);
     return true;
   }
   change(update: Partial<Conversation>): void {
@@ -98,7 +103,7 @@ describe("the mode widget", () => {
     expect(role("mode-label").dataset["free"]).toBeUndefined();
     expect(root.querySelector("cd-mode")?.nextElementSibling?.tagName).toBe("CD-COMPOSER");
 
-    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX } });
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, newChat: ASK } });
     expect(role("mode-label").textContent).toBe("Sandbox");
     expect(role("mode-label").dataset["free"]).toBe("");
   });
@@ -139,7 +144,7 @@ describe("the mode widget", () => {
 
   it("UI-28: the one mode of an agent without modes cannot be changed", () => {
     const only: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, safe: false };
-    connection.change({ mode: { modes: [only], current: only } });
+    connection.change({ mode: { modes: [only], current: only, newChat: only } });
 
     expect(has("mode-change")).toBe(false);
     expect(role("mode-properties").textContent).toBe("The agent may do anything without asking.");
@@ -162,7 +167,7 @@ describe("the mode widget", () => {
   });
 
   it("UI-29: a safe mode needs no confirmation", () => {
-    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX } });
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, newChat: ASK } });
     role("mode-change").click();
     choose("ask");
 
@@ -179,10 +184,12 @@ describe("the mode widget", () => {
   });
 
   it("UI-30: tells the mode of the answer under way and of the next message", () => {
-    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, answering: ASK } });
+    connection.change({
+      mode: { modes: [ASK, SANDBOX], current: SANDBOX, answering: ASK, newChat: ASK },
+    });
     expect(role("mode-next").textContent).toBe("Now: Ask. From the next message: Sandbox.");
 
-    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX } });
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, newChat: ASK } });
     expect(has("mode-next")).toBe(false);
   });
 
@@ -199,10 +206,69 @@ describe("the mode widget", () => {
 
   it("UI-11: labels and descriptions are text", () => {
     const markup = { ...ASK, label: "<b>A</b>", description: "<img src=x>" };
-    connection.change({ mode: { modes: [markup, SANDBOX], current: markup } });
+    connection.change({ mode: { modes: [markup, SANDBOX], current: markup, newChat: markup } });
     role("mode-change").click();
     expect(role("mode").querySelector("b, img")).toBeNull();
     expect(role("mode-label").textContent).toBe("<b>A</b>");
+  });
+});
+
+describe("the mode of new chats", () => {
+  const openNewChats = (): void => {
+    role("mode-change").click();
+    role("new-chat-mode-change").click();
+  };
+
+  it("UI-32: stands in the open list and says what it holds for", () => {
+    expect(has("new-chat-mode-line")).toBe(false);
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: ASK, newChat: SANDBOX } });
+    role("mode-change").click();
+
+    expect(role("new-chat-mode-line").textContent).toBe(
+      "New chats with this agent in this folder: Sandbox Change",
+    );
+    expect(role("new-chat-mode-label").dataset["free"]).toBe("");
+    expect(role("mode-choice", item("ask")).getAttribute("aria-current")).toBe("true");
+
+    role("new-chat-mode-change").click();
+    expect(role("mode-choice", item("sandbox")).getAttribute("aria-current")).toBe("true");
+    expect(role("mode-choice", item("ask")).hasAttribute("aria-current")).toBe(false);
+  });
+
+  it("UI-32: a free mode is sent only once the owner confirms, and the chat is left alone", () => {
+    openNewChats();
+    choose("sandbox");
+    expect(connection.setForNew).toEqual([]);
+    expect(role("mode-confirm-title").textContent).toBe("Start new chats in Sandbox?");
+    expect(role("mode-warnings").children).toHaveLength(2);
+
+    role("mode-confirm-yes").click();
+    expect(connection.setForNew).toEqual(["sandbox"]);
+    expect(connection.set).toEqual([]);
+    // Back at the list of the chat, where the line tells what is set.
+    expect(role("new-chat-mode-change").textContent).toBe("Change");
+    expect(has("mode-confirm")).toBe(false);
+  });
+
+  it("UI-32: going from one list to the other drops a choice that was not confirmed", () => {
+    role("mode-change").click();
+    choose("sandbox");
+    role("new-chat-mode-change").click();
+    expect(has("mode-confirm")).toBe(false);
+
+    choose("sandbox");
+    role("new-chat-mode-change").click();
+    expect(has("mode-confirm")).toBe(false);
+    expect(connection.set).toEqual([]);
+    expect(connection.setForNew).toEqual([]);
+  });
+
+  it("UI-32: choosing the mode that is set already sends nothing", () => {
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, newChat: ASK } });
+    openNewChats();
+    choose("ask");
+    expect(connection.setForNew).toEqual([]);
+    expect(role("new-chat-mode-change").textContent).toBe("Change");
   });
 });
 

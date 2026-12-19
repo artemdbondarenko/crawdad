@@ -18,8 +18,12 @@ class ChatModeTest {
     private Instant now = Instant.parse("2026-12-19T10:00:00Z");
 
     private ChatMode mode(String workdir) {
+        return mode(workdir, "ask");
+    }
+
+    private ChatMode mode(String workdir, String start) {
         ModePolicy policy = new ModePolicy(MODES, Path.of(workdir), Path.of("/no/data"), Path.of("/no/home"));
-        return new ChatMode(policy, () -> now);
+        return new ChatMode(policy, start, () -> now);
     }
 
     @Test
@@ -34,6 +38,47 @@ class ChatModeTest {
         assertThat(mode.hasGrantsToDrop()).isFalse();
         assertThat(mode.set("sandbox")).isEqualTo(Outcome.CHANGED);
         assertThat(mode.id()).isEqualTo("sandbox");
+    }
+
+    @Test
+    @Tag("SES-27")
+    @Tag("SES-32")
+    void startsInTheModeOfANewChatUnlessThatIsNotAvailable() {
+        assertThat(mode("/no/work", "sandbox").id()).isEqualTo("sandbox");
+        assertThat(mode("/no", "sandbox").id()).isEqualTo("ask");
+    }
+
+    @Test
+    @Tag("SES-35")
+    @Tag("SES-29")
+    void aResetTakesAFreeModeBackPastTheLimitAndDropsTheGrants() {
+        ChatMode mode = mode("/no/work");
+        assertThat(mode.reset()).isFalse();
+        assertThat(mode.hasGrantsToDrop()).isFalse();
+        for (int change = 0; change < 5; change++) {
+            mode.set(change % 2 == 0 ? "sandbox" : "ask");
+        }
+        mode.grantsDropped(mode.changes());
+
+        assertThat(mode.reset()).isTrue();
+
+        assertThat(mode.id()).isEqualTo("ask");
+        assertThat(mode.hasGrantsToDrop()).isTrue();
+        // The reset is not one of the owner's changes.
+        assertThat(mode.set("sandbox")).isEqualTo(Outcome.CHANGED);
+        assertThat(mode.reset()).isTrue();
+    }
+
+    @Test
+    @Tag("SES-35")
+    @Tag("ADAPTER-38")
+    void theOneModeOfAnAdapterThatReportsNoneIsNotReset() {
+        ModePolicy policy = new ModePolicy(List.of(Mode.AS_SET_UP), Path.of("/no/work"), Path.of("/no/data"),
+                Path.of("/no/home"));
+        ChatMode mode = new ChatMode(policy, null, () -> now);
+
+        assertThat(mode.reset()).isFalse();
+        assertThat(mode.id()).isEqualTo(Mode.AS_SET_UP.id());
     }
 
     @Test

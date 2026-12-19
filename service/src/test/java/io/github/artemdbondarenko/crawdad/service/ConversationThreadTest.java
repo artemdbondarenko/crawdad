@@ -20,6 +20,7 @@ import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import java.lang.reflect.Proxy;
 import java.time.InstantSource;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -298,8 +299,8 @@ class ConversationThreadTest {
     void aSessionThatStartsAfterTheConnectionClosedIsEndedAtOnce() {
         WaitingAgent agent = new WaitingAgent();
         List<String> sent = new CopyOnWriteArrayList<>();
-        ClientConnection connection = new ClientConnection(agent, Endpoints.safeModes(agent), "laptop",
-                InstantSource.system(), sent::add);
+        ClientConnection connection = new ClientConnection(agent, Endpoints.safeModes(agent),
+                modeId -> Optional.empty(), "laptop", InstantSource.system(), sent::add);
 
         connection.end();
         connection.open();

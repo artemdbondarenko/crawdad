@@ -43,6 +43,9 @@ class FakeConnection implements ChatConnection {
   setMode(): boolean {
     return true;
   }
+  setNewChatMode(): boolean {
+    return true;
+  }
 
   stop(): boolean {
     this.stops++;

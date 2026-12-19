@@ -7,11 +7,12 @@ export function propertiesElement(doc: Document, mode: Mode): HTMLUListElement {
 
 /**
  * The warning before a free mode (`UI-29`), with one button that goes on and one that does not; it
- * sends nothing by itself.
+ * sends nothing by itself. `action` names what the owner confirms.
  */
 export function confirmElement(
   doc: Document,
   mode: Mode,
+  action: string,
   confirm: () => void,
   cancel: () => void,
 ): HTMLElement {
@@ -19,8 +20,8 @@ export function confirmElement(
   box.dataset["role"] = "mode-confirm";
   const title = doc.createElement("p");
   title.dataset["role"] = "mode-confirm-title";
-  title.textContent = `Switch to ${mode.label}?`;
-  const yes = button(doc, `Switch to ${mode.label}`, confirm);
+  title.textContent = `${action}?`;
+  const yes = button(doc, action, confirm);
   yes.dataset["role"] = "mode-confirm-yes";
   const no = button(doc, "Cancel", cancel);
   no.dataset["role"] = "mode-confirm-no";

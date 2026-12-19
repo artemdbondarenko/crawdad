@@ -10,6 +10,8 @@ import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.log.WarningAggregator;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler.KeyedDevice;
@@ -44,6 +46,7 @@ import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Comparator;
 import java.util.List;
@@ -54,6 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.eclipse.jetty.http.HttpField;
@@ -197,19 +201,19 @@ public final class CrawdadServer {
     /** Null without {@code --host}. */
     private final Network network;
     private final AgentAdapter adapter;
-    private final ModePolicy modes;
+    private final NewChatMode newChats;
     private final DeviceRegistry devices;
     private final ConnectionRegistry connections;
     private final Heartbeat heartbeat;
     private final WarningAggregator refusals = new WarningAggregator(LOG);
 
     private CrawdadServer(Server server, ServerConnector loopback, Network network, AgentAdapter adapter,
-            ModePolicy modes, DeviceRegistry devices, ConnectionRegistry connections, Heartbeat heartbeat) {
+            NewChatMode newChats, DeviceRegistry devices, ConnectionRegistry connections, Heartbeat heartbeat) {
         this.server = server;
         this.loopback = loopback;
         this.network = network;
         this.adapter = adapter;
-        this.modes = modes;
+        this.newChats = newChats;
         this.devices = devices;
         this.connections = connections;
         this.heartbeat = heartbeat;
@@ -295,15 +299,19 @@ public final class CrawdadServer {
     }
 
     /** For a start that does not say where the data of the service is: no free mode is available. */
-    private static ModePolicy noFreeModes(AgentAdapter adapter) {
+    private static NewChatMode noFreeModes(AgentAdapter adapter) {
         Path anywhere = Path.of("").toAbsolutePath();
-        return new ModePolicy(Mode.checked(adapter.modes()), anywhere, anywhere, anywhere);
+        return new NewChatMode(new ModePolicy(Mode.checked(adapter.modes()), anywhere, anywhere, anywhere),
+                NewChatModeStore.inMemory(), "", anywhere, InstantSource.system());
     }
 
-    /** As the others, with {@code modes}: which modes of {@code adapter} the owner can choose ({@code SES-31}). */
+    /**
+     * As the others, with {@code newChats}: the modes of {@code adapter} the owner can choose ({@code SES-31}) and the
+     * one of a new chat. From now on a revocation in {@code devices} resets the free ones ({@code SES-35}).
+     */
     static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
-            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui, ModePolicy modes) throws Exception {
+            PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui, NewChatMode newChats) throws Exception {
         boolean hasNetworkAddress = !config.host().equals(ServiceConfig.DEFAULT_HOST);
         if (hasNetworkAddress != certificate.isPresent()) {
             throw new IllegalArgumentException(hasNetworkAddress
@@ -321,8 +329,9 @@ public final class CrawdadServer {
         if (certificate.isPresent()) {
             network = addNetwork(server, config, certificate.get());
         }
-        CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, modes, devices,
+        CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, newChats, devices,
                 connections, heartbeat);
+        devices.whenRevoked(crawdad::resetModes);
 
         ResourceHandler files = new ResourceHandler();
         Resource root = ResourceFactory.of(files).newClassLoaderResource(staticRoot);
@@ -631,7 +640,8 @@ public final class CrawdadServer {
             if (found.isPresent()) {
                 device = found.get().device();
                 recordLogin(device, address, request.getHeaders().get(HttpHeader.USER_AGENT));
-                endpoint = new Endpoint(adapter, modes, connections, device, server.getScheduler(), heartbeat);
+                endpoint = new Endpoint(adapter, newChats, this::setNewChatMode, connections, device,
+                        server.getScheduler(), heartbeat);
                 connections.register(device.id(), endpoint);
             }
         }
@@ -642,6 +652,59 @@ public final class CrawdadServer {
         }
         LOG.log(Level.INFO, "Device connected: {0} from {1}", LogText.safe(device.name()), LogText.safe(address));
         return endpoint;
+    }
+
+    /**
+     * Sets the mode of a new chat as {@code device} asked and tells every connection ({@code SES-34}); returns why
+     * not, if so. It holds the registry's monitor: a device revoked meanwhile cannot undo the reset of
+     * {@link #resetModes}.
+     */
+    private Optional<String> setNewChatMode(Device device, String modeId) {
+        synchronized (devices) {
+            if (!devices.isActive(device.id())) {
+                return Optional.of("The device is not paired any more");
+            }
+            if (!newChats.available(modeId)) {
+                return Optional.of("The mode is not available: " + modeId);
+            }
+            String before = newChats.id();
+            try {
+                if (!newChats.set(modeId, device.id())) {
+                    return Optional.empty();
+                }
+            } catch (IOException e) {
+                LOG.log(Level.WARNING, "The mode of new chats cannot be saved: " + LogText.cause(e));
+                return Optional.of("The mode of new chats could not be saved");
+            }
+            LOG.log(Level.INFO, "The mode of new chats changed from {0} to {1} on {2}", before, modeId,
+                    LogText.safe(device.name()));
+            endpoints().forEach(endpoint -> endpoint.newChatModeChanged(modeId));
+            return Optional.empty();
+        }
+    }
+
+    /** Puts every free mode back to the safe one ({@code SES-35}); called under the registry's monitor. */
+    private void resetModes(Instant revokedAt) {
+        String before = newChats.id();
+        int settings = newChats.reset(revokedAt);
+        String after = newChats.id();
+        int chats = 0;
+        for (Endpoint endpoint : endpoints()) {
+            if (!after.equals(before)) {
+                endpoint.newChatModeChanged(after);
+            }
+            if (endpoint.resetMode()) {
+                chats++;
+            }
+        }
+        if (chats + settings > 0) {
+            LOG.log(Level.INFO, "Free modes were reset after a device was revoked: {0} chats, {1} settings",
+                    String.valueOf(chats), String.valueOf(settings));
+        }
+    }
+
+    private List<Endpoint> endpoints() {
+        return connections.all().stream().filter(Endpoint.class::isInstance).map(Endpoint.class::cast).toList();
     }
 
     /** The last login is for the owner to read; a disk that fails to keep it does not cost the connection. */
@@ -708,7 +771,8 @@ public final class CrawdadServer {
         private record PendingClose(int statusCode, String reason) {}
 
         private final AgentAdapter adapter;
-        private final ModePolicy modes;
+        private final NewChatMode newChats;
+        private final BiFunction<Device, String, Optional<String>> setNewChatMode;
         private final ConnectionRegistry connections;
         private final Device device;
         private final Scheduler scheduler;
@@ -729,10 +793,12 @@ public final class CrawdadServer {
         private final ExecutorService conversation =
                 Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-conversation").factory());
 
-        Endpoint(AgentAdapter adapter, ModePolicy modes, ConnectionRegistry connections, Device device,
-                Scheduler scheduler, Heartbeat heartbeat) {
+        Endpoint(AgentAdapter adapter, NewChatMode newChats,
+                BiFunction<Device, String, Optional<String>> setNewChatMode, ConnectionRegistry connections,
+                Device device, Scheduler scheduler, Heartbeat heartbeat) {
             this.adapter = adapter;
-            this.modes = modes;
+            this.newChats = newChats;
+            this.setNewChatMode = setNewChatMode;
             this.connections = connections;
             this.device = device;
             this.scheduler = scheduler;
@@ -754,7 +820,8 @@ public final class CrawdadServer {
                 idleCheck = scheduler.schedule(this::checkIdle, heartbeat.idleTimeout().toNanos(),
                         TimeUnit.NANOSECONDS);
             }
-            connection = new ClientConnection(adapter, modes, device.name(), InstantSource.system(),
+            connection = new ClientConnection(adapter, newChats, modeId -> setNewChatMode.apply(device, modeId),
+                    device.name(), InstantSource.system(),
                     text -> session.sendText(text,
                             org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)));
             converse(connection::open);
@@ -771,6 +838,19 @@ public final class CrawdadServer {
                 open = session;
             }
             open.close(statusCode, reason, org.eclipse.jetty.websocket.api.Callback.NOOP);
+        }
+
+        /** Nothing to tell before the connection opens: it reads the setting then. */
+        private void newChatModeChanged(String modeId) {
+            ClientConnection open = connection;
+            if (open != null) {
+                open.newChatModeChanged(modeId);
+            }
+        }
+
+        private boolean resetMode() {
+            ClientConnection open = connection;
+            return open != null && open.resetMode();
         }
 
         @Override

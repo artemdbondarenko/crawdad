@@ -8,7 +8,7 @@ import java.util.Deque;
 
 /**
  * The mode one chat is in, and whether it may change ({@code SES-28}, {@code SES-29}): only to a mode that is
- * available, and only so often ({@code SES-25}). It starts in the safe mode. Not thread-safe: the chat guards it.
+ * available, and only so often ({@code SES-25}). Not thread-safe: the chat guards it.
  */
 public final class ChatMode {
 
@@ -34,10 +34,11 @@ public final class ChatMode {
     private int changes;
     private int dropped;
 
-    public ChatMode(ModePolicy policy, InstantSource clock) {
+    /** {@code start} is the mode of a new chat ({@code SES-27}). */
+    public ChatMode(ModePolicy policy, String start, InstantSource clock) {
         this.policy = policy;
         this.clock = clock;
-        this.id = policy.safe().id();
+        this.id = policy.inForce(start).id();
     }
 
     public String id() {
@@ -52,6 +53,20 @@ public final class ChatMode {
             changes++;
         }
         return outcome;
+    }
+
+    /** Puts a free mode back to the safe one, whatever the limit says ({@code SES-35}); false when it is not free. */
+    public boolean reset() {
+        if (!policy.inForce(id).free()) {
+            return false;
+        }
+        String safe = policy.safe().id();
+        if (safe.equals(id)) {
+            return false;
+        }
+        id = safe;
+        changes++;
+        return true;
     }
 
     /** What {@link #set} would return now; nothing changes. */

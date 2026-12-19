@@ -7,6 +7,7 @@ import type {
   Mode,
   ServiceReady,
   SessionModeSet,
+  SettingsNewChatModeSet,
   TurnStop,
   UserMessage,
 } from "./generated/protocol";
@@ -147,6 +148,8 @@ export interface ChatMode {
   current: Mode;
   /** The mode of the answer under way, when it is another one (`UI-30`). */
   answering?: Mode;
+  /** The mode a new chat with this agent in this folder starts in (`UI-32`). */
+  newChat: Mode;
 }
 
 /** Everything a client shows; a new object on every change. */
@@ -222,6 +225,7 @@ export class ServiceConnection {
   private agentCanStop = false;
   private modes: readonly Mode[] = [];
   private modeId: string | undefined;
+  private newChatModeId: string | undefined;
   /** The mode of the answer under way. */
   private answerModeId: string | undefined;
   /** The mode of the option the owner chose in a request: the answer goes on in it (`SES-33`). */
@@ -263,7 +267,11 @@ export class ServiceConnection {
     };
     const current = this.mode(this.modeId);
     if (current) {
-      conversation.mode = { modes: this.modes, current };
+      conversation.mode = {
+        modes: this.modes,
+        current,
+        newChat: this.mode(this.newChatModeId) ?? current,
+      };
       const answering = this.waitingForAnswer ? this.mode(this.answerModeId) : undefined;
       if (answering && answering !== current) conversation.mode.answering = answering;
     }
@@ -349,6 +357,18 @@ export class ServiceConnection {
     this.modeRequest = { id: modeId, refused: false };
     this.socket?.send(JSON.stringify(message));
     this.changed();
+    return true;
+  }
+
+  /**
+   * Asks the service for another mode of new chats (`UI-32`); it changes no chat, and the conversation shows
+   * it once the service confirms. False, and nothing sent, as with `setMode`.
+   */
+  setNewChatMode(modeId: string): boolean {
+    if (this.sessionId === undefined || this.state !== "connected") return false;
+    if (modeId === this.newChatModeId || !this.mode(modeId)?.available) return false;
+    const message: SettingsNewChatModeSet = { type: "settings.new_chat_mode.set", mode_id: modeId };
+    this.socket?.send(JSON.stringify(message));
     return true;
   }
 
@@ -465,6 +485,9 @@ export class ServiceConnection {
         if (message.summary.session_id !== this.sessionId) return;
         this.modeChanged(message.summary.mode_id);
         break;
+      case "settings.changed":
+        this.newChatModeId = message.new_chat_mode;
+        break;
       case "session.started":
         if (this.hadSession) this.entries.push({ kind: "notice", text: NEW_SESSION_NOTICE });
         this.hadSession = true;
@@ -501,6 +524,8 @@ export class ServiceConnection {
       }
       case "error":
         this.entries.push({ kind: "error", text: message.message });
+        // Not about the chat, such as a refused setting: an answer or a change of its mode goes on.
+        if (message.session_id === undefined) break;
         if (this.modeRequest && !this.modeRequest.refused && this.waitingForAnswer) {
           // Taken as the answer to the change of the mode; modeChanged() tells when it was not.
           this.modeRequest.refused = true;
@@ -522,6 +547,7 @@ export class ServiceConnection {
     this.modes = message.modes ?? [];
     // A new session starts in this mode, whatever the one before was in.
     this.modeId = message.new_chat_mode;
+    this.newChatModeId = message.new_chat_mode;
   }
 
   private modeChanged(modeId: string | undefined): void {

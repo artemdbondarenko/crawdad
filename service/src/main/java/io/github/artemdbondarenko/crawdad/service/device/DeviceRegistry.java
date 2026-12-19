@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
@@ -78,6 +79,7 @@ public final class DeviceRegistry {
     private final Path file;
     private final Clock clock;
     private List<Device> devices;
+    private Consumer<Instant> whenRevoked = at -> {};
 
     private DeviceRegistry(Path file, Clock clock, List<Device> devices) {
         this.file = file;
@@ -214,6 +216,7 @@ public final class DeviceRegistry {
             open.forEach(connection -> connection.close(UNPAIRED_STATUS, UNPAIRED_REASON));
             LOG.log(Level.INFO, "Device revoked: {0}, closed {1} connections", LogText.safe(revoked.name()),
                     String.valueOf(open.size()));
+            whenRevoked.accept(revoked.revokedAt());
             return new RevokeResult.Revoked(revoked);
         }
         Optional<Instant> lastRevoked = devices.stream()
@@ -224,6 +227,23 @@ public final class DeviceRegistry {
             return new RevokeResult.AlreadyRevoked(lastRevoked.get());
         }
         return new RevokeResult.NotFound(devices(false).stream().map(Device::name).toList());
+    }
+
+    /**
+     * What else a revocation takes back; called with its time under this monitor, once the revocation is saved and
+     * the connections are told to close. It must not throw.
+     */
+    public synchronized void whenRevoked(Consumer<Instant> action) {
+        whenRevoked = Objects.requireNonNull(action, "action");
+    }
+
+    /** When a device was last revoked, if ever. */
+    public synchronized Optional<Instant> lastRevocation() {
+        return devices.stream().map(Device::revokedAt).filter(Objects::nonNull).max(Instant::compareTo);
+    }
+
+    public synchronized boolean isActive(String id) {
+        return devices.stream().anyMatch(device -> device.id().equals(id) && device.active());
     }
 
     /** Devices in the order they were paired; revoked ones only when {@code all} is set. */
