@@ -658,7 +658,10 @@ class ClientConnectionTest {
         turn.get(5, SECONDS);
     }
 
-    /** The INFO and higher lines {@code action} writes to the log of the connection, as formatted for the log. */
+    /**
+     * The INFO and higher lines {@code action} writes to the log of the chat, as formatted for the log, without those
+     * of its live session, which {@code ChatsTest} checks.
+     */
     private static List<String> logged(Runnable action) {
         List<String> lines = new CopyOnWriteArrayList<>();
         java.util.logging.Formatter format = new java.util.logging.SimpleFormatter();
@@ -681,7 +684,8 @@ class ClientConnectionTest {
         } finally {
             log.removeHandler(collect);
         }
-        return lines;
+        return lines.stream().filter(line -> !line.startsWith("A new session is started for chat ")
+                && !line.startsWith("The agent does not remember chat ")).toList();
     }
 
     private void say(String text) {

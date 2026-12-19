@@ -7,6 +7,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPa
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
+import io.github.artemdbondarenko.crawdad.service.log.WarningAggregator;
 import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
@@ -59,6 +60,7 @@ public final class Chats {
     private final FolderGate folder;
     private final InstantSource clock;
     private final Executor threads;
+    private final SessionLimits limits = new SessionLimits(new WarningAggregator(LOG));
     private final Set<ChatClient> clients = new CopyOnWriteArraySet<>();
     /** In the order of creation; guarded by itself. */
     private final Map<String, Chat> chats = new LinkedHashMap<>();
@@ -79,6 +81,10 @@ public final class Chats {
         this.folder = folder;
         this.clock = clock;
         this.threads = threads;
+        if (!registry.interrupted().isEmpty()) {
+            LOG.log(Level.INFO, "Chats marked interrupted at start: {0}",
+                    String.valueOf(registry.interrupted().size()));
+        }
         registry.interrupted().forEach(id -> append(id, new TimelineEntry.Note(NoteKind.INTERRUPTED,
                 clock.instant())));
         int reset = lastRevocation.map(at -> resetStored(at, Set.of())).orElse(0);
@@ -126,10 +132,29 @@ public final class Chats {
         return threads;
     }
 
+    SessionLimits limits() {
+        return limits;
+    }
+
+    /**
+     * Takes a place for a live session of {@code chat}, for which the session used least recently ends if it has to;
+     * false when every live session is in use ({@code SES-25}).
+     */
+    boolean makeRoomFor(Chat chat) {
+        while (!limits.takeLive(chat)) {
+            if (limits.live().stream().noneMatch(Chat::makeRoom)) {
+                limits.liveReached(chat.id());
+                return false;
+            }
+        }
+        return true;
+    }
+
     // The connections
 
     /** From now on {@code client} is told of every change of a chat ({@code SES-20}). */
     public void connected(ChatClient client) {
+        limits.connected(client);
         clients.add(client);
     }
 
@@ -141,6 +166,7 @@ public final class Chats {
         if (!clients.remove(client)) {
             return;
         }
+        limits.disconnected(client);
         boolean last = clients.isEmpty();
         all().forEach(last ? Chat::allLeft : chat -> chat.close(client));
     }
@@ -187,11 +213,20 @@ public final class Chats {
     }
 
     public void open(ChatClient client, String sessionId) {
-        with(client, sessionId, chat -> chat.open(client));
+        with(client, sessionId, chat -> open(client, chat, () -> chat.open(client)));
+    }
+
+    /** Opens the chat with {@code action}, and closes the one that is one too many for it ({@code SES-25}). */
+    private void open(ChatClient client, Chat chat, Runnable action) {
+        limits.opened(client, chat).ifPresent(oldest -> oldest.close(client));
+        action.run();
     }
 
     public void close(ChatClient client, String sessionId) {
-        with(client, sessionId, chat -> chat.close(client));
+        with(client, sessionId, chat -> {
+            limits.closed(client, chat);
+            chat.close(client);
+        });
     }
 
     public void history(ChatClient client, String sessionId, String before) {
@@ -200,7 +235,10 @@ public final class Chats {
 
     /** Takes a text; {@code shownMode} is the mode the client showed, or null ({@code SES-30}). */
     public void text(ChatClient client, String sessionId, String text, String shownMode) {
-        with(client, sessionId, chat -> chat.text(client, text, shownMode));
+        with(client, sessionId, chat -> {
+            limits.wrote(client, chat);
+            chat.text(client, text, shownMode);
+        });
     }
 
     /** {@code shown} says whether the connection was sent the request ({@code SES-11}). */
@@ -248,6 +286,10 @@ public final class Chats {
                     "The mode of new chats has changed; check it and send the text again"));
             return;
         }
+        if (!limits.mayCreate(client, at)) {
+            client.send(new ProtocolMessage.Error(null, draftId, "Too many new chats; try again in a minute"));
+            return;
+        }
         SessionEntry entry = new SessionEntry(UUID.randomUUID().toString(), newChats.adapter(),
                 newChats.workingDirectory().toString(), null, title(text), at, at, SessionState.ANSWERING,
                 new ChosenMode(modeId, client.device().id(), at));
@@ -266,7 +308,8 @@ public final class Chats {
             // Reset by a revocation that did not see this chat yet (SES-35).
             chat.resetMode();
         }
-        chat.begin(client, draftId, text, shownMode, at);
+        LOG.log(Level.INFO, "A chat is created: {0}", entry.sessionId());
+        open(client, chat, () -> chat.begin(client, draftId, text, shownMode, at));
     }
 
     /** The first characters of the text on one line ({@code SES-6}). */

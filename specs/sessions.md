@@ -463,5 +463,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the service is killed, the answer under way is lost but for the text of the owner: the timeline gets the note only. A service that is stopped keeps the answer as far as it had come. | #108 |
-| `SES-25` | Only changes of the mode and the size of timelines are limited, not the chats open in a connection, the live sessions or the new chats of a device. | #108 |
 | `SES-27`, `SES-30` | A text without `mode_id` is accepted. | #128 |
