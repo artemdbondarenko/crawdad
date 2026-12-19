@@ -39,6 +39,15 @@ public final class NewChatMode {
         return policy;
     }
 
+    /** The name of the adapter of this run. */
+    public String adapter() {
+        return adapter;
+    }
+
+    public Path workingDirectory() {
+        return workingDirectory;
+    }
+
     /** The id of the mode in force; a mode that is not available counts as the safe one ({@code SES-32}). */
     public String id() {
         return policy.inForce(store.find(adapter, workingDirectory).map(ChosenMode::id).orElse(null)).id();

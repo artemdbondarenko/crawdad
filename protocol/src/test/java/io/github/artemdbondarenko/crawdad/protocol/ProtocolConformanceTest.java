@@ -32,7 +32,6 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPa
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
@@ -58,8 +57,6 @@ class ProtocolConformanceTest {
 
     /** One instance of every message record. */
     private static final List<ProtocolMessage> SAMPLES = List.of(
-            new SessionStarted("s1", true),
-            new SessionStarted("s1", false),
             new UserMessage("s1", "hello"),
             new ApprovalAnswer("s1", "r1", "allow"),
             new TurnStop("s1"),

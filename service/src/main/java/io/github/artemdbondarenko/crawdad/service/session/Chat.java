@@ -1,0 +1,731 @@
+package io.github.artemdbondarenko.crawdad.service.session;
+
+import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
+import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.service.device.Device;
+import io.github.artemdbondarenko.crawdad.service.log.LogText;
+import io.github.artemdbondarenko.crawdad.service.mode.ChatMode;
+import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.End;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
+import java.io.IOException;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * One chat of this run: who has it open, its live session, its mode and the answer under way. Texts are answered one
+ * after another on a thread of the chat ({@code MSG-20}); everything else is done at once, on the calling thread.
+ *
+ * <p>The state is guarded by {@code this}, also while it goes to the clients, the registry and the timeline, so that
+ * all of them see the same order. The agent and the folder are never called while holding it.
+ */
+final class Chat {
+
+    private static final Logger LOG = System.getLogger(Chat.class.getName());
+
+    /** The outcome of a request closed without an answer of the owner. */
+    private static final String CLOSED = "closed";
+    /** The outcome of a request the service declined. */
+    private static final String DECLINED = "declined";
+
+    private final Chats chats;
+    private final AgentAdapter adapter;
+    private final SerialTasks turns;
+    private final String id;
+    private final ChatMode mode;
+    private final Set<ChatClient> viewers = new LinkedHashSet<>();
+    private SessionEntry entry;
+    /** The live session, null when there is none. */
+    private String live;
+    private Answer answer;
+    /** A text is on its way to the agent: the live session stays, whoever closes the chat. */
+    private boolean turning;
+    /** The first text of a new chat is on its way; the chat counts as answering already. */
+    private boolean starting;
+    /** No session was raised for the chat yet, so there is nothing for the agent to forget. */
+    private boolean fresh;
+    /** The live session does not know the chat, and the timeline does not say so yet ({@code SES-9}). */
+    private boolean contextLost;
+    private SessionSummary lastTold;
+
+    /** {@code fresh} is for a chat its first text creates now. */
+    Chat(Chats chats, SessionEntry entry, boolean fresh) {
+        this.chats = chats;
+        this.adapter = chats.adapter();
+        this.turns = new SerialTasks(chats.threads());
+        this.id = entry.sessionId();
+        this.entry = entry;
+        this.mode = new ChatMode(chats.modes(), entry.mode() == null ? null : entry.mode().id(), chats.clock());
+        this.fresh = fresh;
+        this.starting = fresh;
+        this.lastTold = summary();
+    }
+
+    // The connections
+
+    /** Opens the chat for {@code client} ({@code SES-21}). */
+    synchronized void open(ChatClient client) {
+        if (!client.gone()) {
+            viewers.add(client);
+            client.send(new ProtocolMessage.SessionOpened(id, null, summary()));
+        }
+    }
+
+    /** Opens the new chat for the connection its first text came from and answers the text ({@code SES-2}). */
+    void begin(ChatClient client, String draftId, String text, String shownMode, Instant at) {
+        synchronized (this) {
+            viewers.add(client);
+            client.send(new ProtocolMessage.SessionOpened(id, draftId, summary()));
+            chats.tellAll(new ProtocolMessage.SessionChanged(summary()));
+        }
+        turns.execute(() -> converse(client, text, shownMode, at, true));
+    }
+
+    /** Closes the chat for {@code client}, which hears of it no more ({@code SES-22}). It stops nothing. */
+    void close(ChatClient client) {
+        synchronized (this) {
+            viewers.remove(client);
+        }
+        endUnused();
+    }
+
+    /** Sends the page of the timeline before {@code before}, or the last one ({@code SES-17}). */
+    synchronized void history(ChatClient client, String before) {
+        if (refuseNotOpen(client)) {
+            return;
+        }
+        List<TimelineEntry> underWay = answer == null ? List.of() : answer.entries(null, null);
+        try {
+            client.send(TimelineMessages.page(id, chats.timelines().page(id, underWay, before,
+                    TimelineMessages.pageBytes(id))));
+        } catch (IllegalArgumentException e) {
+            error(client, "Unknown cursor");
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "The timeline of chat " + LogText.safe(id) + " cannot be read: " + LogText.cause(e));
+            error(client, "The timeline of the chat could not be read");
+        }
+    }
+
+    /** Answers a connection that does not have the chat open with an error ({@code SES-23}). */
+    private boolean refuseNotOpen(ChatClient client) {
+        if (client.gone()) {
+            return true;
+        }
+        if (!viewers.contains(client)) {
+            error(client, "The chat is not open: " + id);
+            return true;
+        }
+        return false;
+    }
+
+    private void error(ChatClient client, String text) {
+        client.send(new ProtocolMessage.Error(id, text));
+    }
+
+    private void tellViewers(ProtocolMessage message) {
+        viewers.forEach(viewer -> viewer.send(message));
+    }
+
+    /** Tells every connection the summary when it is another one than it was told last ({@code SES-20}). */
+    private void tellSummary() {
+        SessionSummary now = summary();
+        if (!now.equals(lastTold)) {
+            lastTold = now;
+            chats.tellAll(new ProtocolMessage.SessionChanged(now));
+        }
+    }
+
+    synchronized SessionSummary summary() {
+        return new SessionSummary(id, entry.title(), entry.createdAt().toString(), entry.lastTurnAt().toString(),
+                TimelineMessages.wireName(state()), mode.id());
+    }
+
+    private SessionState state() {
+        if (answer != null) {
+            return answer.open.isEmpty() ? SessionState.ANSWERING : SessionState.WAITING;
+        }
+        return starting ? SessionState.ANSWERING : entry.state();
+    }
+
+    /** Keeps the state, with the safe mode in place of one that is not in force ({@code SES-32}), and tells it. */
+    private void stateChanged() {
+        entry = entry.withState(state());
+        if (entry.mode() == null || !entry.mode().id().equals(mode.id())) {
+            entry = entry.withMode(new ChosenMode(mode.id(), null, chats.clock().instant()));
+        }
+        chats.registry().keep(entry);
+        tellSummary();
+    }
+
+    // Texts and their answers
+
+    /** Takes a text of the owner, to be answered after those before it. */
+    void text(ChatClient from, String text, String shownMode) {
+        Instant at = chats.clock().instant();
+        synchronized (this) {
+            if (refuseNotOpen(from)) {
+                return;
+            }
+        }
+        turns.execute(() -> converse(from, text, shownMode, at, false));
+    }
+
+    /** Answers one text, when the folder is trusted, and looks at the folder again after the answer. */
+    private void converse(ChatClient from, String text, String shownMode, Instant at, boolean folderChecked) {
+        synchronized (this) {
+            turning = true;
+        }
+        try {
+            if (from.gone()) {
+                return;
+            }
+            if (!folderChecked) {
+                chats.folder().check();
+            }
+            if (refuseUntrusted(from) || !raise(from)) {
+                return;
+            }
+            if (turn(from, text, shownMode, at)) {
+                chats.folder().check();
+            }
+        } finally {
+            synchronized (this) {
+                turning = false;
+                if (starting) {
+                    // The first text did not get to the agent.
+                    starting = false;
+                    entry = entry.withState(SessionState.IDLE);
+                    stateChanged();
+                }
+            }
+            endUnused();
+        }
+    }
+
+    /** Answers a text with an error while the folder is not trusted ({@code TRUST-4}). */
+    private boolean refuseUntrusted(ChatClient from) {
+        if (chats.folder().trusted()) {
+            return false;
+        }
+        error(from, Chats.UNTRUSTED);
+        return true;
+    }
+
+    /**
+     * Makes sure that the chat has a live session: the one it had, resumed, or a new one ({@code SES-9}). False when
+     * there is none; {@code from} knows why then.
+     */
+    private boolean raise(ChatClient from) {
+        String startingMode;
+        String externalId;
+        int changes;
+        synchronized (this) {
+            if (live != null) {
+                return true;
+            }
+            startingMode = mode.id();
+            externalId = entry.externalId();
+            changes = mode.changes();
+        }
+        String resumed = null;
+        SessionStart started = null;
+        try {
+            if (externalId != null) {
+                try {
+                    resumed = adapter.resumeSession(externalId, startingMode);
+                } catch (SessionGoneException e) {
+                    LOG.log(Level.DEBUG, "The session of a chat is gone");
+                }
+            }
+            if (resumed == null) {
+                started = adapter.startSession(startingMode);
+            }
+        } catch (SessionBusyException e) {
+            from.send(new ProtocolMessage.SessionBusy(id));
+            return false;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "The agent failed to start in session " + LogText.safe(id), e);
+            error(from, "The agent could not answer");
+            return false;
+        }
+        String raised = resumed != null ? resumed : started.id();
+        synchronized (this) {
+            if (!chats.nobodyConnected()) {
+                live = raised;
+                // A session that begins now has no grants of an earlier mode.
+                mode.grantsDropped(changes);
+                if (started != null) {
+                    contextLost |= !fresh;
+                    entry = entry.withExternalId(started.externalId().orElse(null));
+                    chats.registry().keep(entry);
+                }
+                fresh = false;
+                return true;
+            }
+        }
+        // The last client left meanwhile (SES-13).
+        adapter.endSession(raised);
+        return false;
+    }
+
+    /** Has the agent answer one text in the mode of the chat; false when the agent did not get the text. */
+    private boolean turn(ChatClient from, String text, String shownMode, Instant at) {
+        if (!dropGrants()) {
+            error(from, "The agent could not change its mode; send the text again");
+            return false;
+        }
+        Answer current;
+        String session;
+        String turnMode;
+        synchronized (this) {
+            // Since the checks before, the connection may have closed, or a revocation taken the trust back.
+            if (from.gone() || live == null || refuseUntrusted(from)) {
+                return false;
+            }
+            turnMode = mode.id();
+            if (shownMode != null && !shownMode.equals(turnMode)) {
+                // Changed after the client sent the text: the owner has not seen the mode it would run in (SES-30).
+                error(from, "The mode of the chat has changed; check it and send the text again");
+                return false;
+            }
+            try {
+                if (contextLost) {
+                    chats.timelines().append(id,
+                            new TimelineEntry.Note(NoteKind.CONTEXT_LOST, chats.clock().instant()));
+                    contextLost = false;
+                }
+                chats.timelines().append(id, new TimelineEntry.User(text, at));
+            } catch (IOException e) {
+                unwritten(e);
+                error(from, "The text could not be kept in the chat and was not sent to the agent");
+                return false;
+            }
+            session = live;
+            current = new Answer(from, chats.clock().instant());
+            answer = current;
+            starting = false;
+            entry = entry.withTurnAt(at);
+            stateChanged();
+        }
+        try {
+            adapter.sendMessage(session, text, turnMode, event -> report(current, event));
+        } catch (RuntimeException e) {
+            synchronized (this) {
+                if (answer == current) {
+                    // The cause stays in the log: it may hold internals the client has no business seeing.
+                    LOG.log(Level.WARNING, "The agent failed to answer in session " + LogText.safe(id), e);
+                    error(from, "The agent could not answer");
+                }
+            }
+        }
+        synchronized (this) {
+            // Nothing to do after an answer that ended; one that did not has failed (MSG-9).
+            finish(current, End.FAILED, CLOSED, null, SessionState.IDLE);
+        }
+        return true;
+    }
+
+    /**
+     * Makes the agent forget what the owner allowed in an earlier mode ({@code SES-29}); false when it could not,
+     * and then the next text tries again.
+     */
+    private boolean dropGrants() {
+        while (true) {
+            int changes;
+            String session;
+            synchronized (this) {
+                if (live == null || !mode.hasGrantsToDrop()) {
+                    return true;
+                }
+                changes = mode.changes();
+                session = live;
+            }
+            try {
+                adapter.dropSessionGrants(session);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "The agent failed to drop the grants of session " + LogText.safe(id), e);
+                return false;
+            }
+            synchronized (this) {
+                mode.grantsDropped(changes);
+            }
+        }
+    }
+
+    /** Passes one event of the answer {@code current} on and keeps track of it. */
+    private synchronized void report(Answer current, AgentEvent event) {
+        if (answer != current) {
+            // The answer was stopped here already, with its session (ADAPTER-14).
+            return;
+        }
+        switch (event) {
+            case AgentEvent.Start start -> {
+                if (current.resetMeanwhile) {
+                    // The reset came before the agent had an answer to stop.
+                    stopAnswer();
+                }
+                current.started(start.messageId());
+                tellViewers(new ProtocolMessage.AgentMessageStart(id, start.messageId()));
+            }
+            case AgentEvent.Delta delta -> {
+                current.add(delta.text());
+                tellViewers(new ProtocolMessage.AgentMessageDelta(id, delta.messageId(), delta.text()));
+            }
+            case AgentEvent.End end -> {
+                tellViewers(new ProtocolMessage.AgentMessageEnd(id, end.messageId()));
+                finish(current, End.END, CLOSED, null, SessionState.IDLE);
+            }
+            case AgentEvent.Stopped stopped -> {
+                tellViewers(new ProtocolMessage.AgentMessageStopped(id, stopped.messageId()));
+                finish(current, End.STOPPED, CLOSED, null, SessionState.IDLE);
+            }
+            case AgentEvent.ToolCall call -> {
+                if (call.status() == AgentEvent.ToolStatus.DECLINED && !current.askedToolIds.contains(call.toolId())) {
+                    // Neither the title nor the command: a command line may hold a secret (LOG-8).
+                    LOG.log(Level.INFO, "The agent declined a tool call without asking in session {0}: kind {1}",
+                            LogText.safe(id), call.kind().wireName());
+                }
+                current.add(new TimelineEntry.Tool(call.messageId(), call.toolId(), call.kind().wireName(),
+                        call.title(), call.status().wireName()));
+                tellViewers(new ProtocolMessage.AgentTool(id, call.messageId(), call.toolId(),
+                        call.kind().wireName(), call.title(), call.status().wireName()));
+            }
+            case AgentEvent.ApprovalRequest request -> asked(current, request);
+            case AgentEvent.ApprovalClosed closed -> {
+                current.close(closed.requestId(), CLOSED);
+                tellViewers(new ProtocolMessage.AgentApprovalClosed(id, closed.messageId(), closed.requestId()));
+                stateChanged();
+            }
+            case AgentEvent.ModeChanged changed -> {
+                if (!changed.modeId().equals(current.agreedModes.remove(changed.requestId()))) {
+                    stopRunaway("changed its mode without the owner");
+                }
+            }
+        }
+    }
+
+    private void asked(Answer current, AgentEvent.ApprovalRequest request) {
+        List<AgentEvent.Option> offered = offered(request);
+        if (offered.isEmpty()) {
+            stopRunaway("asked with no option the owner may choose");
+            return;
+        }
+        Map<String, String> kinds = new HashMap<>();
+        Map<String, String> modes = new HashMap<>();
+        for (AgentEvent.Option option : offered) {
+            kinds.put(option.id(), option.kind().wireName());
+            if (option.modeId() != null) {
+                modes.put(option.id(), option.modeId());
+            }
+        }
+        if (request.toolId() != null) {
+            current.askedToolIds.add(request.toolId());
+        }
+        // Cut when the whole would not fit one frame (MSG-1, MSG-16).
+        List<ApprovalOption> options = offered.stream().map(option -> new ApprovalOption(option.id(), option.label(),
+                option.kind().wireName(), option.modeId())).toList();
+        String details = TimelineMessages.fitting(request.details(), part -> message(request, part, options));
+        current.add(TimelineMessages.fitting(id, new TimelineEntry.Approval(request.messageId(), request.requestId(),
+                request.toolId(), request.kind().wireName(), request.title(), details, offered.stream()
+                        .map(option -> new TimelineEntry.Option(option.id(), option.label(),
+                                option.kind().wireName(), option.modeId())).toList(), null)),
+                new Answer.OpenRequest(request.kind().wireName(), kinds, modes));
+        tellViewers(message(request, details, options));
+        stateChanged();
+    }
+
+    private ProtocolMessage.AgentApprovalRequest message(AgentEvent.ApprovalRequest request, String details,
+            List<ApprovalOption> options) {
+        return new ProtocolMessage.AgentApprovalRequest(id, request.messageId(), request.requestId(),
+                request.toolId(), request.kind().wireName(), request.title(), details, options);
+    }
+
+    /** The options without those of a mode the chat cannot go to now ({@code SES-33}). */
+    private List<AgentEvent.Option> offered(AgentEvent.ApprovalRequest request) {
+        return request.options().stream().filter(option -> option.modeId() == null || switch (mode.check(
+                option.modeId())) {
+            case CHANGED, SAME -> true;
+            case UNAVAILABLE, TOO_OFTEN -> false;
+        }).toList();
+    }
+
+    /**
+     * Ends the answer {@code current}, if it has not ended yet: its requests that are still open get {@code outcome},
+     * and the timeline gets all of it, then {@code note} unless null.
+     */
+    private void finish(Answer current, End end, String outcome, NoteKind note, SessionState after) {
+        if (answer != current) {
+            return;
+        }
+        answer = null;
+        current.closeAll(outcome);
+        Instant now = chats.clock().instant();
+        try {
+            for (TimelineEntry part : current.entries(end, now)) {
+                chats.timelines().append(id, part);
+            }
+            if (note != null) {
+                chats.timelines().append(id, new TimelineEntry.Note(note, now));
+            }
+        } catch (IOException e) {
+            unwritten(e);
+        }
+        entry = entry.withTurnAt(now).withState(after);
+        stateChanged();
+    }
+
+    private void unwritten(IOException e) {
+        LOG.log(Level.WARNING, "The timeline of chat " + LogText.safe(id) + " cannot be written: " + LogText.cause(e));
+    }
+
+    // Requests, stops and the end of live sessions
+
+    /**
+     * The owner's choice: the first one for an open request goes to the agent ({@code MSG-17}). {@code shown} says
+     * whether the connection was sent the request ({@code SES-11}).
+     */
+    void answer(ChatClient from, String requestId, String optionId, boolean shown) {
+        String requestKind;
+        String optionKind;
+        String session;
+        synchronized (this) {
+            if (refuseNotOpen(from)) {
+                return;
+            }
+            if (!shown) {
+                error(from, "Unknown request: " + requestId);
+                return;
+            }
+            Answer.OpenRequest request = answer == null ? null : answer.open.get(requestId);
+            if (request == null) {
+                // Closed by now: the answer came too late and is ignored.
+                return;
+            }
+            optionKind = request.optionKinds().get(optionId);
+            if (optionKind == null) {
+                error(from, "Unknown option: " + optionId);
+                return;
+            }
+            String optionMode = request.optionModes().get(optionId);
+            if (optionMode != null && !changeMode(from, optionMode, ChangedBy.AGENT)) {
+                // Refused before the agent hears of it; the request stays open for another option (SES-33).
+                return;
+            }
+            if (optionMode != null) {
+                answer.agreedModes.put(requestId, optionMode);
+            }
+            answer.close(requestId, optionId);
+            stateChanged();
+            requestKind = request.kind();
+            session = live;
+        }
+        // No title, details or label: they are content of the repository (LOG-8).
+        LOG.log(Level.INFO, "The owner answered a request in session {0}: kind {1}, option {2} ({3})",
+                LogText.safe(id), requestKind, LogText.safe(optionId), optionKind);
+        adapter.answer(session, requestId, optionId);
+    }
+
+    /** Stops the answer under way, if any ({@code MSG-18}). */
+    void stop(ChatClient from) {
+        String session;
+        synchronized (this) {
+            if (refuseNotOpen(from)) {
+                return;
+            }
+            if (!chats.canStop()) {
+                error(from, "The agent cannot stop an answer");
+                return;
+            }
+            if (answer == null) {
+                return;
+            }
+            session = live;
+        }
+        adapter.stop(session);
+    }
+
+    /** Stops an answer of an agent that left what the owner agreed to. */
+    private void stopRunaway(String why) {
+        LOG.log(Level.WARNING, "The agent {0} in session {1}; its answer is stopped", why, LogText.safe(id));
+        stopAnswer();
+    }
+
+    /** Stops the answer, or ends the session of an agent that cannot; off this thread, which holds the monitor. */
+    private void stopAnswer() {
+        if (!chats.canStop()) {
+            cut(End.STOPPED, CLOSED, null, SessionState.IDLE, true);
+            return;
+        }
+        String session = live;
+        offThread("stop", () -> adapter.stop(session));
+    }
+
+    private void offThread(String what, Runnable call) {
+        chats.threads().execute(() -> {
+            try {
+                call.run();
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "The agent failed to " + what + " in session " + LogText.safe(id), e);
+            }
+        });
+    }
+
+    /**
+     * Ends the live session and, at once, the answer under way: whatever the agent still says of it reaches nobody.
+     * {@code tell} says whether those who have the chat open hear of it.
+     */
+    private void cut(End end, String outcome, NoteKind note, SessionState after, boolean tell) {
+        Answer current = answer;
+        if (current != null && tell) {
+            if (current.messageId() != null) {
+                current.open.keySet().forEach(requestId -> tellViewers(
+                        new ProtocolMessage.AgentApprovalClosed(id, current.messageId(), requestId)));
+                tellViewers(new ProtocolMessage.AgentMessageStopped(id, current.messageId()));
+            } else {
+                error(current.from, "The agent could not answer");
+            }
+        }
+        if (current != null) {
+            finish(current, end, outcome, note, after);
+        }
+        endLive();
+    }
+
+    private void endLive() {
+        String session = live;
+        live = null;
+        if (session != null) {
+            offThread("end its session", () -> adapter.endSession(session));
+        }
+    }
+
+    /** No client is connected any more: nothing goes on ({@code SES-13}). */
+    synchronized void allLeft() {
+        viewers.clear();
+        cut(End.STOPPED, DECLINED, NoteKind.NO_CLIENT, SessionState.IDLE, false);
+    }
+
+    /** Stops the answer to a text of a device that {@code revoked} accepts ({@code SES-14}). */
+    synchronized void deviceRevoked(Predicate<Device> revoked) {
+        if (answer != null && revoked.test(answer.from.device())) {
+            cut(End.STOPPED, DECLINED, NoteKind.DEVICE_REVOKED, SessionState.IDLE, true);
+        }
+    }
+
+    /** The service stops: the answer is kept as far as it has come ({@code SES-10}). */
+    synchronized void interrupt() {
+        cut(End.INTERRUPTED, CLOSED, NoteKind.INTERRUPTED, SessionState.INTERRUPTED, false);
+    }
+
+    /** Ends the live session after the texts taken so far, because the trust is gone ({@code TRUST-5}). */
+    void trustLost() {
+        turns.execute(() -> {
+            synchronized (this) {
+                endLive();
+            }
+        });
+    }
+
+    /** Ends the live session of a chat nobody has open, unless an answer is under way ({@code SES-15}). */
+    private synchronized void endUnused() {
+        if (viewers.isEmpty() && answer == null && !turning) {
+            endLive();
+        }
+    }
+
+    // The mode
+
+    /** The owner's choice of the mode, from the next text on ({@code SES-28}, {@code SES-29}). */
+    synchronized void setMode(ChatClient from, String modeId) {
+        if (!refuseNotOpen(from)) {
+            changeMode(from, modeId, ChangedBy.OWNER);
+        }
+    }
+
+    /** Changes the mode and tells everyone; false, after an error, when it cannot be changed. */
+    private boolean changeMode(ChatClient from, String modeId, ChangedBy by) {
+        String before = mode.id();
+        switch (mode.check(modeId)) {
+            case SAME -> {
+                return true;
+            }
+            case UNAVAILABLE -> {
+                error(from, "The mode is not available: " + modeId);
+                return false;
+            }
+            case TOO_OFTEN -> {
+                error(from, "The mode of the chat changes too often; try again in a minute");
+                return false;
+            }
+            case CHANGED -> {
+                Instant now = chats.clock().instant();
+                SessionEntry changed = entry.withMode(new ChosenMode(modeId, from.device().id(), now));
+                try {
+                    chats.registry().replace(changed);
+                } catch (IOException e) {
+                    LOG.log(Level.WARNING, "The mode of session " + LogText.safe(id) + " cannot be saved: "
+                            + LogText.cause(e));
+                    error(from, "The mode of the chat could not be saved");
+                    return false;
+                }
+                entry = changed;
+                mode.set(modeId);
+                LOG.log(Level.INFO, "The mode of session {0} changed from {1} to {2} by {3} on {4}",
+                        LogText.safe(id), before, modeId,
+                        by == ChangedBy.OWNER ? "the owner" : "the agent, as the owner chose,",
+                        LogText.safe(from.device().name()));
+                modeEntry(new TimelineEntry.Mode(modeId, by, from.device().name(), now));
+                tellSummary();
+                return true;
+            }
+        }
+        throw new IllegalStateException("No such outcome");
+    }
+
+    /** Puts the change where the clients saw it: inside the answer under way, or at the end of the timeline. */
+    private void modeEntry(TimelineEntry.Mode change) {
+        if (answer != null) {
+            answer.add(change);
+            return;
+        }
+        try {
+            chats.timelines().append(id, change);
+        } catch (IOException e) {
+            unwritten(e);
+        }
+    }
+
+    /**
+     * Puts a free mode of the chat back to the safe one, because a device was revoked, and stops the answer under
+     * way ({@code SES-35}); false when the mode was not a free one.
+     */
+    synchronized boolean resetMode() {
+        if (!mode.reset()) {
+            return false;
+        }
+        Instant now = chats.clock().instant();
+        entry = entry.withMode(new ChosenMode(mode.id(), null, now));
+        chats.registry().keep(entry);
+        modeEntry(new TimelineEntry.Mode(mode.id(), ChangedBy.RESET, null, now));
+        tellSummary();
+        if (answer != null) {
+            answer.resetMeanwhile = true;
+            stopAnswer();
+        }
+        return true;
+    }
+}

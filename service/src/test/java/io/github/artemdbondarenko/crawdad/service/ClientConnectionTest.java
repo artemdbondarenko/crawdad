@@ -23,9 +23,10 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
+import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
 import java.nio.charset.StandardCharsets;
 import java.time.InstantSource;
 import java.util.List;
@@ -44,11 +45,18 @@ import org.junit.jupiter.api.Test;
 
 class ClientConnectionTest {
 
-    private static final String SESSION = "session-1";
+    private static final String SESSION = Endpoints.CHAT;
+    /** The id of the live session of the agent, which no client may see. */
+    private static final String LIVE = "live-1";
+
+    private static final int MAX_FRAME_BYTES = 64 * 1024;
+    private static final String CUT_NOTICE = "\n[The rest of the details was cut.]";
 
     private static final List<AgentEvent.Option> ALLOW_OR_DECLINE = List.of(
             new AgentEvent.Option("allow", "Allow", OptionKind.ALLOW_ONCE),
             new AgentEvent.Option("decline", "Decline", OptionKind.REJECT_ONCE));
+
+    private static final String CHAT_LOG = "io.github.artemdbondarenko.crawdad.service.session.Chat";
 
     private final StubAdapter adapter = new StubAdapter();
     private final List<String> sent = new CopyOnWriteArrayList<>();
@@ -57,22 +65,25 @@ class ClientConnectionTest {
     /** Opens the connection; {@code canStop} is what the adapter says about stopping. */
     private void open(boolean canStop) {
         adapter.canStop = canStop;
-        connection = new ClientConnection(adapter, Endpoints.safeModes(adapter),
-                modeId -> Optional.empty(), Endpoints.trustedFolder(), Endpoints.device("d1", "laptop"),
-                InstantSource.system(), sent::add);
+        NewChatMode newChats = Endpoints.safeModes(adapter);
+        FolderGate folder = Endpoints.trustedFolder();
+        connection = new ClientConnection(Endpoints.chats(adapter, newChats, folder, InstantSource.system(),
+                Runnable::run, SESSION), newChats, modeId -> Optional.empty(), folder,
+                Endpoints.device("d1", "laptop"), sent::add);
         connection.open();
+        connection.receive(ProtocolCodec.write(new ProtocolMessage.SessionOpen(SESSION)));
     }
 
     @Test
     @Tag("MSG-3")
-    void startsASessionWhenOpened() {
+    void isToldWhatTheServiceCanAndStartsNoSession() {
         open(false);
 
-        assertThat(adapter.sessionsStarted).isEqualTo(1);
+        assertThat(adapter.sessionsStarted).isZero();
         ProtocolMessage.Mode asSetUp = new ProtocolMessage.Mode("default", "As the agent is set up",
                 "Crawdad does not know what the agent does without asking.", null, null, null, false, true, null);
-        assertThat(received()).containsExactly(
-                new ServiceReady(false, "1.0", List.of(asSetUp), "default", true), new SessionStarted(SESSION, false));
+        assertThat(received()).first()
+                .isEqualTo(new ServiceReady(false, "1.0", List.of(asSetUp), "default", true));
     }
 
     @Test
@@ -103,8 +114,7 @@ class ClientConnectionTest {
     void tellsTheClientThatTheAgentCanStop() {
         open(true);
 
-        assertThat(received()).extracting(message -> message instanceof ServiceReady ready ? ready.canStop()
-                : ((SessionStarted) message).canStop()).containsExactly(true, true);
+        assertThat(((ServiceReady) received().getFirst()).canStop()).isTrue();
     }
 
     @Test
@@ -164,7 +174,7 @@ class ClientConnectionTest {
                 new AgentMessageDelta(SESSION, "m2", "You said: hello"),
                 new AgentMessageEnd(SESSION, "m2"));
         // The frame on the wire is the one of the contract, option order included.
-        assertThat(sent.get(2)).isEqualTo("{\"type\":\"agent.approval.request\",\"session_id\":\"session-1\","
+        assertThat(frames().get(2)).isEqualTo("{\"type\":\"agent.approval.request\",\"session_id\":\"" + SESSION + "\","
                 + "\"message_id\":\"m2\",\"request_id\":\"r1\",\"tool_id\":\"t1\",\"kind\":\"execute\","
                 + "\"title\":\"Run echo hello\",\"details\":\"The fake agent asks to run: echo hello\","
                 + "\"options\":[{\"id\":\"allow\",\"label\":\"Allow\",\"kind\":\"allow_once\"},"
@@ -225,7 +235,7 @@ class ClientConnectionTest {
 
         connection.receive(ProtocolCodec.write(new ApprovalAnswer(SESSION, "r1", "allow")));
 
-        assertThat(sent).isEmpty();
+        assertThat(received()).isEmpty();
         assertThat(adapter.answers).isEmpty();
 
         connection.receive(ProtocolCodec.write(new ApprovalAnswer(SESSION, "r9", "allow")));
@@ -292,7 +302,7 @@ class ClientConnectionTest {
 
         connection.receive(ProtocolCodec.write(new ApprovalAnswer("session-2", "r1", "allow")));
 
-        assertThat(errors()).containsExactly("Unknown session: session-2");
+        assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", "Unknown session: session-2"));
         assertThat(adapter.answers).isEmpty();
         connection.receive(ProtocolCodec.write(new ApprovalAnswer(SESSION, "r1", "allow")));
         turn.get(5, SECONDS);
@@ -330,7 +340,7 @@ class ClientConnectionTest {
         // The stopped answer closed its request; the next text gets an answer.
         sent.clear();
         connection.receive(ProtocolCodec.write(new ApprovalAnswer(SESSION, "r1", "allow")));
-        assertThat(sent).isEmpty();
+        assertThat(received()).isEmpty();
         adapter.script = null;
         assertNextMessageIsHandled();
     }
@@ -344,7 +354,7 @@ class ClientConnectionTest {
 
         connection.receive(ProtocolCodec.write(new TurnStop(SESSION)));
 
-        assertThat(sent).isEmpty();
+        assertThat(received()).isEmpty();
         assertThat(adapter.stops).isZero();
     }
 
@@ -379,14 +389,14 @@ class ClientConnectionTest {
 
         say("approve: big");
 
-        String frame = sent.get(1);
+        String frame = frames().get(1);
         assertThat(frame.getBytes(StandardCharsets.UTF_8).length)
-                .isLessThanOrEqualTo(ClientConnection.MAX_FRAME_BYTES)
+                .isLessThanOrEqualTo(MAX_FRAME_BYTES)
                 // Cut as little as it takes: one more character would not fit.
-                .isGreaterThan(ClientConnection.MAX_FRAME_BYTES - 8);
+                .isGreaterThan(MAX_FRAME_BYTES - 8);
         AgentApprovalRequest request = (AgentApprovalRequest) ProtocolCodec.read(frame);
-        assertThat(request.details()).endsWith(ClientConnection.CUT_NOTICE);
-        String kept = request.details().substring(0, request.details().length() - ClientConnection.CUT_NOTICE.length());
+        assertThat(request.details()).endsWith(CUT_NOTICE);
+        String kept = request.details().substring(0, request.details().length() - CUT_NOTICE.length());
         assertThat(details).startsWith(kept);
         assertThat(kept).isNotEmpty();
         // Not cut inside a character: the last kept char is not half of a pair.
@@ -471,7 +481,7 @@ class ClientConnectionTest {
 
         connection.receive("{not json");
 
-        assertThat(errors()).containsExactly("Not a protocol message");
+        assertThat(received()).containsExactly(new ProtocolMessage.Error(null, "Not a protocol message"));
         assertThat(adapter.texts).isEmpty();
         assertNextMessageIsHandled();
     }
@@ -492,28 +502,13 @@ class ClientConnectionTest {
 
     @Test
     @Tag("MSG-8")
-    void reportsAMessageThatNamesNoSessionAndKeepsWorking() {
-        open(false);
-        sent.clear();
-
-        connection.receive(ProtocolCodec.write(UserMessage.ofDraft("d1", "hi")));
-        connection.receive("{\"type\":\"session.list\"}");
-
-        assertThat(errors()).containsExactly("A message must name the session of this connection",
-                "A message must name the session of this connection");
-        assertThat(adapter.texts).isEmpty();
-        assertNextMessageIsHandled();
-    }
-
-    @Test
-    @Tag("MSG-8")
     void reportsAMessageOfAnotherSessionAndKeepsWorking() {
         open(false);
         sent.clear();
 
         connection.receive(ProtocolCodec.write(new UserMessage("session-2", "hi")));
 
-        assertThat(errors()).containsExactly("Unknown session: session-2");
+        assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", "Unknown session: session-2"));
         assertThat(adapter.texts).isEmpty();
         assertNextMessageIsHandled();
     }
@@ -527,11 +522,8 @@ class ClientConnectionTest {
         connection.receive(ProtocolCodec.write(new AgentMessageEnd(SESSION, "m1")));
         connection.receive(ProtocolCodec.write(new AgentApprovalClosed(SESSION, "m1", "r1")));
 
-        assertThat(errors()).containsExactly(
-                "A client may only send user.message, approval.answer, turn.stop, session.mode.set, "
-                        + "settings.new_chat_mode.set, folder.trust.get and folder.trust.give",
-                "A client may only send user.message, approval.answer, turn.stop, session.mode.set, "
-                        + "settings.new_chat_mode.set, folder.trust.get and folder.trust.give");
+        assertThat(errors()).containsExactly("Only the service sends this message",
+                "Only the service sends this message");
         assertThat(adapter.texts).isEmpty();
     }
 
@@ -556,7 +548,7 @@ class ClientConnectionTest {
             @Override
             public void close() {}
         };
-        Logger log = Logger.getLogger(ClientConnection.class.getName());
+        Logger log = Logger.getLogger(CHAT_LOG);
         log.addHandler(collect);
         try {
             say("hi");
@@ -586,7 +578,7 @@ class ClientConnectionTest {
 
         connection.receive(ProtocolCodec.write(new ApprovalAnswer(SESSION, "r1", "allow")));
 
-        assertThat(sent).isEmpty();
+        assertThat(received()).isEmpty();
         assertThat(adapter.answers).isEmpty();
     }
 
@@ -623,7 +615,7 @@ class ClientConnectionTest {
         });
 
         assertThat(logged).containsExactly(
-                "The owner answered a request in session session-1: kind execute, option decline (reject_once)");
+                "The owner answered a request in session " + SESSION + ": kind execute, option decline (reject_once)");
     }
 
     @Test
@@ -643,7 +635,7 @@ class ClientConnectionTest {
         List<String> logged = logged(() -> say("refuse: curl secret.example.com"));
 
         assertThat(logged).containsExactly(
-                "The agent declined a tool call without asking in session session-1: kind fetch");
+                "The agent declined a tool call without asking in session " + SESSION + ": kind fetch");
         assertThat(received()).contains(
                 new AgentTool(SESSION, "m1", "t1", "fetch", "curl secret.example.com", "declined"));
     }
@@ -682,7 +674,7 @@ class ClientConnectionTest {
             @Override
             public void close() {}
         };
-        Logger log = Logger.getLogger(ClientConnection.class.getName());
+        Logger log = Logger.getLogger(CHAT_LOG);
         log.addHandler(collect);
         try {
             action.run();
@@ -719,7 +711,12 @@ class ClientConnectionTest {
     }
 
     private List<ProtocolMessage> received() {
-        return sent.stream().map(ProtocolCodec::read).toList();
+        return frames().stream().map(ProtocolCodec::read).toList();
+    }
+
+    /** What the client got, without the changes of the summary, which come with every step of an answer. */
+    private List<String> frames() {
+        return sent.stream().filter(frame -> !frame.startsWith("{\"type\":\"session.changed\"")).toList();
     }
 
     private static List<String> errorsAmong(List<ProtocolMessage> messages) {
@@ -795,12 +792,12 @@ class ClientConnectionTest {
         public SessionStart startSession(String modeId) {
             sessionsStarted++;
             modesGiven.add(modeId);
-            return SessionStart.withoutExternalId(SESSION);
+            return SessionStart.withoutExternalId(LIVE);
         }
 
         @Override
         public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
-            assertThat(sessionId).isEqualTo(SESSION);
+            assertThat(sessionId).isEqualTo(LIVE);
             if (failure != null) {
                 throw failure;
             }
@@ -823,7 +820,7 @@ class ClientConnectionTest {
 
         @Override
         public void answer(String sessionId, String requestId, String optionId) {
-            assertThat(sessionId).isEqualTo(SESSION);
+            assertThat(sessionId).isEqualTo(LIVE);
             String call = "answer " + requestId + " " + optionId;
             answers.add(call);
             calls.add(call);
@@ -836,7 +833,7 @@ class ClientConnectionTest {
 
         @Override
         public void stop(String sessionId) {
-            assertThat(sessionId).isEqualTo(SESSION);
+            assertThat(sessionId).isEqualTo(LIVE);
             stops++;
             calls.add("stop");
         }

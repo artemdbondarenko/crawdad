@@ -16,12 +16,19 @@ public interface TimelineStore {
     void append(String sessionId, TimelineEntry entry) throws IOException;
 
     /**
-     * A page of the timeline: without {@code before}, the last one; with the {@code before} of a page, the one before
-     * it. Its entries, written as JSON, take at most {@code maxBytes} together.
+     * A page of the timeline followed by {@code underWay}, the entries of the answer under way: without
+     * {@code before}, the last one; with the {@code before} of a page, the one before it. Its entries, written as
+     * JSON, take at most {@code maxBytes} together. A cursor stays good when {@code underWay} is appended later.
      *
      * @throws IllegalArgumentException when {@code before} is not a cursor of this timeline
      */
-    TimelinePage page(String sessionId, String before, int maxBytes) throws IOException;
+    TimelinePage page(String sessionId, List<TimelineEntry> underWay, String before, int maxBytes)
+            throws IOException;
+
+    /** As the other, with no answer under way. */
+    default TimelinePage page(String sessionId, String before, int maxBytes) throws IOException {
+        return page(sessionId, List.of(), before, maxBytes);
+    }
 
     /** Entries in their order and the cursor of the page before them, null when there is none ({@code SES-17}). */
     record TimelinePage(List<TimelineEntry> entries, String before) {

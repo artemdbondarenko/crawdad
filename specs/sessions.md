@@ -462,6 +462,6 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-1`–`SES-26` | The service reads the registry at start and marks the answers that were under way as interrupted, without a note, but nothing writes a chat to it: a chat is a connection, and nothing about it is kept ([`MSG-3`](conversation.md)). The schema has the messages of this file, but the service neither sends them nor accepts them. | #108, #110 |
-| `SES-20`, `SES-25`, `SES-27`–`SES-30`, `SES-33` | A chat is a connection, so its mode lasts as long as the connection: it starts in the mode of a new chat, is not written to the registry or a timeline, and `session.changed` goes to that connection only, without a title. A text without `mode_id` is accepted. | #110, #128 |
-| `SES-32`, `SES-35` | The mode of a new chat is checked and reset, and so is the mode of every open chat. The modes of chats in the registry are not: nothing writes a chat there, and a reset leaves no entry in a timeline. | #110, #128 |
+| `SES-10` | When the service is killed, the answer under way is lost but for the text of the owner: the timeline gets the note only. A service that is stopped keeps the answer as far as it had come. | #108 |
+| `SES-25` | Only changes of the mode and the size of timelines are limited, not the chats open in a connection, the live sessions or the new chats of a device. | #108 |
+| `SES-27`, `SES-30` | A text without `mode_id` is accepted. | #128 |

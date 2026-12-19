@@ -10,7 +10,6 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStart;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.Heartbeat;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
@@ -86,17 +85,17 @@ class KeepAliveTest {
     void aSilentConversationStaysOpenWhileTheClientAnswersThePings() throws Exception {
         server = start(Optional.of(SHORT));
         Client client = connect(new Client(true));
-        String sessionId = client.next().sessionId();
+        assertThat(client.next()).isInstanceOf(ProtocolMessage.ServiceReady.class);
 
         // The owner sends nothing for three times as long as a silent connection may last.
         Thread.sleep(SHORT.idleTimeout().multipliedBy(3).toMillis());
 
         assertThat(client.closed).isNotDone();
         assertThat(client.pings.get()).isGreaterThanOrEqualTo(10);
-        // The next text gets an answer in the same session.
-        client.send(new UserMessage(sessionId, "still here"));
-        assertThat(client.next()).isInstanceOf(AgentMessageStart.class).extracting(ProtocolMessage::sessionId)
-                .isEqualTo(sessionId);
+        // The next text gets an answer.
+        client.send(UserMessage.ofDraft("draft", "still here"));
+        assertThat(client.next()).isInstanceOf(ProtocolMessage.SessionOpened.class);
+        assertThat(client.next()).isInstanceOf(AgentMessageStart.class);
     }
 
     @Test
@@ -107,7 +106,7 @@ class KeepAliveTest {
         long connected = System.nanoTime();
         // A phone that left the network: pings reach nothing that answers.
         Client client = connect(new Client(false));
-        assertThat(client.next()).isInstanceOf(SessionStarted.class);
+        assertThat(client.next()).isInstanceOf(ProtocolMessage.ServiceReady.class);
 
         // Closed by the service's own check, not by Jetty's backstop, which would close later with another reason.
         assertThat(client.closed.get(5, TimeUnit.SECONDS)).isEqualTo("1001 idle");
@@ -167,10 +166,11 @@ class KeepAliveTest {
         };
         server = start(Optional.of(SHORT), slow);
         Client client = connect(new Client(true));
-        String sessionId = client.next().sessionId();
+        assertThat(client.next()).isInstanceOf(ProtocolMessage.ServiceReady.class);
 
-        client.send(new UserMessage(sessionId, "read everything"));
+        client.send(UserMessage.ofDraft("draft", "read everything"));
 
+        assertThat(client.next()).isInstanceOf(ProtocolMessage.SessionOpened.class);
         assertThat(client.next()).isInstanceOf(AgentMessageStart.class);
         assertThat(client.frames.poll(pause + 5000, TimeUnit.MILLISECONDS)).isNotNull()
                 .satisfies(frame -> assertThat(ProtocolCodec.read(frame)).isInstanceOf(AgentMessageDelta.class));
@@ -184,12 +184,12 @@ class KeepAliveTest {
     void messagesAloneKeepAConnectionOpen() throws Exception {
         server = start(Optional.of(SHORT));
         Client client = connect(new Client(false));
-        String sessionId = client.next().sessionId();
+        assertThat(client.next()).isInstanceOf(ProtocolMessage.ServiceReady.class);
 
         // No pongs, but a text more often than the idle timeout: the connection carries traffic.
         for (int i = 0; i < 4; i++) {
             Thread.sleep(SHORT.idleTimeout().dividedBy(2).toMillis());
-            client.send(new UserMessage(sessionId, "text " + i));
+            client.send(UserMessage.ofDraft("draft", "text " + i));
         }
 
         assertThat(client.closed).isNotDone();
@@ -290,10 +290,10 @@ class KeepAliveTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message after {@code service.ready}, which every connection starts with. */
+        /** The next message but the changes of the list of chats. */
         ProtocolMessage next() throws InterruptedException {
             ProtocolMessage message = first();
-            return message instanceof ProtocolMessage.ServiceReady ? first() : message;
+            return message instanceof ProtocolMessage.SessionChanged ? next() : message;
         }
 
         private ProtocolMessage first() throws InterruptedException {

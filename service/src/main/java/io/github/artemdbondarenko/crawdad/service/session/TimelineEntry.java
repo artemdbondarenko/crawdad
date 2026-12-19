@@ -42,6 +42,11 @@ public sealed interface TimelineEntry {
         Agent withText(String part) {
             return new Agent(messageId, part, end, at);
         }
+
+        /** The longest the entry gets, whenever and however it ends, apart from its text. */
+        Agent withoutText() {
+            return new Agent(messageId, "", End.INTERRUPTED, Instant.ofEpochSecond(0, 1));
+        }
     }
 
     /** A tool call with its last status ({@code MSG-15}). */
@@ -62,7 +67,7 @@ public sealed interface TimelineEntry {
     record Approval(
             String messageId,
             String requestId,
-            String toolId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String toolId,
             String kind,
             String title,
             String details,
@@ -77,14 +82,28 @@ public sealed interface TimelineEntry {
             Objects.requireNonNull(details, "details");
             options = List.copyOf(Objects.requireNonNull(options, "options"));
         }
+
+        Approval withDetails(String changed) {
+            return new Approval(messageId, requestId, toolId, kind, title, changed, options, outcome);
+        }
+
+        Approval withOutcome(String changed) {
+            return new Approval(messageId, requestId, toolId, kind, title, details, options, changed);
+        }
     }
 
-    /** One answer the owner could give to a request. */
-    record Option(String id, String label, String kind) {
+    /** One answer the owner could give to a request; {@code modeId} when it also changed the mode, or null. */
+    record Option(String id, String label, String kind,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String modeId) {
         public Option {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(kind, "kind");
+        }
+
+        /** An option that left the mode of the chat as it was. */
+        Option(String id, String label, String kind) {
+            this(id, label, kind, null);
         }
     }
 

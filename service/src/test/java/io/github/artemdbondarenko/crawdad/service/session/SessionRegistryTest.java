@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -74,6 +75,36 @@ class SessionRegistryTest {
 
         assertThatThrownBy(() -> SessionRegistry.open(failing)).isInstanceOf(IOException.class)
                 .hasMessage("disk full");
+    }
+
+    @Test
+    @Tag("SES-35")
+    void aResetChangesTheFreeModesChosenUpToThen() throws IOException {
+        Instant later = AT.plusSeconds(1);
+        ChosenMode safe = new ChosenMode("ask", null, later);
+        RecordingStore store = new RecordingStore(List.of(
+                of("free", "fake", new ChosenMode("sandbox", "d1", AT)),
+                of("confined", "fake", new ChosenMode("read", "d1", AT)),
+                of("later", "fake", new ChosenMode("sandbox", "d1", later)),
+                of("none", "fake", null),
+                of("excepted", "fake", new ChosenMode("sandbox", "d1", AT)),
+                // The same id may be anything in another adapter.
+                of("other", "codex", new ChosenMode("read", "d1", AT))));
+        SessionRegistry registry = SessionRegistry.open(store);
+
+        SessionRegistry.Reset reset = registry.resetModes("fake", Set.of("ask", "read"), safe, AT, Set.of("excepted"));
+
+        assertThat(reset).isEqualTo(new SessionRegistry.Reset(2, List.of("free")));
+        assertThat(registry.snapshot()).extracting(entry -> entry.mode() == null ? null : entry.mode().id())
+                .containsExactly("ask", "read", "sandbox", null, "sandbox", null);
+        assertThat(store.saves).containsExactly(registry.snapshot());
+        // With nothing to reset, nothing is written.
+        assertThat(registry.resetModes("fake", Set.of("ask", "read"), safe, AT, Set.of("excepted")).count()).isZero();
+        assertThat(store.saves).hasSize(1);
+    }
+
+    private static SessionEntry of(String id, String adapter, ChosenMode mode) {
+        return new SessionEntry(id, adapter, "/src/a", null, id, AT, AT, SessionState.IDLE, mode);
     }
 
     private static SessionEntry entry(String id, SessionState state) {

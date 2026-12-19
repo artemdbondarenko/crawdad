@@ -60,7 +60,7 @@ export class ModeWidget extends Widget {
     }
     const change = button(doc, this.open ? "Close" : "Change", () => {
       if (this.open) this.close();
-      else this.open = "chat";
+      else this.open = mode.empty ? "new-chat" : "chat";
       this.redraw();
     });
     change.dataset["role"] = "mode-change";
@@ -82,7 +82,8 @@ export class ModeWidget extends Widget {
     });
     changeNew.dataset["role"] = "new-chat-mode-change";
     changeNew.setAttribute("aria-expanded", String(forNew));
-    newLine.append(" ", changeNew);
+    // UI-27: an empty chat has no mode of its own to go back to.
+    if (!mode.empty) newLine.append(" ", changeNew);
     // The list stands under the line of the mode it changes.
     if (forNew) parts.push(newLine, this.list(modes, newChat));
     else parts.push(this.list(modes, current), newLine);
@@ -168,7 +169,7 @@ export class ModeWidget extends Widget {
 
   /** After a choice for new chats the owner is back at the chat, where the line shows what is set. */
   private done(): void {
-    if (this.open === "new-chat") {
+    if (this.open === "new-chat" && !this.connection?.conversation.mode?.empty) {
       this.open = "chat";
       this.confirming = undefined;
     } else {

@@ -7,7 +7,6 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApproval
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
@@ -45,11 +44,11 @@ class ProtocolCodecTest {
         // unknown message kind
         "{\"type\":\"user.typing\",\"session_id\":\"s1\"}",
         // a field the message does not have
-        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"extra\":true}",
+        "{\"type\":\"turn.stop\",\"session_id\":\"s1\",\"extra\":true}",
         // a required field is missing
         "{\"type\":\"user.message\",\"session_id\":\"s1\"}",
         // a required field is empty
-        "{\"type\":\"session.started\",\"session_id\":\"\"}",
+        "{\"type\":\"turn.stop\",\"session_id\":\"\"}",
         // a required field is null
         "{\"type\":\"agent.message.delta\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"text\":null}",
         // a string field holds a number, a boolean or a fraction: the schema wants a string
@@ -60,10 +59,10 @@ class ProtocolCodecTest {
         // the same field twice: which one counts would be a guess
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"a\",\"text\":\"b\"}",
         // can_stop missing, null, or not a boolean
-        "{\"type\":\"session.started\",\"session_id\":\"s1\"}",
-        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"can_stop\":null}",
-        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"can_stop\":\"true\"}",
-        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"can_stop\":1}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\"}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":null}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":\"true\"}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":1}",
         // a request whose options are missing, empty, hold null, an unknown kind or an extra field
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\"}",
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\",\"options\":[]}",
@@ -119,8 +118,24 @@ class ProtocolCodecTest {
     @Test
     @Tag("MSG-3")
     void readsCanStop() {
-        assertThat(ProtocolCodec.read("{\"type\":\"session.started\",\"session_id\":\"s1\",\"can_stop\":true}"))
-                .isEqualTo(new SessionStarted("s1", true));
+        assertThat(ProtocolCodec.read("{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":true}"))
+                .isEqualTo(new ProtocolMessage.ServiceReady(true, "1.0"));
+    }
+
+    @Test
+    @Tag("MSG-8")
+    void aRefusalNamesTheChatOfTheRejectedText() {
+        assertThat(ProtocolCodec.refusal("{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"\"}", "no"))
+                .isEqualTo(new ProtocolMessage.Error("s1", null, "no"));
+        assertThat(ProtocolCodec.refusal("{\"draft_id\":\"d1\"}", "no"))
+                .isEqualTo(new ProtocolMessage.Error(null, "d1", "no"));
+        // An error names one of them at most.
+        assertThat(ProtocolCodec.refusal("{\"draft_id\":\"d1\",\"session_id\":\"s1\"}", "no"))
+                .isEqualTo(new ProtocolMessage.Error("s1", null, "no"));
+        for (String nameless : java.util.List.of("{not json", "", "[1]", "{\"session_id\":7}", "{\"session_id\":\"\"}")) {
+            assertThat(ProtocolCodec.refusal(nameless, "no")).as(nameless)
+                    .isEqualTo(new ProtocolMessage.Error(null, null, "no"));
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.CannotListenException;
+import io.github.artemdbondarenko.crawdad.service.CrawdadServer.ChatStores;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.NetworkCertificate;
 import io.github.artemdbondarenko.crawdad.service.ServiceConfig.RefusedOptionException;
 import io.github.artemdbondarenko.crawdad.service.ServiceConfig.WrongOptionException;
@@ -18,8 +19,6 @@ import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
-import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
-import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.UnusableSessionRegistryException;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory.NoDataHomeException;
@@ -269,9 +268,8 @@ public final class CrawdadService {
         try {
             certificate = certificateSource.get();
             DeviceRegistry devices = DeviceRegistry.open(data, Clock.systemUTC());
-            // Read at every start, so that an unusable registry refuses it (START-9).
-            // TODO #110: hand the registry to the server once chats are entries of it.
-            SessionRegistry.open(JsonSessionStore.in(data));
+            // Before the agent is chosen: an unusable registry of chats refuses the start (START-9).
+            ChatStores stores = ChatStores.in(data);
             AgentAdapters.Chosen agent = chooseAgent(config, data);
             ModePolicy modes = new ModePolicy(Mode.checked(agent.adapter().modes()), agent.workingDirectory(),
                     data.data(), Path.of(System.getProperty("user.home")));
@@ -289,7 +287,7 @@ public final class CrawdadService {
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
-                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats, trust);
+                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats, trust, stores);
             } catch (Exception e) {
                 control.close();
                 throw e;

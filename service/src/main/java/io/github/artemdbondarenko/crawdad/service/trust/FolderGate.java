@@ -23,9 +23,9 @@ public final class FolderGate {
     private final FolderTrust trust;
     private final Predicate<String> paired;
     private final Consumer<Boolean> tellAll;
-    /** Guards {@link #told}; held while telling, never while listing. */
+    /** Held while telling and while {@link #told} changes, never while listing. */
     private final Object telling = new Object();
-    private boolean told;
+    private volatile boolean told;
 
     /**
      * {@code paired} tells whether the device with an id is still paired; {@code tellAll} tells every connection that
@@ -42,6 +42,11 @@ public final class FolderGate {
     public void check() {
         trust.check();
         tell();
+    }
+
+    /** What everyone was told last; waits for nothing. */
+    public boolean trusted() {
+        return told;
     }
 
     /** Gives {@code newcomer} what the others were told last; every later change reaches it as one of them. */

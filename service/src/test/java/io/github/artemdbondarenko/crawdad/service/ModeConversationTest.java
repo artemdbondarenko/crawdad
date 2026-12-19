@@ -23,8 +23,11 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.session.Chats;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -51,23 +54,39 @@ class ModeConversationTest {
     private NewChatMode newChats;
     private String refusal;
     private ClientConnection connection;
-    private String session;
+    private Chats chats;
+    private String session = Endpoints.CHAT;
 
     /** A connection of a service that works in {@code workdir} and keeps its data in {@code /no/data}. */
     private void open(String workdir) {
         create(workdir);
         connection.open();
-        session = sent.getLast().sessionId();
+        connection.receive(ProtocolCodec.write(new ProtocolMessage.SessionOpen(session)));
     }
 
     private void create(String workdir) {
         ModePolicy modes = new ModePolicy(agent.modes(), Path.of(workdir), Path.of("/no/data"), Path.of("/no/home"));
         newChats = Endpoints.newChats(modes);
-        connection = new ClientConnection(agent, newChats, modeId -> {
+        FolderGate folder = Endpoints.trustedFolder();
+        chats = Endpoints.chats(agent, newChats, folder, () -> AT, Runnable::run, session);
+        connection = new ClientConnection(chats, newChats, modeId -> {
             asked.add(modeId);
             return Optional.ofNullable(refusal);
-        }, Endpoints.trustedFolder(), Endpoints.device("d1", "laptop"), () -> AT,
-                frame -> sent.add(ProtocolCodec.read(frame)));
+        }, folder, Endpoints.device("d1", "laptop"), frame -> sent.add(ProtocolCodec.read(frame)));
+    }
+
+    /** Another device was revoked; whether the chat had a free mode to reset. */
+    private boolean reset() {
+        return chats.deviceRevoked(device -> false, AT) > 0;
+    }
+
+    /** The modes the chat was told to be in, one for each change of its summary that changed the mode. */
+    private List<String> modesTold() {
+        List<String> modes = new ArrayList<>(List.of("ask"));
+        sent.stream().filter(SessionChanged.class::isInstance)
+                .map(message -> ((SessionChanged) message).summary().modeId())
+                .filter(mode -> !mode.equals(modes.getLast())).forEach(modes::add);
+        return modes.subList(1, modes.size());
     }
 
     @Test
@@ -97,13 +116,16 @@ class ModeConversationTest {
     @Tag("SES-20")
     void aChangeIsToldAndTheNextTextRunsInItAfterTheGrantsAreDropped() {
         open("/no/work");
+        say("first", "ask");
+        agent.calls.clear();
+        agent.turnModes.clear();
 
         List<String> logged = logged(() -> setMode("sandbox"));
         say("hi", "sandbox");
         say("again", "sandbox");
 
-        assertThat(sent).contains(new SessionChanged(new ProtocolMessage.SessionSummary(session, "", AT.toString(),
-                AT.toString(), "idle", "sandbox")));
+        assertThat(sent).contains(new SessionChanged(new ProtocolMessage.SessionSummary(session, session,
+                "2026-12-12T10:00:00Z", AT.toString(), "idle", "sandbox")));
         assertThat(agent.calls).containsExactly("drop", "turn", "turn");
         assertThat(agent.turnModes).containsExactly("sandbox", "sandbox");
         assertThat(logged).containsExactly(
@@ -125,6 +147,8 @@ class ModeConversationTest {
     @Tag("SES-29")
     void aTextIsRefusedWhileTheGrantsCannotBeDroppedAndTheNextOneTriesAgain() {
         open("/no/work");
+        say("first", "ask");
+        agent.turnModes.clear();
         setMode("sandbox");
         agent.dropFails = true;
 
@@ -157,7 +181,7 @@ class ModeConversationTest {
             setMode(change % 2 == 0 ? "sandbox" : "ask");
         }
 
-        assertThat(sent.stream().filter(SessionChanged.class::isInstance)).hasSize(6);
+        assertThat(modesTold()).hasSize(6);
         assertThat(errors()).containsExactly("The mode of the chat changes too often; try again in a minute");
     }
 
@@ -174,9 +198,7 @@ class ModeConversationTest {
         List<String> logged = logged(() -> answer(request, "sandbox"));
         turn.get(5, TimeUnit.SECONDS);
 
-        assertThat(await(SessionChanged.class).summary())
-                .returns("sandbox", ProtocolMessage.SessionSummary::modeId)
-                .returns("waiting", ProtocolMessage.SessionSummary::state);
+        assertThat(modesTold()).containsExactly("sandbox");
         assertThat(sent).anyMatch(AgentMessageEnd.class::isInstance);
         assertThat(agent.calls).containsExactly("turn", "answer sandbox");
         // The owner agreed to the change, so the agent is not stopped for it.
@@ -208,7 +230,8 @@ class ModeConversationTest {
             listener.accept(new AgentEvent.Start("m1"));
             listener.accept(new AgentEvent.ApprovalRequest("m1", "r1", null, ToolKind.OTHER, "Go on", "", List.of(
                     new AgentEvent.Option("go", "Go on in Sandbox", OptionKind.ALLOW_ONCE, "sandbox"))));
-            answer((AgentApprovalRequest) sent.getLast(), "go");
+            answer((AgentApprovalRequest) sent.stream().filter(AgentApprovalRequest.class::isInstance).findFirst()
+                    .orElseThrow(), "go");
         };
         say("hi", "ask");
         agent.script = listener -> {
@@ -246,7 +269,8 @@ class ModeConversationTest {
         answer(await(AgentApprovalRequest.class), "keep");
         turn.get(5, TimeUnit.SECONDS);
 
-        assertThat(sent).noneMatch(SessionChanged.class::isInstance).anyMatch(AgentMessageEnd.class::isInstance);
+        assertThat(modesTold()).isEmpty();
+        assertThat(sent).anyMatch(AgentMessageEnd.class::isInstance);
     }
 
     @Test
@@ -296,7 +320,7 @@ class ModeConversationTest {
         say("hi", "ask");
 
         assertThat(agent.stopped.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(sent).noneMatch(SessionChanged.class::isInstance);
+        assertThat(modesTold()).isEmpty();
     }
 
     @Test
@@ -319,15 +343,16 @@ class ModeConversationTest {
     @Tag("SES-27")
     void aChatStartsInTheModeOfANewChat() throws Exception {
         create("/no/work");
-        // Nothing to tell or to reset before the connection has read the setting.
+        // Nothing to tell before the connection has read the setting.
         connection.newChatModeChanged("sandbox");
-        assertThat(connection.resetMode()).isFalse();
         assertThat(sent).isEmpty();
         newChats.set("sandbox", "d1");
 
         connection.open();
-        session = sent.getLast().sessionId();
-        say("hi", "sandbox");
+        connection.receive(ProtocolCodec.write(new UserMessage(null, "draft", "hi", "ask")));
+        assertThat(sent.getLast()).isEqualTo(new ProtocolMessage.Error(null, "draft",
+                "The mode of new chats has changed; check it and send the text again"));
+        connection.receive(ProtocolCodec.write(new UserMessage(null, "draft", "hi", "sandbox")));
 
         assertThat(((ServiceReady) sent.getFirst()).newChatMode()).isEqualTo("sandbox");
         assertThat(agent.startModes).containsExactly("sandbox");
@@ -357,17 +382,17 @@ class ModeConversationTest {
     @Tag("SES-35")
     void aResetTakesTheFreeModeBackAndStopsTheAnswer() throws Exception {
         open("/no/work");
-        assertThat(connection.resetMode()).isFalse();
+        assertThat(reset()).isFalse();
         setMode("sandbox");
         agent.script = listener -> {
             listener.accept(new AgentEvent.Start("m1"));
-            assertThat(connection.resetMode()).isTrue();
+            assertThat(reset()).isTrue();
         };
 
         say("hi", "sandbox");
 
         assertThat(agent.stopped.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(((SessionChanged) sent.getLast()).summary().modeId()).isEqualTo("ask");
+        assertThat(modesTold()).containsExactly("sandbox", "ask");
         // A text that was on its way in the free mode does not run.
         say("again", "sandbox");
         assertThat(errors()).containsExactly("The mode of the chat has changed; check it and send the text again");
@@ -380,7 +405,7 @@ class ModeConversationTest {
         open("/no/work");
         setMode("sandbox");
         agent.script = listener -> {
-            connection.resetMode();
+            reset();
             awaitStops(1);
             listener.accept(new AgentEvent.Start("m1"));
         };
@@ -399,29 +424,30 @@ class ModeConversationTest {
         open("/no/work");
         setMode("sandbox");
 
-        assertThat(connection.resetMode()).isTrue();
+        assertThat(reset()).isTrue();
         assertThat(agent.stopped.await(100, TimeUnit.MILLISECONDS)).isFalse();
 
         setMode("sandbox");
         connection.end();
-        assertThat(connection.resetMode()).isFalse();
         sent.clear();
+        assertThat(reset()).isTrue();
         connection.newChatModeChanged("ask");
         assertThat(sent).isEmpty();
     }
 
     @Test
     @Tag("SES-35")
-    void aResetWhileTheSessionStartsIsToldAfterTheSession() throws Exception {
-        create("/no/work");
-        newChats.set("sandbox", "d1");
-        agent.whileStarting = () -> connection.resetMode();
+    @Tag("SES-30")
+    void aResetWhileTheSessionStartsKeepsTheTextFromTheAgent() {
+        open("/no/work");
+        setMode("sandbox");
+        agent.whileStarting = this::reset;
 
-        connection.open();
+        say("hi", "sandbox");
 
-        assertThat(sent).hasSize(3);
-        assertThat(sent.get(1)).isInstanceOf(ProtocolMessage.SessionStarted.class);
-        assertThat(((SessionChanged) sent.get(2)).summary().modeId()).isEqualTo("ask");
+        assertThat(modesTold()).containsExactly("sandbox", "ask");
+        assertThat(errors()).containsExactly("The mode of the chat has changed; check it and send the text again");
+        assertThat(agent.turnModes).isEmpty();
     }
 
     private void awaitStops(int count) {
@@ -476,7 +502,7 @@ class ModeConversationTest {
             @Override
             public void close() {}
         };
-        Logger log = Logger.getLogger(ClientConnection.class.getName());
+        Logger log = Logger.getLogger("io.github.artemdbondarenko.crawdad.service.session.Chat");
         log.addHandler(collect);
         try {
             action.run();

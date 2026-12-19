@@ -35,7 +35,6 @@ export type {
   SessionModeSet,
   SessionOpen,
   SessionOpened,
-  SessionStarted,
   SessionSummary,
   SettingsChanged,
   SettingsNewChatModeSet,
@@ -50,9 +49,10 @@ export type {
 } from "./generated/protocol";
 
 export {
-  NEW_SESSION_NOTICE,
+  BUSY_NOTICE,
+  FIRST_TEXT_LOST,
+  NOTES,
   ServiceConnection,
-  TRUST_SESSION_NOTICE,
   browserSocket,
   serviceUrl,
   toolKind,

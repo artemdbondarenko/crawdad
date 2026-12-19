@@ -12,7 +12,6 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPa
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageDelta;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
-import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionStarted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
@@ -128,9 +127,9 @@ class RevokeTest {
         Inbox firstTab = connect(laptopKey);
         Inbox secondTab = connect(laptopKey);
         Inbox phone = connect(phoneKey);
-        assertThat(firstTab.next()).isInstanceOf(SessionStarted.class);
-        assertThat(secondTab.next()).isInstanceOf(SessionStarted.class);
-        String phoneSession = phone.next().sessionId();
+        assertThat(firstTab.first()).isInstanceOf(ProtocolMessage.ServiceReady.class);
+        assertThat(secondTab.first()).isInstanceOf(ProtocolMessage.ServiceReady.class);
+        assertThat(phone.first()).isInstanceOf(ProtocolMessage.ServiceReady.class);
 
         // The owner revokes the laptop.
         RevokeResult result = devices.revoke("laptop", connections);
@@ -145,7 +144,7 @@ class RevokeTest {
 
         // The phone's connection stays open and still answers, once the owner trusts the folder again (TRUST-10).
         phone.trustAgain();
-        phone.send(new UserMessage(phoneSession, "still here"));
+        phone.send(UserMessage.ofDraft("draft", "still here"));
         assertThat(phone.answerText()).isEqualTo("You said: still here");
         assertThat(phone.closed).isNotDone();
     }
@@ -169,7 +168,7 @@ class RevokeTest {
     @Tag("DEV-7")
     void anUnknownOrAlreadyRevokedNameClosesNothing() throws Exception {
         Inbox laptop = connect(laptopKey);
-        String laptopSession = laptop.next().sessionId();
+        assertThat(laptop.first()).isInstanceOf(ProtocolMessage.ServiceReady.class);
         devices.revoke("phone", connections);
         records.clear();
 
@@ -179,7 +178,7 @@ class RevokeTest {
 
         assertThat(infoLines()).isEmpty();
         laptop.trustAgain();
-        laptop.send(new UserMessage(laptopSession, "still here"));
+        laptop.send(UserMessage.ofDraft("draft", "still here"));
         assertThat(laptop.answerText()).isEqualTo("You said: still here");
         assertThat(laptop.closed).isNotDone();
         assertThat(connections.connectionsOf(device("laptop").id())).hasSize(1);
@@ -189,7 +188,7 @@ class RevokeTest {
     @Tag("DEV-8")
     void aRevocationThatCannotBeSavedClosesNothingAndKeepsTheDevice() throws Exception {
         Inbox laptop = connect(laptopKey);
-        String laptopSession = laptop.next().sessionId();
+        assertThat(laptop.first()).isInstanceOf(ProtocolMessage.ServiceReady.class);
         // The registry writes next to devices.json; without its directory every write fails.
         Files.move(data.data(), temp.resolve("moved"));
 
@@ -198,7 +197,7 @@ class RevokeTest {
         assertThat(infoLines()).isEmpty();
         assertThat(devices.devices(false)).extracting(Device::name).containsExactly("laptop", "phone");
         assertThat(devices.authenticate(laptopKey, Listener.LOOPBACK)).isPresent();
-        laptop.send(new UserMessage(laptopSession, "still here"));
+        laptop.send(UserMessage.ofDraft("draft", "still here"));
         assertThat(laptop.answerText()).isEqualTo("You said: still here");
         assertThat(laptop.closed).isNotDone();
     }
@@ -435,10 +434,14 @@ class RevokeTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message after {@code service.ready}, which every connection starts with. */
+        /** The next message but {@code service.ready} and the changes of the list of chats. */
         ProtocolMessage next() throws InterruptedException {
             ProtocolMessage message = first();
-            return message instanceof ProtocolMessage.ServiceReady ? first() : message;
+            while (message instanceof ProtocolMessage.ServiceReady
+                    || message instanceof ProtocolMessage.SessionChanged) {
+                message = first();
+            }
+            return message;
         }
 
         private ProtocolMessage first() throws InterruptedException {

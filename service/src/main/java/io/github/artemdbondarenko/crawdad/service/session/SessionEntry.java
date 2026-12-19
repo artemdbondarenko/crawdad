@@ -35,6 +35,20 @@ public record SessionEntry(
         return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, changed, mode);
     }
 
+    /** With the time of the last turn moved on to {@code at}, never back ({@code SES-7}). */
+    SessionEntry withTurnAt(Instant at) {
+        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt,
+                at.isAfter(lastTurnAt) ? at : lastTurnAt, state, mode);
+    }
+
+    SessionEntry withExternalId(String changed) {
+        return new SessionEntry(sessionId, adapter, workdir, changed, title, createdAt, lastTurnAt, state, mode);
+    }
+
+    SessionEntry withMode(ChosenMode changed) {
+        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, state, changed);
+    }
+
     /** Keeps the title, which is the owner's text, out of logs and error messages ({@code SES-26}). */
     @Override
     public String toString() {

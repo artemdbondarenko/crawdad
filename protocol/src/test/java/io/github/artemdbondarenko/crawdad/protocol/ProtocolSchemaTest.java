@@ -29,7 +29,6 @@ class ProtocolSchemaTest {
 
     /** Message kinds of the protocol, keyed by their name in {@code $defs}. */
     private static final Map<String, String> MESSAGE_TYPES = Map.ofEntries(
-            Map.entry("SessionStarted", "session.started"),
             Map.entry("ServiceReady", "service.ready"),
             Map.entry("SessionList", "session.list"),
             Map.entry("SessionListPage", "session.list.page"),
@@ -103,13 +102,13 @@ class ProtocolSchemaTest {
         // unknown message kind
         "{\"type\":\"user.typing\",\"session_id\":\"s1\"}",
         // a field the message does not have
-        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"extra\":true}",
+        "{\"type\":\"turn.stop\",\"session_id\":\"s1\",\"extra\":true}",
         // a field of the wrong type
         "{\"type\":\"agent.message.delta\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"text\":42}",
         // a response event without message_id
         "{\"type\":\"agent.message.end\",\"session_id\":\"s1\"}",
         // an empty session_id
-        "{\"type\":\"session.started\",\"session_id\":\"\"}",
+        "{\"type\":\"turn.stop\",\"session_id\":\"\"}",
         // no type at all
         "{\"session_id\":\"s1\"}"
     })
@@ -120,9 +119,9 @@ class ProtocolSchemaTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-        // session.started without can_stop, or with a string for it
-        "{\"type\":\"session.started\",\"session_id\":\"s1\"}",
-        "{\"type\":\"session.started\",\"session_id\":\"s1\",\"can_stop\":\"true\"}",
+        // service.ready without can_stop, or with a string for it
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\"}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":\"true\"}",
         // a tool call with a status outside the list, or with an empty kind
         "{\"type\":\"agent.tool\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"tool_id\":\"t1\",\"kind\":\"execute\",\"title\":\"ls\",\"status\":\"cancelled\"}",
         "{\"type\":\"agent.tool\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"tool_id\":\"t1\",\"kind\":\"\",\"title\":\"ls\",\"status\":\"running\"}",
