@@ -13,10 +13,17 @@ import type { ChatConnection } from "./widgets/widget";
 
 /** Plays the connection: the test decides what the conversation looks like and when it changes. */
 class FakeConnection implements ChatConnection {
-  conversation: Conversation = { state: "connecting", entries: [], canSend: false, canStop: false };
+  conversation: Conversation = {
+    visit: 0,
+    state: "connecting",
+    entries: [],
+    canSend: false,
+    canStop: false,
+  };
   readonly sent: string[] = [];
   readonly answers: Array<[string, string]> = [];
   stops = 0;
+  newChats = 0;
   accepts = true;
   started = 0;
   private readonly listeners = new Set<(conversation: Conversation) => void>();
@@ -50,6 +57,11 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   askAgain(): boolean {
+    return true;
+  }
+  newChat(): boolean {
+    this.newChats++;
+    this.change({ visit: this.conversation.visit + 1, entries: [], canStop: false });
     return true;
   }
 
@@ -403,7 +415,7 @@ describe("the page with the built-in layout", () => {
     expect(connection.sent).toEqual([]);
   });
 
-  it("UI-16: shows New chat above the conversation and loads the page again without asking", () => {
+  it("UI-16: shows New chat above the conversation, and it does not load the page again", () => {
     connection.change({ state: "connected", canSend: true });
 
     const messagesList = find<HTMLElement>("[data-role=messages]");
@@ -415,11 +427,12 @@ describe("the page with the built-in layout", () => {
 
     newChat().click();
 
-    expect(reloads).toBe(1);
+    expect(connection.newChats).toBe(1);
+    expect(reloads).toBe(0);
     expect(connection.sent).toEqual([]);
   });
 
-  it("UI-16, S-UI-4: loads the page again during an answer with an open request, asking nothing", () => {
+  it("UI-16, UI-18, S-UI-4: shows an empty chat and an empty field during an answer, asking nothing and stopping nothing", () => {
     connection.change({
       state: "connected",
       canSend: false,
@@ -445,6 +458,7 @@ describe("the page with the built-in layout", () => {
         },
       ],
     });
+    input().value = "not sent yet";
     let asked = 0;
     const confirm = window.confirm;
     window.confirm = () => {
@@ -458,14 +472,23 @@ describe("the page with the built-in layout", () => {
       window.confirm = confirm;
     }
 
-    const leaving = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(leaving);
-
-    expect(reloads).toBe(1);
+    expect(connection.newChats).toBe(1);
+    expect(reloads).toBe(0);
     expect(asked).toBe(0);
-    expect(leaving.defaultPrevented).toBe(false);
+    expect(messages()).toEqual([]);
+    expect(input().value).toBe("");
     expect(connection.answers).toEqual([]);
     expect(connection.stops).toBe(0);
+  });
+
+  it("UI-18: what is typed stays while the same chat goes on", () => {
+    connection.change({ state: "connected", canSend: true });
+    input().value = "half a text";
+
+    connection.change({ entries: [{ kind: "user", text: "from the phone" }], canSend: false });
+    connection.change({ state: "lost" });
+
+    expect(input().value).toBe("half a text");
   });
 
   it("UI-16: shows New chat in every state with a conversation and hides it on the pairing screen", () => {

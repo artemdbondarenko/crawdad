@@ -28,6 +28,7 @@ const QUESTION: TrustQuestion = {
 
 class FakeConnection implements ChatConnection {
   conversation: Conversation = {
+    visit: 0,
     state: "connected",
     entries: [],
     canSend: false,
@@ -66,12 +67,15 @@ class FakeConnection implements ChatConnection {
     this.asked++;
     return true;
   }
+  newChat(): boolean {
+    return true;
+  }
   ask(question: Partial<TrustQuestion>): void {
     this.change({ trust: { ...QUESTION, ...question } });
   }
   trusted(): void {
-    const { state, entries, canStop } = this.conversation;
-    this.conversation = { state, entries, canStop, canSend: true };
+    const { visit, state, entries, canStop } = this.conversation;
+    this.conversation = { visit, state, entries, canStop, canSend: true };
     this.change({});
   }
   change(update: Partial<Conversation>): void {

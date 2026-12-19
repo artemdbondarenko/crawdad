@@ -13,13 +13,14 @@ export type ChatConnection = Pick<
   | "setNewChatMode"
   | "giveTrust"
   | "askAgain"
+  | "newChat"
 >;
 
 /** What every widget gets from the page instead of reaching for globals. */
 export interface WidgetContext {
   readonly connection: ChatConnection;
   readonly fetch?: PairFetch | undefined;
-  /** Loads the page again for New chat (`UI-16`). */
+  /** Loads the page again once the device is paired (`SCREEN-4`). */
   readonly reload: () => void;
 }
 

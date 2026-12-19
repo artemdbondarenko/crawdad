@@ -12,7 +12,7 @@ import type { Layout, Region, WidgetId } from "./format";
 export interface PageOptions {
   readonly connection: ChatConnection;
   readonly fetch?: PairFetch;
-  /** Loads the page again for New chat (`UI-16`); `location.reload()` by default. */
+  /** Loads the page again once the device is paired (`SCREEN-4`); `location.reload()` by default. */
   readonly reload?: () => void;
   /** Evaluates the media of a variant (`LAYOUT-4`); `window.matchMedia` by default. */
   readonly matchMedia?: (query: string) => MediaQueryList;

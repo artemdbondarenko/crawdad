@@ -22,6 +22,7 @@ export class ModeWidget extends Widget {
   private open: Target | undefined;
   /** The free mode the owner chose and has not confirmed yet (`UI-29`). */
   private confirming: string | undefined;
+  private visit: number | undefined;
   private drawn = "";
 
   protected build({ connection }: WidgetContext): void {
@@ -31,7 +32,10 @@ export class ModeWidget extends Widget {
     this.append(this.box);
   }
 
-  protected override show({ state, mode }: Conversation): void {
+  protected override show({ state, mode, visit }: Conversation): void {
+    // The open list changes the chat it was opened in.
+    if (visit !== this.visit) this.close();
+    this.visit = visit;
     this.box.hidden = mode === undefined || PAIRING_STATES.has(state);
     if (mode === undefined) return;
     if (state !== "connected") this.close();

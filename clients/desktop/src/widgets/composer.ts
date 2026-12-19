@@ -17,6 +17,8 @@ export class ComposerWidget extends Widget {
   /** The owner does not trust the folder; the question is folded until they ask for it (`UI-36`). */
   private declined = false;
   private drawn = "";
+  /** The visit to a chat that the text in the field was typed in. */
+  private visit: number | undefined;
   /** The last text that came back and is in the field again. */
   private returned = 0;
 
@@ -64,6 +66,9 @@ export class ComposerWidget extends Widget {
     // Stop stays: an answer under way goes on without the trust.
     this.input.hidden = conversation.trust !== undefined;
     this.send.hidden = conversation.trust !== undefined;
+    // UI-18: New chat and choosing another chat leave the field empty.
+    if (this.visit !== undefined && this.visit !== conversation.visit) this.input.value = "";
+    this.visit = conversation.visit;
     const { returned } = conversation;
     if (returned && returned.id !== this.returned) {
       this.returned = returned.id;

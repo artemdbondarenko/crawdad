@@ -5,12 +5,12 @@ import { PAIRING_STATES, Widget, type WidgetContext } from "./widget";
 export class NewChatWidget extends Widget {
   private readonly button = this.ownerDocument.createElement("button");
 
-  protected build(context: WidgetContext): void {
-    // UI-16: asks nothing. The page comes back with an empty chat; the old one stays in the service.
+  protected build({ connection }: WidgetContext): void {
+    // UI-16: asks nothing and stops nothing; the chat that was shown goes on in the service.
     this.button.type = "button";
     this.button.dataset["role"] = "new-chat";
     this.button.textContent = "New chat";
-    this.button.addEventListener("click", () => context.reload());
+    this.button.addEventListener("click", () => connection.newChat());
     this.append(this.button);
   }
 

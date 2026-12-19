@@ -197,6 +197,11 @@ export interface TrustQuestion {
 /** Everything a client shows; a new object on every change. */
 export interface Conversation {
   state: ConnectionState;
+  /**
+   * Another number whenever the owner goes to another chat or asks for a new one: what was typed is not for it
+   * (`UI-18`). It stays when an empty chat gets its id.
+   */
+  visit: number;
   entries: readonly ConversationEntry[];
   /** Connected and not waiting for an answer. */
   canSend: boolean;
@@ -304,6 +309,7 @@ export class ServiceConnection {
   readonly chats = new ChatRegistry();
   /** The chat that is shown; another object for another chat, so that nothing of one is left in the other. */
   private chat = new ChatView();
+  private visit = 0;
   private drafts = 0;
   /** First texts of chats the owner left before the service had named them. */
   private readonly leftDrafts = new Set<string>();
@@ -348,6 +354,7 @@ export class ServiceConnection {
   get conversation(): Conversation {
     const conversation: Conversation = {
       state: this.state,
+      visit: this.visit,
       entries: this.chat.entries.map(copy),
       // A text carries the mode the owner sees, so it waits until a change of it is confirmed (`SES-30`).
       canSend:
@@ -400,12 +407,16 @@ export class ServiceConnection {
     return true;
   }
 
-  /** Shows an empty chat (`UI-16`, `UI-23`); false when the one that is shown is empty already. It stops nothing. */
+  /**
+   * Shows an empty chat (`UI-16`, `UI-23`). It stops nothing. False when the one that is shown is empty already: it
+   * stays, as a new visit.
+   */
   newChat(): boolean {
-    if (this.chat.sessionId === undefined && this.chat.entries.length === 0) return false;
-    this.leaveChat();
+    const other = this.chat.sessionId !== undefined || this.chat.entries.length > 0;
+    if (other) this.leaveChat();
+    else this.visit++;
     this.changed();
-    return true;
+    return other;
   }
 
   private leaveChat(): void {
@@ -413,6 +424,7 @@ export class ServiceConnection {
     if (sessionId !== undefined && this.state === "connected") this.closeChat(sessionId);
     if (draftId !== undefined) this.leftDrafts.add(draftId);
     this.chat = new ChatView();
+    this.visit++;
   }
 
   private closeChat(sessionId: string): void {
