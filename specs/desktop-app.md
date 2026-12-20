@@ -174,7 +174,13 @@ Covers: `APP-3`, `APP-4`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `APP-1`–`APP-4`, `APP-7`–`APP-15`, `APP-17`–`APP-21`, `APP-23` | The app checks its options and its address, then only says that it cannot open Crawdad yet. | #163 |
+| `APP-2` | The window always opens in the same size. | #163 |
+| `APP-7`, `APP-8`, `APP-17` | When the page cannot be opened, the window stays empty and the app does not try again. | #163 |
+| `APP-9` | Nothing is sent to a program of another user, but the window does not say why it is empty. | #163 |
+| `APP-12`, `APP-13` | Everything is refused, also right after a press of the owner; links do not open. | #163 |
+| `APP-14` | There is no menu, also not on macOS and for the right mouse button. | #163 |
+| `APP-21` | The app does not remind the owner of anything. | #163 |
+| `APP-23` | The app cannot be installed yet. | #163 |
 | `APP-16` | The app refuses `--inspect`, but Electron opens that port for a moment before the app ends. | #163 |
 | `APP-22` | The app is built from a checked archive; the SHA-256 of the result is not printed. | #163 |
 | `APP-24` | The license files are next to the built app; the app cannot be installed yet. | #163 |
