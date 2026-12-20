@@ -10,3 +10,21 @@ Rules for agents working on this repository.
    `GH-96-codex-markdown`.
 3. Every branch is checked out as a git worktree in the subfolder `.claude-trees/` of the project
    folder, for example `git worktree add -b GH-96-codex-markdown .claude-trees/GH-96-codex-markdown origin/main`.
+4. Every change reaches `main` through a pull request. Nothing is committed to `main` directly.
+5. One pull request is one commit with one purpose. Corrections are amended to that commit and pushed
+   with `--force-with-lease`.
+6. Commit, push and open pull requests only with the explicit permission of the owner.
+
+## Taking a new feature
+
+When the owner says to take a new feature, its issue is usually a rough draft. Do not plan anything
+from it and do not start the `pfr-*` skills until its final description is agreed:
+
+1. Read the issue and work out what the feature is for.
+2. Look at what already exists: the code, `specs/`, `docs/adr/` and the related issues.
+3. Interview the owner: the goal, the scenarios, the scope, the constraints, and whatever is unclear
+   or contradicts what already exists. Do not ask what the repository already answers.
+4. Write the final description of the feature: its requirements, its constraints and what is out of
+   scope. Show it to the owner and wait for their approval.
+5. Only then start the `pfr-*` skills, beginning with the research. The agreed description is their
+   source.
