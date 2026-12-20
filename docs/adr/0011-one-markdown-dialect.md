@@ -1,6 +1,6 @@
 # ADR-0011: Every agent answers in one Markdown dialect, pinned by the version of the adapter contract
 
-- **Status:** Accepted
+- **Status:** Accepted; rendering is decided in [ADR-0016](0016-markdown-rendering.md)
 - **Date:** 2026-12-11
 - **Refines:** decision 4 of [ADR-0010](0010-client-ui-widgets-layouts-styles.md), decision 3 of
   [ADR-0007](0007-agent-adapter-plugins.md)

@@ -21,7 +21,7 @@ own host name at the service's address (DNS rebinding). The device key (`WS-5`) 
 who has not paired — another user of the same computer, another device in the network — and
 revoking a device (`MSG-14`) cuts it off at once. The page itself is protected too: a strict
 content security policy and other headers (`HTTP-3`) keep foreign scripts, frames and leaks of the
-address out, and the agent's output is only ever shown as text (`UI-11`), so an answer that contains
+address out, and nothing the agent sends is ever read as HTML (`UI-11`), so an answer that contains
 markup cannot run in the page that holds the owner's connection.
 
 A request for approval is how a client lets the agent run code or change files on the owner's
@@ -521,9 +521,11 @@ How the page is put together from widgets, and what a UI package may change, is 
   **Interrupted** and MUST NOT grow any more.
 - **UI-10.** Removed: a new connection is no longer a new session. When the agent does not remember a
   chat, its timeline says so (`UI-24`).
-- **UI-11.** The client MUST show the text of answers and the `message` of errors only as text,
-  never as markup. The same holds for the title of a tool call, the title and the details of a
-  request and the labels of its options.
+- **UI-11.** The client MUST show the `message` of errors, the title of a tool call, the title and the
+  details of a request and the labels of its options only as text, never as markup. The text of an
+  answer is rendered by the dialect of [The Markdown of answers](markdown.md) and by nothing else: the
+  client builds the elements itself and never from a string of HTML ([`MD-16`](markdown.md)), and what
+  the dialect does not hold is shown as text.
 - **UI-12.** The client MUST show a request inside its answer: its title, its details and one button
   per option, with the option's label, in the order given. Buttons of the kinds `allow_once` and
   `allow_always` MUST look different from those of `reject_once` and `reject_always`. While the
@@ -562,7 +564,8 @@ How the page is put together from widgets, and what a UI package may change, is 
   also while an answer is under way or a request is open, MUST NOT load the page again, and MUST show
   an empty chat as `UI-23` says. It stops nothing ([`SES-12`](sessions.md)).
 - **UI-17.** The owner's texts, the answers and the details of a request MUST be shown with their
-  line breaks and spaces as they are. Long lines MUST wrap; nothing scrolls sideways.
+  line breaks and spaces as they are. Long lines MUST wrap, also in the code of an answer;
+  nothing scrolls sideways.
 - **UI-18.** The text field MUST take several lines: Enter inserts a line break, and Ctrl+Enter or
   the **Send** button sends the text as `UI-6` says. The browser MUST NOT keep what was typed or put
   it back after a reload. **New chat** and choosing another chat MUST leave the text field empty.
