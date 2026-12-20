@@ -1,11 +1,13 @@
 import type { Conversation } from "@crawdad/shared";
 import { declinedElements, questionElements } from "./trust-question";
 import type { ButtonGuard } from "./guard";
+import { iconButton } from "./icons";
+import { MoreBelow } from "./more-below";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /**
  * `composer`: the text field, Send and Stop (`UI-2`, `UI-15`, `UI-18`); while the folder is not trusted, the
- * question about it in place of the field (`UI-34`), which keeps its text.
+ * question about it above the field (`UI-34`), which is disabled and keeps its text.
  */
 export class ComposerWidget extends Widget {
   private readonly form = this.ownerDocument.createElement("form");
@@ -14,6 +16,7 @@ export class ComposerWidget extends Widget {
   private readonly stop = this.ownerDocument.createElement("button");
 
   private readonly question = this.ownerDocument.createElement("section");
+  private readonly scrolled = new MoreBelow(this.question);
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   /** The owner does not trust the folder; the question is folded until they ask for it (`UI-36`). */
@@ -38,12 +41,12 @@ export class ComposerWidget extends Widget {
     input.autocomplete = "off";
     input.setAttribute("aria-label", "Message");
     send.type = "submit";
-    send.textContent = "Send";
+    iconButton(send, "send", "Send");
     guard.hold(send, "send");
-    // UI-15: shown while an answer is under way and the agent can stop it.
+    // UI-15: in the place of Send while an answer is under way and the agent can stop it.
     stop.type = "button";
     stop.dataset["role"] = "stop";
-    stop.textContent = "Stop";
+    iconButton(stop, "stop", "Stop");
     guard.hold(stop, "stop");
     stop.addEventListener("click", () => connection.stop());
     form.append(input, send, stop);
@@ -70,9 +73,9 @@ export class ComposerWidget extends Widget {
     this.send.disabled = !conversation.canSend;
     this.stop.hidden = !conversation.canStop;
     this.form.hidden = PAIRING_STATES.has(conversation.state);
-    // Stop stays: an answer under way goes on without the trust.
-    this.input.hidden = conversation.trust !== undefined;
-    this.send.hidden = conversation.trust !== undefined;
+    // Stop is there without the trust too: an answer under way goes on.
+    this.send.hidden = conversation.canStop;
+    this.input.placeholder = whyDisabled(conversation);
     // UI-18: New chat and choosing another chat leave the field empty.
     if (this.visit !== undefined && this.visit !== conversation.visit) this.input.value = "";
     this.visit = conversation.visit;
@@ -95,12 +98,12 @@ export class ComposerWidget extends Widget {
     const key = `trust ${++this.drawings}`;
     const doc = this.ownerDocument;
     if (trust === undefined) {
-      this.question.replaceChildren();
+      this.scrolled.fill([]);
     } else if (this.declined) {
-      this.question.replaceChildren(...declinedElements(doc, () => this.decline(false)));
+      this.scrolled.fill(declinedElements(doc, () => this.decline(false)));
     } else {
-      this.question.replaceChildren(
-        ...questionElements(doc, trust, {
+      this.scrolled.fill(
+        questionElements(doc, trust, {
           trust: () => this.connection?.giveTrust(),
           decline: () => this.decline(true),
           askAgain: () => this.connection?.askAgain(),
@@ -114,4 +117,13 @@ export class ComposerWidget extends Widget {
     this.declined = declined;
     if (this.connection) this.showQuestion(this.connection.conversation);
   }
+}
+
+/** What the empty field says while it takes no text (`UI-42`). */
+function whyDisabled({ canSend, canStop, entries, state, trust }: Conversation): string {
+  if (canSend) return "";
+  if (trust !== undefined) return "Answer the question above first";
+  const last = entries.at(-1);
+  const answering = last?.kind === "user" || (last?.kind === "agent" && !last.complete);
+  return state === "connected" && (canStop || answering) ? "The agent is answering…" : "";
 }

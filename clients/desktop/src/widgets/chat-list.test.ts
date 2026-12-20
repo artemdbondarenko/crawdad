@@ -300,7 +300,8 @@ describe("earlier messages in sight", () => {
     Object.assign(window, { IntersectionObserver: FakeObserver });
     try {
       mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
-      const observer = observers[0];
+      // The others watch the end of what scrolls on its own (STYLE-7).
+      const observer = observers.find(({ watched }) => watched.length === 0);
       expect(observer?.watched).toEqual([]);
       connection.change({ entries: [{ kind: "user", text: "2" }], hasOlder: true });
       expect(observer?.watched).toEqual([role("older")]);
