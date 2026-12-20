@@ -37,7 +37,8 @@ only run during the build, and are neither modified nor shipped, are not distrib
    The runtime is allowed as an exception, on three conditions: it is the official build, unmodified;
    its license files stay next to the app wherever the app is built or distributed; the README links
    to the sources of Electron, Chromium and FFmpeg. The exception covers the runtime only, not other
-   dependencies of the app.
+   dependencies of the app. What Electron itself offers to set in a build, such as its fuses, the name
+   and the icon of the app, is not a modification: no code under the LGPL changes.
 
 5. **Enforcement.** The automated license check in the build covers runtime and production
    dependencies, fails on any license outside the allow-list, and lists the Java platform and the

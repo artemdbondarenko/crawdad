@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { appManifest, packagerOptions, requireLicenseFiles } from "./package-options.ts";
+import { FuseV1Options } from "@electron/fuses";
+import {
+  appManifest,
+  fuseConfig,
+  fusesOf,
+  packagerOptions,
+  requireLicenseFiles,
+} from "./package-options.ts";
 
 const BUILD = {
   source: "/source",
@@ -50,5 +57,41 @@ describe("requireLicenseFiles", () => {
       "/out/app lacks license files of Electron: LICENSES.chromium.html",
     );
     expect(() => requireLicenseFiles("/out/app", [])).toThrow("LICENSE, LICENSES.chromium.html");
+  });
+});
+
+describe("fuseConfig", () => {
+  it("APP-16: makes the installed app no Node.js and no target for a debugger", () => {
+    expect(fuseConfig(false, "linux", "x64")).toMatchObject({
+      strictlyRequireAllFuses: true,
+      [FuseV1Options.RunAsNode]: false,
+      [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+      [FuseV1Options.EnableNodeCliInspectArguments]: false,
+      [FuseV1Options.OnlyLoadAppFromAsar]: true,
+      [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+    });
+  });
+
+  it("APP-16: leaves --inspect to the test build only", () => {
+    expect(fuseConfig(true, "linux", "x64")).toMatchObject({
+      [FuseV1Options.RunAsNode]: false,
+      [FuseV1Options.EnableNodeCliInspectArguments]: true,
+    });
+  });
+
+  it("signs the app again on Apple Silicon only", () => {
+    expect(fuseConfig(false, "darwin", "arm64").resetAdHocDarwinSignature).toBe(true);
+    expect(fuseConfig(false, "darwin", "x64").resetAdHocDarwinSignature).toBe(false);
+    expect(fuseConfig(false, "linux", "arm64").resetAdHocDarwinSignature).toBe(false);
+  });
+});
+
+describe("fusesOf", () => {
+  it.each([
+    ["linux", "/out/app/crawdad-desktop"],
+    ["win32", "/out/app/crawdad-desktop.exe"],
+    ["darwin", "/out/app/crawdad-desktop.app"],
+  ])("finds the fuses of the app on %s", (platform, path) => {
+    expect(fusesOf("/out/app", platform)).toBe(path);
   });
 });
