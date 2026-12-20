@@ -507,4 +507,3 @@ both ends ship in the same program.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
-| `PAIRCMD-6` | The desktop app is named after the browser engine in its `User-Agent`, such as `Chrome on Linux`. | #163 |

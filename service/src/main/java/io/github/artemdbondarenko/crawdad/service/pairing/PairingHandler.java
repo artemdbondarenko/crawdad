@@ -246,7 +246,8 @@ public final class PairingHandler extends Handler.Wrapper {
 
     /**
      * The name of a device paired without {@code --name}: {@code <browser> on <OS>} from its
-     * {@code User-Agent}, such as {@code Chrome on Android}; {@code Browser} for an unknown browser, and
+     * {@code User-Agent}, such as {@code Chrome on Android}, or {@code Crawdad on <OS>} for the desktop app;
+     * {@code Browser} for an unknown browser, and
      * no {@code on ...} for an unknown system. The raw header never becomes the name.
      */
     static String nameFor(String userAgent) {
@@ -257,8 +258,14 @@ public final class PairingHandler extends Handler.Wrapper {
         return browser(userAgent) + (os == null ? "" : " on " + os);
     }
 
-    /** Edge and Chrome both say {@code Safari}, and Edge also says {@code Chrome}: the order matters. */
+    /**
+     * Edge and Chrome both say {@code Safari}, Edge also says {@code Chrome}, and the desktop app says all
+     * that Chrome says: the order matters.
+     */
     private static String browser(String userAgent) {
+        if (userAgent.contains("CrawdadDesktop/")) {
+            return "Crawdad";
+        }
         if (containsAny(userAgent, "Edg/", "Edge/", "EdgA/", "EdgiOS/")) {
             return "Edge";
         }
