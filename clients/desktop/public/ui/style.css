@@ -72,6 +72,21 @@
   font-style: italic;
 }
 
+/*
+ * The look of the owner's texts, all in one place: any CSS may go here, such as a font. They are on the right, as wide
+ * as they need to be, a little darker than the page; the answers take the whole column.
+ */
+[data-role="messages"] > [data-kind="user"] {
+  width: fit-content;
+  max-width: 80%;
+  margin-left: auto;
+  border-right: calc(var(--cd-border-width) * 4) solid var(--cd-color-user);
+  border-left: 0;
+  border-radius: var(--cd-radius);
+  background: #001f27;
+  color: var(--cd-color-fg);
+}
+
 [data-role="chat-choice"]:not([aria-current="true"]) {
   border-color: transparent;
 }
