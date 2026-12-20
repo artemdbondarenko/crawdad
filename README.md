@@ -52,7 +52,8 @@ Crawdad is a client, not an agent:
 
 ## Platforms
 
-Linux is the primary platform. Windows support is planned. macOS is not tested.
+The service runs on Linux. The [desktop app](#desktop-app) is also built for Windows and macOS; there
+it is checked by hand only.
 
 ## Requirements
 
@@ -77,6 +78,40 @@ include Codex CLI and is not made or endorsed by OpenAI.
   the key; OpenAI bills its use to you.
 
 How to build the adapter and start the service with it: [development](docs/development.md#the-codex-adapter).
+
+## Desktop app
+
+The client also runs in a window of its own instead of a browser tab. `./mvnw verify` builds the app for
+your operating system into `clients/desktop-shell/dist/`, next to one archive of it, and prints the
+SHA-256 of that archive. The app is not published as a download.
+
+- **Ubuntu.** Install it, and repeat this after every build you want to use:
+  `sudo clients/desktop-shell/install-ubuntu.sh`. It puts the app into `/opt/crawdad`, adds the AppArmor
+  profile its sandbox needs and an entry in the menu of applications.
+- **Windows and macOS.** Open the app from the build folder. A build made on the same computer normally
+  opens without a question. The app is not signed. To use it on another computer, copy the archive and
+  compare its SHA-256 there with the one the build printed (`certutil -hashfile <archive> SHA256` on
+  Windows, `shasum -a 256 <archive>` on macOS). Only if they are equal, use **Open Anyway** (macOS,
+  System Settings → Privacy & Security) or **Run anyway** (Windows). Smart App Control in Windows 11 may
+  block the app; build it on that computer instead of turning Smart App Control off.
+
+The app opens `http://127.0.0.1:8460/`. For another address start it with `--address <address>`, or put
+`{"address": "https://<name>:8460/"}` into `~/.config/crawdad-desktop/settings.json`
+(`%APPDATA%\crawdad-desktop\` on Windows, `~/Library/Application Support/crawdad-desktop/` on macOS).
+Pair it like a browser: it is a device of its own, named `Crawdad on <system>`.
+
+- The app does not update itself. From 8 weeks after a build it reminds you to update Electron and build
+  it again.
+- The key that pairs it with the service is stored unencrypted: if the disk is lost, run
+  `crawdad revoke <name>`.
+- On Linux the app talks to `127.0.0.1` only while a program of your own OS user serves the port.
+
+The rules are in [The desktop app](specs/desktop-app.md).
+
+The app contains [Electron](https://github.com/electron/electron) (MIT), with
+[Chromium](https://chromium.googlesource.com/chromium/src) and
+[FFmpeg](https://chromium.googlesource.com/chromium/third_party/ffmpeg), parts of which are under the
+LGPL. Their licenses are in the files `LICENSE` and `LICENSES.chromium.html` next to the app.
 
 ## Your chats
 
