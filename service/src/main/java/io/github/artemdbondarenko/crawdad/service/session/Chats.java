@@ -302,7 +302,7 @@ public final class Chats {
         with(client, sessionId, chat -> chat.history(client, before));
     }
 
-    /** Takes a text; {@code shownMode} is the mode the client showed, or null ({@code SES-30}). */
+    /** Takes a text; {@code shownMode} is the mode the client showed ({@code SES-30}). */
     public void text(ChatClient client, String sessionId, String text, String shownMode) {
         with(client, sessionId, chat -> {
             limits.wrote(client, chat);
@@ -350,7 +350,7 @@ public final class Chats {
             return;
         }
         String modeId = newChats.id();
-        if (shownMode != null && !shownMode.equals(modeId)) {
+        if (!shownMode.equals(modeId)) {
             client.send(new ProtocolMessage.Error(null, draftId,
                     "The mode of new chats has changed; check it and send the text again"));
             return;

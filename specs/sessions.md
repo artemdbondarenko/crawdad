@@ -94,11 +94,11 @@ Covers: `SES-1`, `SES-2`, `SES-6`–`SES-9`, `SES-19`, `SES-20`, `MSG-3`.
    about the new chat, and the answer arrives as in [`S-MSG-1`](conversation.md).
 
 ```
-service → {"type":"service.ready","can_stop":true,"markdown_version":"1.0"}
+service → {"type":"service.ready","can_stop":true,"markdown_version":"1.0","modes":[…],"new_chat_mode":"ask","folder_trusted":true}
 client  → {"type":"session.list"}
 service → {"type":"session.list.page","sessions":[],"next_cursor":null}
-client  → {"type":"user.message","draft_id":"5d0c…","text":"hello world"}
-service → {"type":"session.opened","session_id":"3f2b…","draft_id":"5d0c…","summary":{"session_id":"3f2b…","title":"hello world","created_at":"2026-12-12T10:00:00Z","last_turn_at":"2026-12-12T10:00:00Z","state":"answering"}}
+client  → {"type":"user.message","draft_id":"5d0c…","text":"hello world","mode_id":"ask"}
+service → {"type":"session.opened","session_id":"3f2b…","draft_id":"5d0c…","summary":{"session_id":"3f2b…","title":"hello world","created_at":"2026-12-12T10:00:00Z","last_turn_at":"2026-12-12T10:00:00Z","state":"answering","mode_id":"ask"}}
 service → {"type":"session.changed","summary":{"session_id":"3f2b…","title":"hello world",…,"state":"answering"}}
 service → {"type":"agent.message.start","session_id":"3f2b…","message_id":"m1"}
 …
@@ -467,4 +467,3 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-27`, `SES-30` | A text without `mode_id` is accepted. | #128 |

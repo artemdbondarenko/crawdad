@@ -73,8 +73,8 @@ Exchange over the WebSocket (asking for the list of chats is left out, see
 [`S-SES-1`](sessions.md)):
 
 ```
-service → {"type":"service.ready","can_stop":false,"markdown_version":"1.0"}
-client  → {"type":"user.message","draft_id":"5d0c41a7","text":"hello world"}
+service → {"type":"service.ready","can_stop":false,"markdown_version":"1.0","modes":[…],"new_chat_mode":"ask","folder_trusted":true}
+client  → {"type":"user.message","draft_id":"5d0c41a7","text":"hello world","mode_id":"ask"}
 service → {"type":"session.opened","session_id":"3f2b9c1e","draft_id":"5d0c41a7","summary":{…}}
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m1"}
 service → {"type":"agent.message.delta","session_id":"3f2b9c1e","message_id":"m1","text":"You"}
@@ -104,7 +104,7 @@ Covers: `MSG-12`, `MSG-13`.
    service closes that connection.
 
 ```
-client  → {"type":"user.message","session_id":"3f2b9c1e","text":""}
+client  → {"type":"user.message","session_id":"3f2b9c1e","text":"","mode_id":"ask"}
 service → {"type":"error","session_id":"3f2b9c1e","message":"…"}
 ```
 
@@ -169,7 +169,7 @@ Covers: `MSG-15`–`MSG-17`, `UI-2`, `UI-12`–`UI-14`, `FAKE-5`, `FAKE-6`.
 4. The tool call is shown as done, and the answer `You said: hello` arrives as in `S-MSG-1`.
 
 ```
-client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello"}
+client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello","mode_id":"ask"}
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m2"}
 service → {"type":"agent.tool","session_id":"3f2b9c1e","message_id":"m2","tool_id":"t1","kind":"execute","title":"echo hello","status":"running"}
 service → {"type":"agent.approval.request","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1","tool_id":"t1","kind":"execute","title":"Run echo hello","details":"The fake agent asks to run: echo hello","options":[{"id":"allow","label":"Allow","kind":"allow_once"},{"id":"decline","label":"Decline","kind":"reject_once"}]}
@@ -201,7 +201,7 @@ Covers: `MSG-18`, `MSG-20`, `UI-13`, `UI-15`, `FAKE-7`.
 4. The next text gets an answer in the same chat.
 
 ```
-service → {"type":"service.ready","can_stop":true,"markdown_version":"1.0"}
+service → {"type":"service.ready","can_stop":true,"markdown_version":"1.0","modes":[…],"new_chat_mode":"ask","folder_trusted":true}
 …
 client  → {"type":"turn.stop","session_id":"3f2b9c1e"}
 service → {"type":"agent.approval.closed","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1"}
@@ -285,12 +285,12 @@ Covers: `UI-16`, `UI-18`, `UI-23`, [`SES-12`](sessions.md).
    agent does not remember the messages of the earlier chat.
 
 ```
-client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello"}
+client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello","mode_id":"ask"}
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m2"}
 service → {"type":"agent.approval.request","session_id":"3f2b9c1e","message_id":"m2","request_id":"r1",…}
 service → {"type":"session.changed","summary":{"session_id":"3f2b9c1e",…,"state":"waiting"}}
           (New chat: nothing is sent)
-client  → {"type":"user.message","draft_id":"77e0a2b4","text":"hello"}
+client  → {"type":"user.message","draft_id":"77e0a2b4","text":"hello","mode_id":"ask"}
 service → {"type":"session.opened","session_id":"9a41d7c0","draft_id":"77e0a2b4","summary":{…}}
 ```
 
@@ -747,5 +747,3 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-27` | In the schema `modes`, `new_chat_mode` and the `mode_id` of a text are optional. | #128 |
-| `MSG-3` | In the schema `folder_trusted` is optional; a client takes its absence as trusted. | #128 |

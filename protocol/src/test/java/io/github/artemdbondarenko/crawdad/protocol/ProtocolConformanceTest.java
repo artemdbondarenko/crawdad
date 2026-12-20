@@ -57,7 +57,7 @@ class ProtocolConformanceTest {
 
     /** One instance of every message record. */
     private static final List<ProtocolMessage> SAMPLES = List.of(
-            new UserMessage("s1", "hello"),
+            new UserMessage("s1", "hello", "ask"),
             new ApprovalAnswer("s1", "r1", "allow"),
             new TurnStop("s1"),
             new AgentMessageStart("s1", "m1"),
@@ -78,8 +78,7 @@ class ProtocolConformanceTest {
             new Error("s1", "Unknown message type: user.typing"),
             new Error(null, "Not a protocol message"),
             new Error(null, "d1", "Too many new chats"),
-            UserMessage.ofDraft("d1", "hello world"),
-            new ServiceReady(true, "1.0"),
+            UserMessage.ofDraft("d1", "hello world", "ask"),
             new SessionList(null),
             new SessionList("c2"),
             new SessionListPage(List.of(), null),
@@ -113,8 +112,6 @@ class ProtocolConformanceTest {
                             "nobody", "none", false, false, "data_directory"),
                     new Mode("auto-2", "Auto", "A model decides.", List.of(), "model", "agent_rules", false, true, null),
                     new Mode("default", "Default", "Not known.", null, null, null, false, true, null)), "ask", false),
-            new UserMessage("s1", null, "hello", "ask"),
-            new UserMessage(null, "d1", "hello", "ask"),
             new SessionChanged(new SessionSummary("s1", "hello world", AT, AT, "idle", "ask")),
             new AgentApprovalRequest("s1", "m1", "r3", null, "edit", "Edit", "",
                     List.of(new ApprovalOption("mode", "Allow all edits", "allow_always", "edit"))),
@@ -137,7 +134,7 @@ class ProtocolConformanceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static SessionSummary summary(String session, String state) {
-        return new SessionSummary(session, "hello world", AT, AT, state);
+        return new SessionSummary(session, "hello world", AT, AT, state, "ask");
     }
 
     private static JsonNode schemaJson;

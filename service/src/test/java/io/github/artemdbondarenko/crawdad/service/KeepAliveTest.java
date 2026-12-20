@@ -93,7 +93,7 @@ class KeepAliveTest {
         assertThat(client.closed).isNotDone();
         assertThat(client.pings.get()).isGreaterThanOrEqualTo(10);
         // The next text gets an answer.
-        client.send(UserMessage.ofDraft("draft", "still here"));
+        client.send(UserMessage.ofDraft("draft", "still here", "ask"));
         assertThat(client.next()).isInstanceOf(ProtocolMessage.SessionOpened.class);
         assertThat(client.next()).isInstanceOf(AgentMessageStart.class);
     }
@@ -168,7 +168,7 @@ class KeepAliveTest {
         Client client = connect(new Client(true));
         assertThat(client.next()).isInstanceOf(ProtocolMessage.ServiceReady.class);
 
-        client.send(UserMessage.ofDraft("draft", "read everything"));
+        client.send(UserMessage.ofDraft("draft", "read everything", "default"));
 
         assertThat(client.next()).isInstanceOf(ProtocolMessage.SessionOpened.class);
         assertThat(client.next()).isInstanceOf(AgentMessageStart.class);
@@ -189,7 +189,7 @@ class KeepAliveTest {
         // No pongs, but a text more often than the idle timeout: the connection carries traffic.
         for (int i = 0; i < 4; i++) {
             Thread.sleep(SHORT.idleTimeout().dividedBy(2).toMillis());
-            client.send(UserMessage.ofDraft("draft", "text " + i));
+            client.send(UserMessage.ofDraft("draft", "text " + i, "ask"));
         }
 
         assertThat(client.closed).isNotDone();

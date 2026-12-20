@@ -144,7 +144,7 @@ class RevokeTest {
 
         // The phone's connection stays open and still answers, once the owner trusts the folder again (TRUST-10).
         phone.trustAgain();
-        phone.send(UserMessage.ofDraft("draft", "still here"));
+        phone.send(UserMessage.ofDraft("draft", "still here", "default"));
         assertThat(phone.answerText()).isEqualTo("You said: still here");
         assertThat(phone.closed).isNotDone();
     }
@@ -178,7 +178,7 @@ class RevokeTest {
 
         assertThat(infoLines()).isEmpty();
         laptop.trustAgain();
-        laptop.send(UserMessage.ofDraft("draft", "still here"));
+        laptop.send(UserMessage.ofDraft("draft", "still here", "default"));
         assertThat(laptop.answerText()).isEqualTo("You said: still here");
         assertThat(laptop.closed).isNotDone();
         assertThat(connections.connectionsOf(device("laptop").id())).hasSize(1);
@@ -197,7 +197,7 @@ class RevokeTest {
         assertThat(infoLines()).isEmpty();
         assertThat(devices.devices(false)).extracting(Device::name).containsExactly("laptop", "phone");
         assertThat(devices.authenticate(laptopKey, Listener.LOOPBACK)).isPresent();
-        laptop.send(UserMessage.ofDraft("draft", "still here"));
+        laptop.send(UserMessage.ofDraft("draft", "still here", "default"));
         assertThat(laptop.answerText()).isEqualTo("You said: still here");
         assertThat(laptop.closed).isNotDone();
     }

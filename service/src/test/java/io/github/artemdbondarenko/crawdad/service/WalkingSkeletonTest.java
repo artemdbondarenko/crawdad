@@ -194,7 +194,7 @@ class WalkingSkeletonTest {
         assertThat(inbox.next()).isEqualTo(new AgentMessageStopped(sessionId, messageId));
 
         // The next text gets an answer in the same session.
-        inbox.send(new UserMessage(sessionId, "again"));
+        inbox.send(new UserMessage(sessionId, "again", "ask"));
         assertThat(text(inbox.answer())).isEqualTo("You said: again");
     }
 
@@ -255,7 +255,7 @@ class WalkingSkeletonTest {
         assertThat(text(first)).isEqualTo("You said: hello walking skeleton");
 
         // The client is ready again: a second text in the same connection gets its own answer.
-        inbox.send(new UserMessage(sessionId, "second"));
+        inbox.send(new UserMessage(sessionId, "second", "ask"));
         List<ProtocolMessage> second = inbox.answer();
         assertThat(messageId(second.getFirst())).isNotEqualTo(messageId(first.getFirst()));
         assertThat(text(second)).isEqualTo("You said: second");
@@ -328,7 +328,8 @@ class WalkingSkeletonTest {
     /** A {@code user.message} whose frame is exactly {@code size} bytes of UTF-8, its text mostly not ASCII. */
     private static String messageOfBytes(String sessionId, int size) {
         // The frame around the text: a message with the one-byte text "x", less that byte.
-        int around = ProtocolCodec.write(new UserMessage(sessionId, "x")).getBytes(StandardCharsets.UTF_8).length - 1;
+        int around =
+                ProtocolCodec.write(new UserMessage(sessionId, "x", "ask")).getBytes(StandardCharsets.UTF_8).length - 1;
         // 14 bytes: four Cyrillic letters, a lobster and the spaces the fake agent splits its answer at.
         String word = "\u043a\u0440\u0430\u0431 \ud83e\udd9e ";
         int wordBytes = word.getBytes(StandardCharsets.UTF_8).length;
@@ -336,7 +337,7 @@ class WalkingSkeletonTest {
         StringBuilder text = new StringBuilder(word.repeat(left / wordBytes));
         left %= wordBytes;
         text.append("\u0436".repeat(left / 2)).append("x".repeat(left % 2));
-        return ProtocolCodec.write(new UserMessage(sessionId, text.toString()));
+        return ProtocolCodec.write(new UserMessage(sessionId, text.toString(), "ask"));
     }
 
     /** Exchanges a fresh code of {@code crawdad pair} for the key cookie, as the page does. */
@@ -425,7 +426,7 @@ class WalkingSkeletonTest {
 
         /** Sends the first text of a new chat and returns the id the chat got; the answer follows. */
         String newChat(String text) throws InterruptedException {
-            send(UserMessage.ofDraft("draft", text));
+            send(UserMessage.ofDraft("draft", text, "ask"));
             return ((ProtocolMessage.SessionOpened) next()).sessionId();
         }
 
