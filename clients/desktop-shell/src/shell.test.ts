@@ -2,11 +2,13 @@ import { EventEmitter } from "node:events";
 import type { App, BrowserWindow, Session, WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { PortOwner } from "./port-owner.ts";
+import type { Presses } from "./press.ts";
 import {
   forgetPages,
   guardApp,
   guardContents,
   guardSession,
+  linkOpener,
   mayRequest,
   openPage,
   WINDOW_OPTIONS,
@@ -17,6 +19,11 @@ const LOOPBACK = "http://127.0.0.1:8460/";
 
 function servedBy(owner: PortOwner): Service {
   return { url: LOOPBACK, portOwner: () => owner };
+}
+
+/** A window the owner has just pressed in, or has not. */
+function pressed(recent: boolean): Presses {
+  return { takeForLink: () => recent } as Presses;
 }
 
 /** Records the handlers the shell sets, as the session of Electron would keep them. */
@@ -127,18 +134,25 @@ describe("guardSession", () => {
     expect(answer(onBeforeRequest, { url: "https://evil.example/" })).toEqual({ cancel: true });
   });
 
-  it.each(["clipboard-read", "clipboard-sanitized-write", "fullscreen", "media", "new-in-2030"])(
-    "APP-12: refuses the permission %s, asked for or checked",
-    (permission) => {
-      const session = guardedSession();
-      const check = session.setPermissionCheckHandler.mock.calls[0]?.[0] as (
-        ...args: unknown[]
-      ) => boolean;
+  it.each([
+    ["clipboard-sanitized-write", true],
+    ["clipboard-read", false],
+  ])("APP-12: answers for %s: %s, asked for or checked", (permission, may) => {
+    const session = guardedSession();
+    const request = session.setPermissionRequestHandler.mock.calls[0]?.[0] as (
+      ...args: unknown[]
+    ) => void;
+    const check = session.setPermissionCheckHandler.mock.calls[0]?.[0] as (
+      ...args: unknown[]
+    ) => boolean;
+    const page = { requestingUrl: LOOPBACK, isMainFrame: true };
+    const callback = vi.fn();
 
-      expect(answer(session.setPermissionRequestHandler, null, permission)).toBe(false);
-      expect(check(null, permission)).toBe(false);
-    },
-  );
+    request(null, permission, callback, page);
+
+    expect(callback).toHaveBeenCalledWith(may);
+    expect(check(null, permission, LOOPBACK, page)).toBe(may);
+  });
 
   it("APP-12: refuses devices, capturing the screen and downloads", () => {
     const session = guardedSession();
@@ -185,9 +199,9 @@ describe("forgetPages", () => {
 });
 
 describe("guardContents", () => {
-  function guarded(): EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn> } {
+  function guarded(openLink = vi.fn()) {
     const contents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() });
-    guardContents(contents as unknown as WebContents, servedBy("own"));
+    guardContents(contents as unknown as WebContents, servedBy("own"), openLink);
     return contents;
   }
 
@@ -215,6 +229,47 @@ describe("guardContents", () => {
 
     expect(open({ url: LOOPBACK })).toEqual({ action: "deny" });
     expect(attach.preventDefault).toHaveBeenCalled();
+  });
+});
+
+describe("links", () => {
+  it("APP-13: hands over a link the page follows or opens, not a redirect or a frame", () => {
+    const openLink = vi.fn();
+    const contents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() });
+    guardContents(contents as unknown as WebContents, servedBy("own"), openLink);
+    const open = contents.setWindowOpenHandler.mock.calls[0]?.[0] as (details: unknown) => unknown;
+
+    const follow = (url: string, isMainFrame: boolean): void => {
+      contents.emit("will-frame-navigate", { ...event(url), isMainFrame });
+    };
+
+    follow("https://followed.example/", true);
+    follow("http://127.0.0.1:8460/within", true);
+    follow("https://frame.example/", false);
+    contents.emit("will-redirect", event("https://redirect.example/"));
+    open({ url: "https://opened.example/" });
+
+    expect(openLink.mock.calls).toEqual([
+      ["https://followed.example/"],
+      ["https://opened.example/"],
+    ]);
+  });
+
+  it("APP-13: opens a web address right after a press", () => {
+    const openExternal = vi.fn(() => Promise.reject(new Error("no browser")));
+
+    linkOpener(pressed(true), openExternal)("https://example.com/");
+
+    expect(openExternal).toHaveBeenCalledWith("https://example.com/");
+  });
+
+  it("APP-13: opens nothing without a press and no other kind of address", () => {
+    const openExternal = vi.fn(() => Promise.resolve());
+
+    linkOpener(pressed(false), openExternal)("https://example.com/");
+    linkOpener(pressed(true), openExternal)("file:///etc/passwd");
+
+    expect(openExternal).not.toHaveBeenCalled();
   });
 });
 
