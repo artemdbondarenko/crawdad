@@ -38,7 +38,7 @@ Not protected against:
 - **A package itself.** A package is the owner's and is trusted like the owner's code. A style or a
   layout of the owner can hide or disguise anything on the page, including a request of the agent
   and its buttons; the rules about the look of the page in [Conversation](conversation.md)
-  (`UI-12`, `UI-17`, `UI-19`) hold with the built-in package. Loading packages from anyone else
+  (`UI-12`, `UI-17`, `UI-19`, `UI-41`, `UI-42`) hold with the built-in package. Loading packages from anyone else
   needs a new security review first.
 
 ## Scenarios
@@ -117,7 +117,7 @@ Covers: `PAGE-3`.
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
-  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); in place of the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"` |
+  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
   What a widget builds inside itself is its own business, except for the hooks it lists.
@@ -157,7 +157,7 @@ Covers: `PAGE-3`.
 ### The style
 
 - **STYLE-1.** A style is `style.css` of a package: any CSS. It MAY change every value, every hook of
-  `STYLE-4` and every element of rendered content (`STYLE-5`).
+  `STYLE-4` and every element of rendered content (`STYLE-5`), except what `STYLE-7` keeps.
 - **STYLE-2.** The CSS of the page MUST be in cascade layers, declared first in this order:
   `base`, `widgets`, `layout`, `theme`. The client's own rules are in `base` and `widgets`;
   `layout.css` of the package is imported into `layout` and `style.css` into `theme`, so a style
@@ -224,6 +224,9 @@ Covers: `PAGE-3`.
   way of pointing at a file, are converted to that dialect by the agent's adapter before the text
   reaches the client. The dialect is specified in [The Markdown of answers](markdown.md), and the
   duty of the adapter in [The answer](agent-adapters.md#the-answer).
+- **STYLE-7.** When the list of modes or the question about trust scrolls on its own, the client MUST show a sign at its
+  lower edge as long as there is more below, also where the browser hides its scroll bar. The rules that show the sign
+  MUST be in `base` and win over the layout and the style, so that a package does not hide it by accident.
 
 ### Packages on the service
 
@@ -257,11 +260,19 @@ Covers: `PAGE-3`.
   serve the file from `default` instead, so that a layout and a style of different packages are
   never mixed, and write a WARNING with the package, the file and the reason, without the content
   of the file.
-- **UIPKG-9.** `default` MUST give the page the header with the title, the status and **New chat**,
-  the list of chats in a column on the left, and next to it the conversation, the mode of the chat and
-  the message field under it. In a narrow window the list MUST be above the conversation, limited in
-  height, and scroll on its own. Either way the list MUST stay in sight while the conversation is
-  scrolled.
+- **UIPKG-9.** `default` MUST look like a usual desktop chat. It MUST give the page a column on the left with
+  **New chat** and the list of chats under it; a line above the conversation with the title of the chat
+  (`UI-40`) and the state of the connection; the conversation, which scrolls on its own; and at the bottom the
+  mode of the chat and the message field under it. The field MUST have one line at first, grow with its text to
+  five and then scroll, where the browser can size a field by its text; both numbers are tokens. **Send** and
+  **Stop** MUST be icons inside the field at its lower right, with their names for a screen reader and as a
+  tooltip. What is at the bottom MUST NOT take more than half of the height of the window: the list of modes
+  and the question about trust scroll, the field does not. In a narrow window the list of chats MUST be above the
+  conversation, limited in height, and scroll on its own. Either way the list MUST stay in sight while the
+  conversation is scrolled. The pairing screen shows the name of the application.
+- **UIPKG-10.** The colours of `default` MUST be those of Solarized Dark, on every screen, with shades of them for the
+  backgrounds of `UI-41`. They MUST be in its `style.css`, not in `base`, so that a package written before keeps
+  its look.
 
 ## Messages
 
@@ -337,4 +348,7 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `UIPKG-9` | The header holds the name of the application, the state and **New chat**. The mode and the message field scroll with the conversation. The field does not grow, and its buttons are words below it. | #87 |
+| `UIPKG-10` | `default` has the light colours of `base`. | #87 |
+| `STYLE-7` | Nothing scrolls on its own there, and no sign is shown. | #87 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |

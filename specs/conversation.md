@@ -306,6 +306,18 @@ Covers: `UI-12`, `FAKE-5`.
    The buttons come after them.
 3. Nothing in the details has to be scrolled to be seen.
 
+### S-UI-6. A request at the end of a long answer
+
+Covers: `UI-15`, `UI-38`, `UI-39`, `UI-41`.
+
+1. The owner sends a text. The page goes to the end of the conversation and follows the answer; **Stop** is in the
+   place of **Send**.
+2. The agent asks to run a command. The request appears at the end, on a background of its own. The
+   owner was about to click there: a click in the first moment does nothing.
+3. The request is higher than the window. The owner scrolls up to its beginning, and the page stays where it is.
+4. The owner reads the details, scrolls down and presses **Allow**. It is sent at once.
+5. The owner scrolls up to read an earlier message while the answer goes on. The page does not move.
+
 ### S-HTTP-1. The page in a foreign frame
 
 Covers: `HTTP-3`.
@@ -541,10 +553,10 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-14.** The client MUST show each tool call inside its answer as one line with its title and
   status, updated in place by later `agent.tool` with the same `tool_id`. A `kind` the client does
   not know MUST be shown as `other`.
-- **UI-15.** When `can_stop` is `true`, the client MUST show **Stop** while an answer is under way;
-  pressing it sends `turn.stop`. An answer that ends with `agent.message.stopped` MUST be marked
+- **UI-15.** When `can_stop` is `true`, the client MUST show **Stop** while an answer is under way, in the
+  place of **Send**; pressing it sends `turn.stop`. An answer that ends with `agent.message.stopped` MUST be marked
   **Stopped**, and input is accepted again.
-- **UI-16.** Above the conversation the client MUST show **New chat** in every state in which the
+- **UI-16.** The client MUST show **New chat** in every state in which the
   conversation is shown, also while it connects, after the connection is lost and when the page must
   be opened at another address (`UI-1`); the pairing screen has none. Pressing it MUST ask nothing,
   also while an answer is under way or a request is open, MUST NOT load the page again, and MUST show
@@ -558,6 +570,26 @@ How the page is put together from widgets, and what a UI package may change, is 
   **Notice** or **Error** — as an element of its own, outside the text of the entry, and entries of
   each kind MUST have a border of their own. The kind comes from the type of the message, never from
   its text. Tool calls and requests belong to the answer they are in.
+- **UI-38.** While the end of the conversation is in sight, the client MUST keep it in sight as an answer
+  grows, also when a request is added to it. After the owner sends a text, the client MUST show the end. The
+  client MUST NOT move the conversation by itself when the owner has scrolled away from the end, nor while a
+  request that is already shown is open, so that its buttons stay where they are.
+- **UI-39.** A button that allows something, sends or stops — every option of a request, **Trust**, the
+  confirmation of a free mode, **Send** and **Stop** — MUST do nothing for about 500 milliseconds after it has
+  appeared, has taken the place of another one or was moved by anything but the owner's own scrolling, and
+  MUST look inactive meanwhile. This holds for the mouse, touch and the keys that press a button; Ctrl+Enter or
+  Cmd+Enter in the text field (`UI-18`) is not held back. Drawing the same request again as its answer grows
+  MUST NOT start the time anew. The client MUST NOT move the focus to a button that allows something.
+- **UI-40.** Above the conversation the client MUST show the title of the chat, only as text (`UI-11`) and on one
+  line, or **New chat** for an empty chat. It MUST look different from the state of the connection
+  (`UI-1`), so that a title cannot pass for it. The pairing screen MUST NOT show the title of a chat.
+- **UI-41.** A request, the question about trust in the folder (`UI-35`) and the warning before a free mode
+  (`UI-29`) MUST each stand out with a background different from that of the page. The line of a tool call
+  (`UI-14`) MUST look different from the text of the answer and from a request. Buttons that allow something MUST look
+  different from those that decline it, also **Trust** and **Don't trust**.
+- **UI-42.** The text field and its buttons MUST always be in sight at the bottom of the page of a chat, and nothing
+  may cover them. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
+  is under way, and **Answer the question above first** when the folder is not trusted.
 
 #### Modes
 
@@ -599,8 +631,8 @@ is the layout's ([The client page](client-ui.md)).
 
 These rules say how the client asks what [Trust in the working folder](folder-trust.md) is about.
 
-- **UI-34.** While the working folder is not trusted, the client MUST show the question of `UI-35` in place
-  of the input, in an empty chat and in every other one, and send no text. What was typed MUST stay in
+- **UI-34.** While the working folder is not trusted, the client MUST show the question of `UI-35` above
+  the text field, in an empty chat and in every other one, disable the field and send no text. What was typed MUST stay in
   the field, and a text that was answered with `error` because the trust was lost MUST be put back into it. The list of
   chats, their timelines, the buttons of an open request and **Stop** MUST work.
 - **UI-35.** The question MUST be **Do you trust this folder?** with the name of the adapter and the path of the
@@ -614,7 +646,8 @@ These rules say how the client asks what [Trust in the working folder](folder-tr
     hooks and build scripts. The agent may run them.**
 
   Paths, names and lines are text (`UI-11`) and are shown with the marks of `UI-12`. The buttons come after
-  all of it, and nothing in it is limited in height.
+  all of it, and nothing in it is left out or cut. When the question is higher than the room it has, it scrolls on
+  its own (`STYLE-7`).
 - **UI-36.** The question MUST have the buttons **Trust** and **Don't trust**. **Trust** MUST be enabled only when
   every page has arrived and all carried the same fingerprint; it sends `folder.trust.give` with the adapter, the
   folder and the fingerprint shown. **Don't trust** MUST send nothing and show **The agent does not run in a folder
@@ -747,3 +780,9 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `UI-15`, `UI-42` | **Stop** is next to **Send**. The text field scrolls with the conversation, and does not say why it is disabled. | #87 |
+| `UI-34`, `UI-35` | The question about trust is shown in place of the text field and scrolls with the conversation. | #87 |
+| `UI-38` | The page goes to the end only when the owner chooses a chat; it does not follow an answer. | #87 |
+| `UI-39` | Every button works as soon as it is shown. | #87 |
+| `UI-40` | The title of a chat is shown only in the list of chats. | #87 |
+| `UI-41` | Requests, the question about trust and warnings have a border, but the background of the page. **Trust** and **Don't trust** look the same. | #87 |
