@@ -114,6 +114,7 @@ Covers: `PAGE-3`.
   | `status` | the state of the connection (`UI-1`, `UI-5`) | `data-state` |
   | `new-chat` | **New chat** (`UI-16`) | — |
   | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`) | `data-role="chats"`, see `STYLE-4` |
+  | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
@@ -194,6 +195,7 @@ Covers: `PAGE-3`.
   | `data-role="chat-controls"`, `"chat-sort"`, `"waiting-first"` | the choices above the list of chats, the way it is sorted, the switch **Waiting for me** | — |
   | `data-role="chat-list"`, `"chats-none"` | the list of chats, the line shown while there are none | — |
   | `data-role="chat-choice"`, `data-chat-state` | a chat in the list; `aria-current` marks the one that is shown | the state of the chat ([`SES-8`](sessions.md)) |
+  | `data-role="chat-name"` | the title of the chat that is shown (`UI-40`) | — |
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |

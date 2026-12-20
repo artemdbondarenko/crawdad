@@ -782,5 +782,5 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 |---|---|---|
 | `UI-15`, `UI-42` | **Stop** is next to **Send**. The text field scrolls with the conversation, and does not say why it is disabled. | #87 |
 | `UI-34`, `UI-35` | The question about trust is shown in place of the text field and scrolls with the conversation. | #87 |
-| `UI-40` | The title of a chat is shown only in the list of chats. | #87 |
+| `UI-40` | The widget `chat-name` shows the title, but `default` does not place it yet. | #87 |
 | `UI-41` | Requests, the question about trust and warnings have a border, but the background of the page. **Trust** and **Don't trust** look the same. | #87 |
