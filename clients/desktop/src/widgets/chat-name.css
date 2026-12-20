@@ -1,0 +1,8 @@
+/* `chat-name`: one line, whatever is in the title (UI-40); what does not fit is cut. */
+[data-role="chat-name"] {
+  margin: 0;
+  overflow: hidden;
+  font-size: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
