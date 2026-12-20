@@ -109,6 +109,33 @@ class RealCodexTest {
         }
     }
 
+    @Test
+    @Tag("CODEX-15")
+    void aSessionEndedDuringATurnIsGoneOnWithAtOnce() throws Exception {
+        // S-CODEX-8 and back: the owner closes the last tab while Codex asks, and opens the page again.
+        CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        try {
+            SessionStart start = adapter.startSession("default");
+            List<AgentEvent> events = new ArrayList<>();
+            long[] endedAt = new long[1];
+            adapter.sendMessage(start.id(), "Create hello.txt with the word hello.", "default", event -> {
+                events.add(event);
+                if (event instanceof AgentEvent.ApprovalRequest) {
+                    endedAt[0] = System.nanoTime();
+                    adapter.endSession(start.id());
+                }
+            });
+
+            assertThat(events.getLast()).isInstanceOf(AgentEvent.Stopped.class);
+            assertThat(System.nanoTime() - endedAt[0]).isLessThan(java.time.Duration.ofSeconds(10).toNanos());
+            assertThat(workingDirectory.resolve("hello.txt")).doesNotExist();
+            String session = adapter.resumeSession(start.externalId().orElseThrow(), "default");
+            assertThat(text(adapter, session, "Reply with OK only.")).containsIgnoringCase("ok");
+        } finally {
+            adapter.close();
+        }
+    }
+
     private static String text(CodexAdapter adapter, String session, String question) {
         List<AgentEvent> events = new ArrayList<>();
         adapter.sendMessage(session, question, "default", events::add);

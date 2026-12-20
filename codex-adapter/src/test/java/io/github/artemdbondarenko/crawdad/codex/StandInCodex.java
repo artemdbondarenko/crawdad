@@ -44,7 +44,8 @@ import tools.jackson.databind.node.ObjectNode;
  *       change of files starts and is declined with no request; a command that fails;</li>
  *   <li>{@code stoppable} — asks to run a command; on {@code cancel} it waits for {@code turn/interrupt} and
  *       completes the turn {@code interrupted}, on any other reply it completes the turn with the decision as the
- *       answer; {@code stoppable-plain} — the same without a request; {@code show-unsubscribed} — the threads it got
+ *       answer; {@code stoppable-plain} — the same without a request; {@code stop-unheard} — that, but the turn
+ *       never says that it has ended; {@code show-unsubscribed} — the threads it got
  *       {@code thread/unsubscribe} for;</li>
  *   <li>{@code say:<text>} — {@code <text>}: {@code ‖} splits it into parts, {@code ¦} starts the next agent message
  *       without a word about the end of the last one, {@code ¶} ends a message with {@code item/completed} first.
@@ -80,6 +81,8 @@ public final class StandInCodex {
     private int threads;
     private int serverRequests;
     private final java.util.List<String> unsubscribed = new java.util.ArrayList<>();
+    /** The turn under way never says that it has ended, however often it is interrupted. */
+    private boolean deafToStop;
 
     private StandInCodex(String mode) {
         this.mode = mode;
@@ -233,7 +236,8 @@ public final class StandInCodex {
                 delta(thread, turnId, "msg-2", "done.");
             }
             case "tools" -> tools(thread, turnId);
-            case "stoppable", "stoppable-plain" -> {
+            case "stoppable", "stoppable-plain", "stop-unheard" -> {
+                deafToStop = text.equals("stop-unheard");
                 if (stoppable(thread, turnId, text.equals("stoppable"))) {
                     return;
                 }
@@ -324,6 +328,23 @@ public final class StandInCodex {
         item("item/completed", thread, turnId, object().put("type", "agentMessage").put("id", id));
     }
 
+    /**
+     * A turn takes a moment to end once it is interrupted, and its end goes only to a client that is still subscribed
+     * to the thread then, as Codex 0.172.0 does it.
+     */
+    private boolean stillSubscribedAfterAMoment() throws IOException {
+        pause(200);
+        boolean subscribed = true;
+        while (in.ready()) {
+            JsonNode message = JSON.readTree(in.readLine());
+            if (message.path("method").asString("").equals("thread/unsubscribe")) {
+                unsubscribe(message.get("id"), message.path("params"));
+                subscribed = false;
+            }
+        }
+        return subscribed;
+    }
+
     /** Sends a request of the server and waits for its reply, as Codex waits for an approval. */
     private String ask(String method, String thread, String turnId) throws IOException {
         send(method, thread, turnId);
@@ -346,7 +367,9 @@ public final class StandInCodex {
             if (method.equals("turn/interrupt")) {
                 interrupt = message.path("params");
                 result(message.get("id"), object());
-                completed(thread, turnId, "interrupted");
+                if (!deafToStop && stillSubscribedAfterAMoment()) {
+                    completed(thread, turnId, "interrupted");
+                }
                 return true;
             }
             if (method.equals("thread/unsubscribe")) {

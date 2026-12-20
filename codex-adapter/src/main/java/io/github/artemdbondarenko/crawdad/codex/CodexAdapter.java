@@ -148,6 +148,8 @@ final class CodexAdapter implements AgentAdapter {
     private final Map<String, String> turnIds = new ConcurrentHashMap<>();
     /** Threads whose turn under way the owner has stopped ({@code CODEX-15}). */
     private final Set<String> stopped = ConcurrentHashMap.newKeySet();
+    /** Threads to let go once the turn under way has ended: Codex tells the end of it only to those subscribed. */
+    private final Set<String> leaving = ConcurrentHashMap.newKeySet();
 
     /** The turn under way in each thread, by thread id. */
     private final Map<String, BlockingQueue<TurnEvent>> turns = new ConcurrentHashMap<>();
@@ -620,7 +622,13 @@ final class CodexAdapter implements AgentAdapter {
             AnswerText answer = new AnswerText(messageId, listener);
             Set<String> open = new HashSet<>();
             long silentUntil = System.nanoTime() + timeouts.turnSilence().toNanos();
+            boolean stopSeen = false;
             while (true) {
+                if (!stopSeen && stopped.contains(threadId)) {
+                    // Codex ends a turn it was asked to stop soon, or not at all (CODEX-11).
+                    stopSeen = true;
+                    silentUntil = System.nanoTime() + timeouts.request().toNanos();
+                }
                 // While a request waits for the owner, Codex is silent by design: no limit then (CODEX-11).
                 TurnEvent event = open.isEmpty() ? turn.poll(silentUntil - System.nanoTime(), TimeUnit.NANOSECONDS)
                         : turn.take();
@@ -628,13 +636,20 @@ final class CodexAdapter implements AgentAdapter {
                     // A late word about a turn that has already failed: not part of this answer.
                     continue;
                 }
+                if (event == null && stopSeen) {
+                    answer.endMessage();
+                    listener.accept(new AgentEvent.Stopped(messageId));
+                    return;
+                }
                 if (event == null) {
                     interrupt(threadId, turnId);
                     answer.endMessage();
                     throw new IllegalStateException("Codex sent nothing about the turn for "
                             + timeouts.turnSilence().toSeconds() + " seconds; the turn is stopped");
                 }
-                silentUntil = System.nanoTime() + timeouts.turnSilence().toNanos();
+                if (!stopSeen) {
+                    silentUntil = System.nanoTime() + timeouts.turnSilence().toNanos();
+                }
                 switch (event) {
                     case TurnEvent.Delta delta -> answer.add(delta.itemId(), delta.text());
                     case TurnEvent.MessageEnded ended -> answer.endMessage(ended.itemId());
@@ -683,6 +698,9 @@ final class CodexAdapter implements AgentAdapter {
             turnIds.remove(threadId);
             stopped.remove(threadId);
             forget(threadId);
+            if (leaving.remove(threadId)) {
+                unsubscribe(threadId);
+            }
         }
     }
 
@@ -833,12 +851,14 @@ final class CodexAdapter implements AgentAdapter {
         if (turnId != null) {
             interrupt(threadId, turnId);
         }
+        // Wakes the wait for the turn, which is a shorter one from now on.
+        turn.add(new TurnEvent.Activity(""));
     }
 
     /**
      * Ends the session because its connection has closed ({@code ADAPTER-14}): its turn is stopped as by
-     * {@link #stop}, Codex is told to let the thread go with {@code thread/unsubscribe}, and the session is
-     * forgotten. Does not wait for Codex.
+     * {@link #stop}, the session is forgotten, and Codex is told to let the thread go with
+     * {@code thread/unsubscribe}, after the end of the turn if there is one. Does not wait for Codex.
      */
     @Override
     public void endSession(String sessionId) {
@@ -847,9 +867,17 @@ final class CodexAdapter implements AgentAdapter {
         if (thread == null || thread.isEmpty()) {
             return;
         }
+        leaving.add(thread.get());
         stopTurn(thread.get());
+        // With a turn under way, whoever waits for it does this; the one that removes the thread does it once.
+        if (!turns.containsKey(thread.get()) && leaving.remove(thread.get())) {
+            unsubscribe(thread.get());
+        }
+    }
+
+    private void unsubscribe(String threadId) {
         if (server.alive()) {
-            server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
+            server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", threadId));
         }
     }
 

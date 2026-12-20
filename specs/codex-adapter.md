@@ -280,7 +280,8 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
   also fail ([`MSG-9`](conversation.md)) when Codex does not answer `turn/start` in time, or sends
   no notification about the turn for too long. While a request of the turn waits for the owner,
   Codex is not silent: the adapter MUST NOT fail the text or stop the turn for that wait
-  ([`MSG-19`](conversation.md)). When a turn Codex has accepted goes silent, the
+  ([`MSG-19`](conversation.md)). A turn that was asked to stop MUST end the answer as stopped in a
+  much shorter time, also when Codex says nothing of its end. When a turn Codex has accepted goes silent, the
   adapter MUST ask Codex to stop it with `turn/interrupt`, and the same when Codex accepts a turn only
   after its text has failed. Whatever Codex sends later about a turn
   whose text has failed MUST NOT become part of another answer. When Codex does not answer
@@ -330,6 +331,8 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
   that then completes with the status `interrupted` ends the answer as stopped. When a session ends
   ([`ADAPTER-14`](agent-adapters.md)), the adapter MUST do the same, and then send
   `thread/unsubscribe` for its thread; the thread stays with Codex and can be resumed (`CODEX-17`).
+  With a turn under way it MUST send that only after the turn has ended, because Codex tells the end
+  of a turn only to a client that is subscribed to its thread.
 - **CODEX-9.** The adapter MUST NOT ask for the experimental API in `initialize`, MUST NOT call a
   method or send a field that needs it, and MUST NOT read or write the files of Codex CLI (its home
   folder, sessions, configuration or credentials). Notifications it does not use MUST be ignored.

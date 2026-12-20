@@ -59,6 +59,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -407,8 +408,40 @@ class ChatsTest {
         assertThat(kinds(laptop.history(one))).containsExactly("User approve: hello", "Tool running",
                 "Approval declined", "Agent  stopped", "Note no_client");
         // The chat goes on later, once the agent is done with the old answer.
-        laptop.send(new UserMessage(one, "again"));
-        laptop.next(AgentMessageEnd.class);
+        laptop.sendOnceLetGo(one, "again");
+    }
+
+    @Test
+    @Tag("SES-36")
+    void aTextIsRefusedAtOnceWhileTheAgentHasNotLetGoOfAStoppedAnswer() throws Exception {
+        CountDownLatch letGo = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            try {
+                letGo.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("long");
+        laptop.next(ProtocolMessage.AgentMessageStart.class);
+        laptop.connection.end();
+        Client again = connect("laptop");
+        again.open(one);
+
+        again.send(new UserMessage(one, "are you there?"));
+
+        assertThat(again.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
+                "The agent has not let go of the answer that was stopped; send the text again in a moment"));
+        assertThat(kinds(again.history(one))).containsExactly("User long", "Agent  stopped", "Note no_client");
+        assertThat(again.list()).extracting(SessionSummary::state).containsExactly("idle");
+        agent.script = null;
+        letGo.countDown();
+        again.sendOnceLetGo(one, "now");
+        assertThat(kinds(again.history(one))).endsWith("User now", "Agent You said: now end");
+        // It is sent once and answered once: nothing of the refused text was kept back.
+        assertThat(agent.texts).containsExactly("long", "now");
     }
 
     /** {@code S-SES-7}. */
@@ -1122,8 +1155,7 @@ class ChatsTest {
             laptop.idle(chat[0]);
             connect("phone");
             agent.gone = false;
-            laptop.send(new UserMessage(chat[0], "secret-text"));
-            laptop.idle(chat[0]);
+            laptop.sendOnceLetGo(chat[0], "secret-text");
             laptop.send(new SessionClose(chat[0]));
             await(() -> agent.ended.size() == 4);
             laptop.open(chat[0]);
@@ -1276,6 +1308,24 @@ class ChatsTest {
             do {
                 summary = next(SessionChanged.class).summary();
             } while (!summary.sessionId().equals(sessionId) || !summary.state().equals("idle"));
+        }
+
+        /** Sends the text again until the agent has let go of an answer that was stopped, and waits for the answer. */
+        void sendOnceLetGo(String sessionId, String text) throws InterruptedException {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (true) {
+                send(new UserMessage(sessionId, text));
+                ProtocolMessage reply = next(ProtocolMessage.class);
+                while (reply instanceof SessionChanged changed && !changed.summary().state().equals("answering")) {
+                    reply = next(ProtocolMessage.class);
+                }
+                if (!(reply instanceof ProtocolMessage.Error)) {
+                    idle(sessionId);
+                    return;
+                }
+                assertThat(System.nanoTime()).as("the agent lets go within 5 s").isLessThan(deadline);
+                Thread.sleep(5);
+            }
         }
 
         void open(String sessionId) throws InterruptedException {

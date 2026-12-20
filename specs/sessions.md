@@ -298,6 +298,9 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
 - **SES-14.** When the owner revokes a device ([`MSG-14`](conversation.md)), the service MUST also stop
   every answer whose text came from a connection of that device, decline its open requests, and write
   the note `device_revoked` to the timeline of its chat.
+- **SES-36.** A text MUST NOT wait for an agent without the client knowing. When the service has
+  stopped an answer by itself (`SES-13`, `SES-14`) and the adapter has not returned from that turn yet,
+  the service MUST answer a text in the chat with `error` at once and start no turn.
 - **SES-15.** The service MUST end the live session of a chat that has no answer under way and no open
   request, when no connection has the chat open. It MAY keep it for a while first. Ending a live
   session leaves the chat as it is.

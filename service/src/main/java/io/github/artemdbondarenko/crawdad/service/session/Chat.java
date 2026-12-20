@@ -70,6 +70,8 @@ final class Chat {
     /** The live session, null when there is none. */
     private String live;
     private Answer answer;
+    /** The answer was stopped here at once, and the agent has not returned from its turn yet ({@code SES-36}). */
+    private boolean lettingGo;
     /** A text is on its way to the agent: the live session stays, whoever closes the chat. */
     private boolean turning;
     /** The first text of a new chat is on its way; the chat counts as answering already. */
@@ -204,6 +206,11 @@ final class Chat {
         Instant at = chats.clock().instant();
         synchronized (this) {
             if (refuseNotOpen(from)) {
+                return;
+            }
+            if (lettingGo) {
+                // Behind that turn the text would wait without a word, for as long as the agent takes.
+                error(from, "The agent has not let go of the answer that was stopped; send the text again in a moment");
                 return;
             }
         }
@@ -379,6 +386,7 @@ final class Chat {
             }
         }
         synchronized (this) {
+            lettingGo = false;
             // Nothing to do after an answer that ended; one that did not has failed (MSG-9).
             finish(current, End.FAILED, CLOSED, null, SessionState.IDLE);
         }
@@ -673,6 +681,7 @@ final class Chat {
             }
         }
         if (current != null) {
+            lettingGo = true;
             finish(current, end, outcome, note, after);
         }
         endLive(why);
