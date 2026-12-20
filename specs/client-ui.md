@@ -352,6 +352,5 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UIPKG-9` | The header holds the name of the application, the state and **New chat**. The mode and the message field scroll with the conversation. | #87 |
 | `UIPKG-10` | `default` has the light colours of `base`. | #87 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |

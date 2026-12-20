@@ -7,18 +7,25 @@
         "slots": [
           {
             "slot": "head",
-            "widgets": ["title", "status", "new-chat"]
+            "screens": {
+              "pairing": ["title", "status"],
+              "chat": ["chat-name", "status"]
+            }
           },
           {
             "slot": "side",
-            "widgets": ["chat-list"]
+            "widgets": ["new-chat", "chat-list"]
           },
           {
             "slot": "main",
             "screens": {
               "pairing": ["pairing"],
-              "chat": ["conversation", "mode", "composer"]
+              "chat": ["conversation"]
             }
+          },
+          {
+            "slot": "foot",
+            "widgets": ["mode", "composer"]
           }
         ]
       }

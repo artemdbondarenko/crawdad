@@ -1,30 +1,66 @@
 /*
- * The layout of default: the header on top, the list of chats in a column on the left, the conversation with the
- * message field next to it. In a narrow window the list is above the conversation and limited in height. The list
- * and the conversation scroll on their own, so the list is always in sight. No @layer here (STYLE-2).
+ * The layout of default, that of a usual desktop chat: New chat and the list of chats in a column on the left; next
+ * to it the title of the chat with the state of the connection, the conversation, and the mode with the message field
+ * at the bottom. In a narrow window the list is above the conversation and limited in height. The list and the
+ * conversation scroll on their own, so everything else is always in sight. No @layer here (STYLE-2).
  */
 [data-region="app"] {
   display: grid;
-  grid-template: "head head" auto "side main" minmax(0, 1fr) / auto minmax(0, 1fr);
-  row-gap: var(--cd-space);
+  grid-template: "side head" auto "side main" minmax(0, 1fr) "side foot" auto / auto minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
+}
+
+/* The title and the state on one line; only the title gives way. */
+[data-slot="head"] {
+  grid-area: head;
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
   padding: var(--cd-space) calc(var(--cd-space) * 2);
 }
 
-[data-slot="head"] {
-  grid-area: head;
+[data-slot="head"] > [data-screen] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--cd-space) * 2);
+}
+
+[data-slot="head"] [data-widget="chat-name"] {
+  min-width: 0;
+}
+
+[data-slot="head"] [data-widget="status"] {
+  flex: none;
+  max-width: 60%;
+}
+
+[data-slot="head"] :is(h1, h2, p) {
+  margin: 0;
 }
 
 [data-slot="side"] {
   grid-area: side;
   overflow-y: auto;
+  border-right: var(--cd-border-width) solid var(--cd-color-border);
 }
 
-/* The room is the widget's, so that nothing is left of the column while the widget is hidden. */
-[data-slot="side"] > [data-widget="chat-list"]:not(:empty) {
-  width: 16rem;
-  padding-right: calc(var(--cd-space) * 2);
+/* The room is the widgets', so that nothing is left of the column while they are hidden. */
+[data-slot="side"] > [data-widget] {
+  width: 17rem;
+  padding: 0 var(--cd-space);
+}
+
+[data-slot="side"]:has([data-role="new-chat"][hidden]) {
+  display: none;
+}
+
+/* New chat stays in sight while the list scrolls under it. */
+[data-slot="side"] > [data-widget="new-chat"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: var(--cd-space);
+  background: var(--cd-color-bg);
 }
 
 [data-slot="main"] {
@@ -32,17 +68,57 @@
   overflow-y: auto;
 }
 
+/* Lines of text stay short enough to read in a wide window. */
+[data-slot="main"] > [data-screen] {
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 0 calc(var(--cd-space) * 2);
+}
+
+/*
+ * At most half of the window. The field keeps its height, and the open list of modes and the question about trust
+ * scroll in what is left; should even that be too little, the field is what stays in the window.
+ */
+[data-slot="foot"] {
+  grid-area: foot;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  max-height: 50vh;
+  max-height: 50dvh;
+}
+
+[data-slot="foot"] > [data-widget] {
+  display: contents;
+}
+
+[data-slot="foot"] > [data-widget] > * {
+  flex: none;
+  width: min(100% - var(--cd-space) * 4, 50rem - var(--cd-space) * 4);
+  margin: 0 auto var(--cd-space);
+}
+
+[data-slot="foot"] [data-role="mode"]:has([data-role="mode-list"]),
+[data-slot="foot"] [data-role="trust"] {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 @media (max-width: 48rem) {
   [data-region="app"] {
-    grid-template: "head" auto "side" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: "head" auto "side" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
   }
 
   [data-slot="side"] {
     max-height: 30vh;
+    max-height: 30dvh;
+    border-right: 0;
+    border-bottom: var(--cd-border-width) solid var(--cd-color-border);
   }
 
-  [data-slot="side"] > [data-widget="chat-list"]:not(:empty) {
+  [data-slot="side"] > [data-widget] {
     width: auto;
-    padding-right: 0;
   }
 }

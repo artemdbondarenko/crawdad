@@ -91,3 +91,9 @@ pre {
   font-size: calc(var(--cd-font-size) * 0.85) !important;
   text-align: center;
 }
+
+/* The question has room around it; the sign goes to its very edge, so that no line shows below the sign. */
+[data-role="trust"] > [data-role="more-below"]:not([hidden]) {
+  bottom: calc(var(--cd-space) * -1) !important;
+  margin: 0 calc(var(--cd-space) * -1) calc(var(--cd-space) * -1);
+}

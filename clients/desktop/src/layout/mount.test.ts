@@ -228,8 +228,8 @@ describe("mountPage", () => {
   it("LAYOUT-5: shows the pairing sub-screen while unpaired and the chat one after pairing", () => {
     connection.conversation = { ...connection.conversation, state: "unpaired" };
     mount(BUILTIN_LAYOUT);
-    const pairing = one("[data-screen=pairing]");
-    const chat = one("[data-screen=chat]");
+    const pairing = one("[data-slot=main] > [data-screen=pairing]");
+    const chat = one("[data-slot=main] > [data-screen=chat]");
     expect([pairing.hidden, chat.hidden]).toEqual([false, true]);
 
     connection.change({ state: "connected" });

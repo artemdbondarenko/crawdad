@@ -967,6 +967,23 @@ describe("tool calls, requests and Stop", () => {
     expect(input().placeholder).toBe("");
   });
 
+  it("UIPKG-9, UI-40: default has New chat with the list, the title with the state, and the field at the bottom", () => {
+    connection.change({ state: "connected" });
+    const shown = (slot: string) =>
+      [...root.querySelectorAll<HTMLElement>(`[data-slot=${slot}] [data-widget]`)]
+        .filter((widget) => !widget.closest("[hidden]"))
+        .map((widget) => widget.dataset["widget"]);
+    expect(["head", "side", "main", "foot"].map(shown)).toEqual([
+      ["chat-name", "status"],
+      ["new-chat", "chat-list"],
+      ["conversation"],
+      ["mode", "composer"],
+    ]);
+    connection.change({ state: "unpaired" });
+    expect(shown("head")).toEqual(["title", "status"]);
+    expect(shown("main")).toEqual(["pairing"]);
+  });
+
   it("UIPKG-9: the field grows with its text between two tokens, with its button inside", () => {
     const rule = ruleFor('[data-role="chat"] textarea');
     expect(rule).toContain("field-sizing: content");

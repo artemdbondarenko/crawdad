@@ -7,15 +7,21 @@
         "slots": [
           {
             "slot": "head",
-            "widgets": [
-              "title",
-              "status",
-              "new-chat"
-            ]
+            "screens": {
+              "pairing": [
+                "title",
+                "status"
+              ],
+              "chat": [
+                "chat-name",
+                "status"
+              ]
+            }
           },
           {
             "slot": "side",
             "widgets": [
+              "new-chat",
               "chat-list"
             ]
           },
@@ -26,11 +32,16 @@
                 "pairing"
               ],
               "chat": [
-                "conversation",
-                "mode",
-                "composer"
+                "conversation"
               ]
             }
+          },
+          {
+            "slot": "foot",
+            "widgets": [
+              "mode",
+              "composer"
+            ]
           }
         ]
       }

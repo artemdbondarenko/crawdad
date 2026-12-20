@@ -73,7 +73,7 @@ function show(height: number, ...entries: ConversationEntry[]): void {
   connection.change({ entries });
 }
 
-beforeEach(() => {
+function mount(): void {
   const root = document.createElement("div");
   document.body.replaceChildren(root);
   connection = new FakeConnection();
@@ -101,7 +101,8 @@ beforeEach(() => {
       top = Math.max(0, Math.min(value, height() - room));
     },
   });
-});
+}
+beforeEach(mount);
 afterEach(() => document.body.replaceChildren());
 
 describe("following the answer", () => {
@@ -156,6 +157,38 @@ describe("following the answer", () => {
     room = 300;
     show(950, user("a"), agent("1 2"));
     expect(main.scrollTop).toBe(650);
+  });
+
+  it("UI-38: keeps the end in sight when the room gets smaller, not while a request is open", () => {
+    let resize = (): void => {};
+    class FakeObserver {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe(): void {}
+      disconnect(): void {}
+    }
+    Object.assign(window, { ResizeObserver: FakeObserver });
+    try {
+      mount();
+      show(900, user("a"), agent("1"));
+      room = 300;
+      resize();
+      expect(main.scrollTop).toBe(600);
+      main.scrollTop = 100;
+      room = 250;
+      resize();
+      expect(main.scrollTop).toBe(100);
+
+      main.scrollTop = 650;
+      show(1000, user("a"), agent("1", ["r1", "open"]));
+      expect(main.scrollTop).toBe(750);
+      room = 200;
+      resize();
+      expect(main.scrollTop).toBe(750);
+    } finally {
+      delete (window as Partial<Window & typeof globalThis>).ResizeObserver;
+    }
   });
 
   it("UI-22, UI-38: in a chat that is chosen, an open request stays shown from its beginning", () => {
