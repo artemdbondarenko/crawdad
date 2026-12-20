@@ -1,12 +1,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, session, shell, WebContentsView } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  screen,
+  session,
+  shell,
+  WebContentsView,
+} from "electron";
 import { contextMenu, menuBar } from "./menu.ts";
 import { APP_NAME } from "./name.ts";
 import { NOTICE_PREFERENCES, noticePage } from "./notice.ts";
 import { portOwner } from "./port-owner.ts";
 import { Presses } from "./press.ts";
 import { chooseAddress } from "./settings.ts";
+import { readState, writeState } from "./state.ts";
 import {
   forgetPages,
   guardApp,
@@ -20,6 +30,7 @@ import {
 } from "./shell.ts";
 import { refusedSwitch } from "./switches.ts";
 import { VERSION } from "./version.ts";
+import { knowsPosition, placeToKeep, placeToOpen } from "./window-state.ts";
 
 /** Set by the build: whether this is the test build, which must not be installed or paired for real. */
 declare const __TEST_BUILD__: boolean;
@@ -79,8 +90,28 @@ async function start(): Promise<void> {
   });
 }
 
+/** The window opens in the size, and where it can in the place, the owner left it (APP-2). */
 function openWindow(): BrowserWindow {
-  const opened = new BrowserWindow(WINDOW_OPTIONS);
+  const stateFile = join(app.getPath("userData"), "state.json");
+  const withPosition = knowsPosition(
+    process.platform,
+    app.commandLine.getSwitchValue("ozone-platform"),
+    process.env,
+  );
+  const screens = screen.getAllDisplays().map(({ workArea }) => workArea);
+  const place = placeToOpen(readState(stateFile, readText).window, screens, withPosition);
+  const opened = new BrowserWindow({ ...WINDOW_OPTIONS, ...place });
+  if (place?.maximized) {
+    opened.maximize();
+  }
+  opened.on("close", () => {
+    const kept = placeToKeep(opened.getNormalBounds(), opened.isMaximized(), withPosition);
+    try {
+      writeState(stateFile, { ...readState(stateFile, readText), window: kept });
+    } catch {
+      // A size not kept is no reason to keep the app from closing.
+    }
+  });
   window = opened;
   if (__TEST_BUILD__) {
     opened.setTitle("Crawdad TEST BUILD");
