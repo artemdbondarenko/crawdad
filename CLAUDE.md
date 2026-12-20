@@ -15,6 +15,27 @@ Rules for agents working on this repository.
    with `--force-with-lease`.
 6. Commit, push and open pull requests only with the explicit permission of the owner.
 
+## Relations between issues
+
+When you create an issue, look for existing issues it is connected with. Create every connection you
+find as a relation in GitHub, not only as a mention in the text: "blocked by" or "blocking" when one
+has to be finished before the other, a sub-issue when one is a part of the other. Where GitHub has no
+relation of that kind, mention the issue in the description.
+
+```
+id=$(gh api repos/{owner}/{repo}/issues/<blocking issue> --jq .id)
+gh api -X POST repos/{owner}/{repo}/issues/<blocked issue>/dependencies/blocked_by -F issue_id="$id"
+```
+
+## Choosing a feature
+
+1. When the owner says to take a feature, first check that no open issue blocks it:
+   `gh api repos/{owner}/{repo}/issues/<number>/dependencies/blocked_by`. Read its description too: a
+   dependency may be named only there. When the feature is blocked, say by what and wait for the
+   owner's decision; do not start it.
+2. When the owner asks what to take next, suggest only features that are not blocked, and prefer those
+   that block others. Name a blocked feature only together with what blocks it.
+
 ## Taking a new feature
 
 When the owner says to take a new feature, its issue is usually a rough draft. Do not plan anything
@@ -28,3 +49,8 @@ from it and do not start the `pfr-*` skills until its final description is agree
    scope. Show it to the owner and wait for their approval.
 5. Only then start the `pfr-*` skills, beginning with the research. The agreed description is their
    source.
+
+## Finishing a feature
+
+When the work on a feature is done, offer the owner to carry out its acceptance: say what to check and
+how. Do not take or start the next feature until the owner explicitly asks for it.
