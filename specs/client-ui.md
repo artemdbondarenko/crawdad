@@ -181,6 +181,7 @@ Covers: `PAGE-3`.
   | `--cd-radius` | the radius of corners |
   | `--cd-space` | the base unit of spacing |
   | `--cd-border-width` | the width of borders |
+  | `--cd-field-lines-min`, `--cd-field-lines-max` | how many lines the message field has at first, and at most (`UIPKG-9`) |
 
   A new token MUST be added to this table in the pull request that first uses it.
 - **STYLE-4.** These hooks are part of the contract; a widget MUST keep them and a style MAY use
@@ -206,6 +207,7 @@ Covers: `PAGE-3`.
   | `data-chosen` | the chosen button of a request | present or absent |
   | `data-run` | a mark in the details (`UI-12`) | the kind of the run |
   | `data-role="option-mode"` | the mode an option of a request changes to (`UI-31`) | — |
+  | `data-role="more-below"` | the sign that there is more below (`STYLE-7`) | — |
   | `data-role="mode-label"`, `"mode-next"`, `"mode-change"` | the mode of the chat, the line of `UI-30`, the button that opens the list | — |
   | `data-role="new-chat-mode-line"`, `"new-chat-mode-label"`, `"new-chat-mode-change"` | the mode of new chats in the open list (`UI-32`), its label, the button that opens its list | — |
   | `data-role="mode-list"`, `data-mode` | the list of modes, a mode in it | the id of the mode |
@@ -350,7 +352,6 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UIPKG-9` | The header holds the name of the application, the state and **New chat**. The mode and the message field scroll with the conversation. The field does not grow, and its buttons are words below it. | #87 |
+| `UIPKG-9` | The header holds the name of the application, the state and **New chat**. The mode and the message field scroll with the conversation. | #87 |
 | `UIPKG-10` | `default` has the light colours of `base`. | #87 |
-| `STYLE-7` | Nothing scrolls on its own there, and no sign is shown. | #87 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |

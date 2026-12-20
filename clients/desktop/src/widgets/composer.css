@@ -1,0 +1,60 @@
+/*
+ * The message field with its button inside, at the lower right. Like every widget it takes its values from the
+ * tokens of base (STYLE-3). Where the field stands on the page is the layout's.
+ */
+[data-role="chat"] {
+  display: grid;
+}
+
+/* The field and the button share one cell, so that neither needs to know where the other is. */
+[data-role="chat"] > * {
+  grid-area: 1 / 1;
+}
+
+/* It grows with its text between the two numbers of lines, then scrolls. */
+[data-role="chat"] textarea {
+  width: 100%;
+  min-height: calc(
+    var(--cd-field-lines-min) * 1lh + var(--cd-space) * 2 + var(--cd-border-width) * 2
+  );
+  max-height: calc(
+    var(--cd-field-lines-max) * 1lh + var(--cd-space) * 2 + var(--cd-border-width) * 2
+  );
+  field-sizing: content;
+  resize: none;
+  overflow-wrap: anywhere;
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: var(--cd-space);
+  padding-right: calc(var(--cd-space) * 6);
+  background: var(--cd-color-bg);
+  color: var(--cd-color-fg);
+}
+
+[data-role="chat"] textarea:focus-visible {
+  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+}
+
+[data-role="chat"] button {
+  display: grid;
+  place-items: center;
+  align-self: end;
+  justify-self: end;
+  width: calc(var(--cd-space) * 4);
+  height: calc(var(--cd-space) * 4);
+  margin: calc(var(--cd-space) / 2);
+  border: 0;
+  border-radius: var(--cd-radius);
+  padding: 0;
+  background: var(--cd-color-accent);
+  color: var(--cd-color-bg);
+}
+
+[data-role="chat"] button:disabled {
+  opacity: 0.5;
+}
+
+[data-role="chat"] button svg {
+  width: 1lh;
+  height: 1lh;
+}

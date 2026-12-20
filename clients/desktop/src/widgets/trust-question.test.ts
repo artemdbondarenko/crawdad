@@ -83,7 +83,7 @@ class FakeConnection implements ChatConnection {
     return true;
   }
   ask(question: Partial<TrustQuestion>): void {
-    this.change({ trust: { ...QUESTION, ...question } });
+    this.change({ canSend: false, trust: { ...QUESTION, ...question } });
   }
   trusted(): void {
     const { visit, state, entries, canStop } = this.conversation;
@@ -123,7 +123,7 @@ const NOT_CHECKED =
   "and build scripts. The agent may run them.";
 
 describe("the question about trust in the folder", () => {
-  it("UI-34: stands in place of the field, which keeps its text", () => {
+  it("UI-34, UI-42: stands above the field, which is disabled, says why and keeps its text", () => {
     connection.trusted();
     expect(role("trust").hidden).toBe(true);
     expect(field().hidden).toBe(false);
@@ -131,13 +131,15 @@ describe("the question about trust in the folder", () => {
 
     connection.ask({});
     expect(role("trust").hidden).toBe(false);
-    expect(field().hidden).toBe(true);
-    expect(role<HTMLFormElement>("chat").querySelector<HTMLElement>("[type=submit]")?.hidden).toBe(
-      true,
-    );
+    expect(field().hidden).toBe(false);
+    expect(field().disabled).toBe(true);
+    expect(field().value).toBe("half a thought");
+    expect(field().placeholder).toBe("Answer the question above first");
+    expect(role("trust").nextElementSibling).toBe(role("chat"));
 
     connection.trusted();
-    expect(field().hidden).toBe(false);
+    expect(field().disabled).toBe(false);
+    expect(field().placeholder).toBe("");
     expect(field().value).toBe("half a thought");
   });
 
@@ -168,6 +170,9 @@ describe("the question about trust in the folder", () => {
       "changed Instructions FAKE.md-Be long.\n+Be brief.",
       NOT_CHECKED,
       "TrustDon't trust",
+      // The end and the sign of STYLE-7.
+      "",
+      "More below ↓",
     ]);
   });
 

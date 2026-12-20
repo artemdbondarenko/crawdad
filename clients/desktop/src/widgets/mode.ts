@@ -7,6 +7,7 @@ import {
 } from "@crawdad/shared";
 import { button, confirmElement, propertiesElement } from "./mode-parts";
 import type { ButtonGuard } from "./guard";
+import { MoreBelow } from "./more-below";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /** Whose mode the open list changes. */
@@ -19,6 +20,7 @@ type Target = "chat" | "new-chat";
  */
 export class ModeWidget extends Widget {
   private readonly box = this.ownerDocument.createElement("section");
+  private readonly scrolled = new MoreBelow(this.box);
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private open: Target | undefined;
@@ -45,7 +47,7 @@ export class ModeWidget extends Widget {
     const drawing = JSON.stringify([state, mode, this.open, this.confirming]);
     if (drawing === this.drawn) return;
     this.drawn = drawing;
-    this.box.replaceChildren(...this.parts(mode, state === "connected"));
+    this.scrolled.fill(this.parts(mode, state === "connected"));
   }
 
   private parts(mode: ChatMode, connected: boolean): HTMLElement[] {

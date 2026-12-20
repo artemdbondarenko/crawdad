@@ -1,6 +1,6 @@
 /*
- * The question about trust in the folder, in place of the text field. Like every widget it takes its values
- * from the tokens of base (STYLE-3). Nothing in it is limited in height (UI-35).
+ * The question about trust in the folder, above the text field. Like every widget it takes its values from the
+ * tokens of base (STYLE-3). Nothing in it is limited in height (UI-35); the layout may let the whole scroll.
  */
 [data-role="trust"] {
   border: calc(var(--cd-border-width) * 2) solid var(--cd-color-notice);

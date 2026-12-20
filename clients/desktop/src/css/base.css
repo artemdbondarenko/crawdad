@@ -21,6 +21,8 @@
   --cd-radius: 4px;
   --cd-space: 0.5rem;
   --cd-border-width: 1px;
+  --cd-field-lines-min: 1;
+  --cd-field-lines-max: 5;
 }
 
 *,
@@ -61,4 +63,31 @@ button[data-held] {
 
 pre {
   font-family: var(--cd-font-mono);
+}
+
+/*
+ * STYLE-7: what scrolls on its own says that there is more below, whatever a later layer does. The sign sticks to
+ * the lower edge of what is seen; the end is what tells that it is no longer needed.
+ */
+[data-role="mode"],
+[data-role="trust"] {
+  scrollbar-width: auto !important;
+}
+
+[data-role="end"] {
+  height: 1px;
+}
+
+[data-role="more-below"]:not([hidden]) {
+  display: block !important;
+  position: sticky !important;
+  inset: auto 0 0 !important;
+  z-index: 1 !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  padding: calc(var(--cd-space) / 4) var(--cd-space);
+  background: var(--cd-color-fg) !important;
+  color: var(--cd-color-bg) !important;
+  font-size: calc(var(--cd-font-size) * 0.85) !important;
+  text-align: center;
 }

@@ -933,6 +933,48 @@ describe("tool calls, requests and Stop", () => {
     expect(stopButton().hidden).toBe(true);
   });
 
+  it("UI-15: Stop takes the place of Send, and only one of them is there", () => {
+    connection.change({ state: "connected", canSend: true, canStop: false });
+    expect([button().hidden, stopButton().hidden]).toEqual([false, true]);
+    connection.change({ canSend: false, canStop: true });
+    expect([button().hidden, stopButton().hidden]).toEqual([true, false]);
+    // An agent that cannot be stopped leaves Send there, disabled.
+    connection.change({ canSend: false, canStop: false });
+    expect([button().hidden, button().disabled, stopButton().hidden]).toEqual([false, true, true]);
+  });
+
+  it("UIPKG-9: Send and Stop are pictures with a name for a screen reader and a tooltip", () => {
+    for (const [element, name] of [
+      [button(), "Send"],
+      [stopButton(), "Stop"],
+    ] as const) {
+      expect(element.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+      expect(element.getAttribute("aria-label")).toBe(name);
+      expect(element.title).toBe(name);
+    }
+  });
+
+  it("UI-42: the field says that the agent is answering, and nothing when there is another reason", () => {
+    connection.change({ state: "connected", canSend: false, entries: [] });
+    expect(input().placeholder).toBe("");
+    connection.change({ entries: [{ kind: "user", text: "hello" }] });
+    expect(input().placeholder).toBe("The agent is answering…");
+    connection.change({ entries: [{ kind: "user", text: "hello" }, answer([])] });
+    expect(input().placeholder).toBe("The agent is answering…");
+    connection.change({ state: "lost" });
+    expect(input().placeholder).toBe("");
+    connection.change({ state: "connected", canSend: true });
+    expect(input().placeholder).toBe("");
+  });
+
+  it("UIPKG-9: the field grows with its text between two tokens, with its button inside", () => {
+    const rule = ruleFor('[data-role="chat"] textarea');
+    expect(rule).toContain("field-sizing: content");
+    expect(rule).toMatch(/min-height:[^;]*--cd-field-lines-min/);
+    expect(rule).toMatch(/max-height:[^;]*--cd-field-lines-max/);
+    expect(ruleFor('[data-role="chat"] > *')).toContain("grid-area: 1 / 1");
+  });
+
   it("S-MSG-7, UI-15: marks a stopped answer as Stopped, not as arriving", () => {
     connection.change({
       state: "connected",
