@@ -1,7 +1,5 @@
 import type { Options } from "@electron/packager";
-
-/** The name of the app's folder and executable, and of the folder with its settings. */
-export const APP_NAME = "crawdad-desktop";
+import { APP_NAME } from "../name.ts";
 
 /** The license files of the Electron runtime, which stay next to the app (APP-24, ADR-0005). */
 export const LICENSE_FILES: readonly string[] = ["LICENSE", "LICENSES.chromium.html"];

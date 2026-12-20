@@ -174,6 +174,7 @@ Covers: `APP-3`, `APP-4`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `APP-1`–`APP-21`, `APP-23` | The build makes an app that only says it cannot open Crawdad yet. | #163 |
+| `APP-1`–`APP-4`, `APP-7`–`APP-15`, `APP-17`–`APP-21`, `APP-23` | The app checks its options and its address, then only says that it cannot open Crawdad yet. | #163 |
+| `APP-16` | The app refuses `--inspect`, but Electron opens that port for a moment before the app ends. | #163 |
 | `APP-22` | The app is built from a checked archive; the SHA-256 of the result is not printed. | #163 |
 | `APP-24` | The license files are next to the built app; the app cannot be installed yet. | #163 |
