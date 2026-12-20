@@ -36,13 +36,19 @@ const REFUSED: Record<string, readonly string[]> = {
   ],
 };
 
+/** What Playwright starts the app with; only the test build takes it (ADR-0015, decision 7). */
+const FOR_TESTS: readonly string[] = ["inspect", "remote-debugging-port"];
+
 /**
  * Why the app must not start with these arguments, or undefined when it may. Chromium also takes an
  * option with one dash, on Windows with a slash, in any case of letters there.
  */
-export function refusedSwitch(args: readonly string[]): string | undefined {
+export function refusedSwitch(args: readonly string[], testBuild: boolean): string | undefined {
   for (const arg of args) {
     const name = /^(?:--?|\/)([^=]+)/.exec(arg)?.[1]?.toLowerCase();
+    if (testBuild && name !== undefined && FOR_TESTS.includes(name)) {
+      continue;
+    }
     for (const [effect, names] of Object.entries(REFUSED)) {
       if (name !== undefined && names.includes(name)) {
         return `Crawdad does not start with the option --${name}: it ${effect}.`;

@@ -8,10 +8,12 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run --coverage",
-    "build": "tsc -p . && vite build && node scripts/package.ts"
+    "build": "tsc -p . && vite build && node scripts/package.ts",
+    "smoke": "vite build --mode test && node scripts/package.ts --test && node --test smoke/*.smoke.ts"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "playwright-core": "1.66.1"
   }
 }
