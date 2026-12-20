@@ -1,15 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, session, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, Menu, session, shell, WebContentsView } from "electron";
+import { contextMenu, menuBar } from "./menu.ts";
 import { APP_NAME } from "./name.ts";
 import { NOTICE_PREFERENCES, noticePage } from "./notice.ts";
 import { portOwner } from "./port-owner.ts";
+import { Presses } from "./press.ts";
 import { chooseAddress } from "./settings.ts";
 import {
   forgetPages,
   guardApp,
   guardContents,
   guardSession,
+  linkOpener,
   openPage,
   WINDOW_OPTIONS,
   type Notice,
@@ -38,7 +41,13 @@ if (refused !== undefined) {
 }
 
 async function start(): Promise<void> {
-  Menu.setApplicationMenu(null);
+  const bar = menuBar(process.platform);
+  Menu.setApplicationMenu(bar && Menu.buildFromTemplate(bar));
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("context-menu", (_menuEvent, { editFlags }) => {
+      Menu.buildFromTemplate(contextMenu(editFlags)).popup();
+    });
+  });
   const settingsFile = join(app.getPath("appData"), APP_NAME, "settings.json");
   const address = chooseAddress(args, settingsFile, readText);
   if ("error" in address) {
@@ -52,12 +61,15 @@ async function start(): Promise<void> {
   if (process.platform === "linux" && uid !== undefined) {
     service.portOwner = (port) => portOwner(port, uid, readText);
   }
+  const presses = new Presses(() => performance.now());
+  const openLink = linkOpener(presses, (url) => shell.openExternal(url));
   app.on("web-contents-created", (_event, contents) => {
-    guardContents(contents, service);
+    guardContents(contents, service, openLink);
   });
   guardSession(session.defaultSession, service, VERSION);
   await forgetPages(session.defaultSession);
   const opened = openWindow();
+  presses.watch(opened.webContents);
   openPage(opened.webContents, service, coverWith(opened), (run, milliseconds) => {
     setTimeout(() => {
       if (!opened.isDestroyed()) {

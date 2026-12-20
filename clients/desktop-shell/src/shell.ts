@@ -8,7 +8,8 @@ import type {
 import { explainFailure, LEADS_AWAY } from "./failure.ts";
 import { Opener } from "./opener.ts";
 import type { PortOwner } from "./port-owner.ts";
-import { isOnService } from "./rules.ts";
+import type { Presses } from "./press.ts";
+import { externalAddress, isOnService, mayUse } from "./rules.ts";
 
 /** The window gives the page nothing but the engine (APP-11). */
 export const WINDOW_OPTIONS: BrowserWindowConstructorOptions = {
@@ -102,10 +103,12 @@ export function guardSession(session: Session, service: Service, version: string
     callback({ cancel: !mayRequest(details.url, service) });
   });
   // Electron grants what has no handler, and asks and checks apart from each other (APP-12).
-  session.setPermissionRequestHandler((_contents, _permission, callback) => {
-    callback(false);
+  session.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(mayUse(permission, details, service.url));
   });
-  session.setPermissionCheckHandler(() => false);
+  session.setPermissionCheckHandler((_contents, permission, _origin, details) =>
+    mayUse(permission, details, service.url),
+  );
   session.setDevicePermissionHandler(() => false);
   session.setDisplayMediaRequestHandler((_request, callback) => {
     callback(null);
@@ -146,20 +149,51 @@ export async function forgetPages(session: Session): Promise<void> {
   });
 }
 
-/** Keeps the window on the service, whatever leads elsewhere (APP-10). */
-export function guardContents(contents: WebContents, service: Service): void {
+/**
+ * Keeps the window on the service, whatever leads elsewhere (APP-10).
+ *
+ * @param openLink gets the address of a link to elsewhere that the page follows or opens
+ */
+export function guardContents(
+  contents: WebContents,
+  service: Service,
+  openLink: (address: string) => void,
+): void {
   const stay = (event: { url: string; preventDefault: () => void }): void => {
     if (!isOnService(event.url, service.url)) {
       event.preventDefault();
     }
   };
   contents.on("will-navigate", stay);
-  contents.on("will-frame-navigate", stay);
+  // Comes first, for the main frame too; once it is stopped, will-navigate does not come.
+  contents.on("will-frame-navigate", (event) => {
+    stay(event);
+    if (event.isMainFrame && !isOnService(event.url, service.url)) {
+      openLink(event.url);
+    }
+  });
   contents.on("will-redirect", stay);
   contents.on("will-attach-webview", (event) => {
     event.preventDefault();
   });
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.setWindowOpenHandler(({ url }) => {
+    openLink(url);
+    return { action: "deny" };
+  });
+}
+
+/** Opens a link in the default browser: a web address, and one for each press (APP-13). */
+export function linkOpener(
+  presses: Presses,
+  openExternal: (address: string) => Promise<void>,
+): (address: string) => void {
+  return (address) => {
+    const external = externalAddress(address);
+    if (external !== undefined && presses.takeForLink()) {
+      // Without a default browser nothing opens; the page has nothing to do about it.
+      void openExternal(external).catch(() => undefined);
+    }
+  };
 }
 
 /** The rules that hold for the whole app: certificates, a second start, the end of the app. */

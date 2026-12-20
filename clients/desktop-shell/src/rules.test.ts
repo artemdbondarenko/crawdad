@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOnService } from "./rules.ts";
+import { externalAddress, isOnService, mayUse } from "./rules.ts";
 
 const LOOPBACK = "http://127.0.0.1:8460/";
 const NETWORK = "https://laptop.example/";
@@ -30,5 +30,54 @@ describe("isOnService", () => {
     ["", LOOPBACK],
   ])("APP-10: %j is not on %s", (address, service) => {
     expect(isOnService(address, service)).toBe(false);
+  });
+});
+
+describe("mayUse", () => {
+  const page = { requestingUrl: LOOPBACK, isMainFrame: true };
+
+  it.each(["clipboard-sanitized-write", "fullscreen"])(
+    "APP-12: allows %s to the page only",
+    (permission) => {
+      expect(mayUse(permission, page, LOOPBACK)).toBe(true);
+      expect(mayUse(permission, { ...page, isMainFrame: false }, LOOPBACK)).toBe(false);
+      expect(mayUse(permission, { isMainFrame: true }, LOOPBACK)).toBe(false);
+      const elsewhere = { ...page, requestingUrl: "https://evil.example/" };
+      expect(mayUse(permission, elsewhere, LOOPBACK)).toBe(false);
+    },
+  );
+
+  it.each([
+    "clipboard-read",
+    "deprecated-sync-clipboard-read",
+    "automatic-fullscreen",
+    "display-capture",
+    "media",
+    "notifications",
+    "openExternal",
+    "usb",
+    "unknown",
+    "new-in-2030",
+  ])("APP-12: refuses %s", (permission) => {
+    expect(mayUse(permission, page, LOOPBACK)).toBe(false);
+  });
+});
+
+describe("externalAddress", () => {
+  it.each(["https://example.com/a?b=1#c", "http://example.com/"])("APP-13: opens %s", (address) => {
+    expect(externalAddress(address)).toBe(address);
+  });
+
+  it.each([
+    "file:///etc/passwd",
+    "mailto:me@example.com",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "vscode://file/x",
+    "https://me:secret@example.com/",
+    "about:blank",
+    "",
+  ])("APP-13: does not open %j", (address) => {
+    expect(externalAddress(address)).toBeUndefined();
   });
 });
