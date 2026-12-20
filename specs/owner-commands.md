@@ -429,7 +429,10 @@ Covers: `CA-5`.
   code MUST be reported once: to the waiting command or, if none waited, to the next one.
 - **PAIRCMD-6.** With `--name <name>`, the device paired with this code MUST get that name, with
   white space at both ends removed. Without `--name` the service MUST name the device after its
-  browser and operating system, such as `Firefox on Linux`; that name is not part of the contract.
+  browser and operating system, such as `Firefox on Linux`; the desktop app, which names itself
+  `CrawdadDesktop` in `User-Agent` ([`APP-20`](desktop-app.md)), MUST be named `Crawdad on` and its
+  operating system, such as `Crawdad on Linux`. Apart from that, the name is not part of the
+  contract.
 - **PAIRCMD-7.** A name MUST be 1 to 64 characters long and MUST NOT contain control characters,
   format characters such as direction marks, or line and paragraph separators. Another name MUST
   be refused with a message that says what a name may be and exit code `1`, before any code is
@@ -504,3 +507,4 @@ both ends ship in the same program.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
+| `PAIRCMD-6` | The desktop app is named after the browser engine in its `User-Agent`, such as `Chrome on Linux`. | #163 |
