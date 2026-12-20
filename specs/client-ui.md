@@ -220,17 +220,17 @@ Covers: `PAGE-3`.
 
   The look of a kind of entry MUST come only from `data-kind`, so that a style can show the owner's
   texts and the agent's answers differently.
-- **STYLE-5.** Rendered content of an answer — when the client renders Markdown — MUST be plain
-  semantic elements inside the text of the entry: `p`, `strong`, `em`, `code`, `pre`, `ul`, `ol`,
+- **STYLE-5.** Rendered content of an answer or of the owner's text — when the client renders
+  Markdown — MUST be plain semantic elements inside the text of the entry: `p`, `strong`, `em`, `code`, `pre`, `ul`, `ol`,
   `li`, `h1`–`h6`, `a`, `blockquote`, `table` and its parts, `hr`. They MUST carry no class, no
   `style` and no attribute of their own look, so that what a construct looks like — what "bold" is,
   how a code block or a list item looks — is decided by the style alone. An `a` has only its `href`,
   `target` and `rel`: a link opens in a new tab, which MUST get no access to the page. The rules
-  by which the text becomes these elements are in [The Markdown of answers](markdown.md).
+  by which the text becomes these elements are in [The Markdown of the chat](markdown.md).
 - **STYLE-6.** The client MUST render one dialect of Markdown, the same for every agent, so that
   a style applies alike to the answers of any agent. Forms that only one agent uses, such as its own
   way of pointing at a file, are converted to that dialect by the agent's adapter before the text
-  reaches the client. The dialect is specified in [The Markdown of answers](markdown.md), and the
+  reaches the client. The dialect is specified in [The Markdown of the chat](markdown.md), and the
   duty of the adapter in [The answer](agent-adapters.md#the-answer).
 - **STYLE-7.** When the list of modes or the question about trust scrolls on its own, the client MUST show a sign at its
   lower edge as long as there is more below, also where the browser hides its scroll bar. The rules that show the sign

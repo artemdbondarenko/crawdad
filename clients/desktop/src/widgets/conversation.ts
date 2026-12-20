@@ -33,13 +33,13 @@ interface Choices {
   cancel(): void;
   /** Guards the button of an action, which stays the same while the answer is drawn again (`UI-39`). */
   hold(button: HTMLButtonElement, action: string): void;
-  /** The text of an answer as nodes of the page. */
-  text(entry: AgentEntry): Node[];
+  /** The text of an answer or of the owner as nodes of the page; called once per entry, in order. */
+  text(entry: RenderedEntry): Node[];
 }
 
-type AgentEntry = Extract<ConversationEntry, { kind: "agent" }>;
+type RenderedEntry = Extract<ConversationEntry, { kind: "agent" | "user" }>;
 
-/** The nodes of an answer, built for its text and the version of the dialect. */
+/** The nodes of a rendered text, built for that text and the version of the dialect. */
 interface Rendered {
   readonly text: string;
   readonly version: string | undefined;
@@ -67,7 +67,10 @@ export class ConversationWidget extends Widget {
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private confirming: Choices["confirming"];
-  /** The text of every answer shown, by its id: only an answer whose text changed is parsed again. */
+  /**
+   * The rendered texts shown: answers by their id, the owner's texts by the text and how many equal ones came
+   * before it, so that equal texts do not share nodes. Only a text that changed is parsed again.
+   */
   private rendered = new Map<string, Rendered>();
 
   protected build({ connection, guard }: WidgetContext): void {
@@ -176,14 +179,14 @@ export class ConversationWidget extends Widget {
     this.list.hidden = PAIRING_STATES.has(conversation.state);
   }
 
-  /** The text of an answer as elements of the dialect, or as text when it is not rendered (`MD-20`, `UI-11`). */
-  private answerText(entry: AgentEntry, version: string | undefined): Node[] {
-    const known = this.rendered.get(entry.id);
-    if (known?.text === entry.text && known.version === version) return known.nodes;
-    const blocks = parseAnswer(entry.text, version);
+  /** A text as elements of the dialect, or as text when it is not rendered (`MD-20`, `UI-11`). */
+  private renderedText(key: string, text: string, version: string | undefined): Node[] {
+    const known = this.rendered.get(key);
+    if (known?.text === text && known.version === version) return known.nodes;
+    const blocks = parseAnswer(text, version);
     const doc = this.ownerDocument;
-    const nodes = blocks ? answerNodes(doc, blocks) : [doc.createTextNode(entry.text)];
-    this.rendered.set(entry.id, { text: entry.text, version, nodes });
+    const nodes = blocks ? answerNodes(doc, blocks) : [doc.createTextNode(text)];
+    this.rendered.set(key, { text, version, nodes });
     return nodes;
   }
 
@@ -195,6 +198,13 @@ export class ConversationWidget extends Widget {
     const ask = (confirming: Choices["confirming"]): void => {
       this.confirming = confirming;
       this.draw(connection.conversation);
+    };
+    const repeats = new Map<string, number>();
+    const keyOf = (entry: RenderedEntry): string => {
+      if (entry.kind === "agent") return `agent ${entry.id}`;
+      const before = repeats.get(entry.text) ?? 0;
+      repeats.set(entry.text, before + 1);
+      return `user ${before} ${entry.text}`;
     };
     const confirm = (requestId: string, optionId: string): void => {
       this.confirming = undefined;
@@ -214,7 +224,7 @@ export class ConversationWidget extends Widget {
       cancel: () => ask(undefined),
       // Another chat may have a request with the same id.
       hold: (button, action) => this.guard?.hold(button, `request ${this.visit} ${action}`),
-      text: (entry) => this.answerText(entry, version),
+      text: (entry) => this.renderedText(keyOf(entry), entry.text, version),
     };
   }
 }
@@ -240,13 +250,17 @@ function firstKey(entries: readonly ConversationEntry[]): string | undefined {
 
 /**
  * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
- * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection;
- * everything else the agent sent is a text node, never markup (`UI-11`).
+ * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection, as
+ * the owner's text is; notices, errors and everything else the agent sent are text nodes, never markup (`UI-11`).
  */
 function entryElement(doc: Document, entry: ConversationEntry, choices: Choices): HTMLLIElement {
   const item = doc.createElement("li");
   item.dataset["kind"] = entry.kind;
   item.append(mark(doc, "kind-label", KIND_LABELS[entry.kind]));
+  if (entry.kind === "user") {
+    item.append(...choices.text(entry));
+    return item;
+  }
   if (entry.kind !== "agent") {
     item.append(entry.text);
     return item;

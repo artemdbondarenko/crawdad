@@ -522,8 +522,9 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-10.** Removed: a new connection is no longer a new session. When the agent does not remember a
   chat, its timeline says so (`UI-24`).
 - **UI-11.** The client MUST show the `message` of errors, the title of a tool call, the title and the
-  details of a request and the labels of its options only as text, never as markup. The text of an
-  answer is rendered by the dialect of [The Markdown of answers](markdown.md) and by nothing else: the
+  details of a request and the labels of its options only as text, never as markup; so are notices.
+  The text of an answer and the owner's text are rendered by the dialect of
+  [The Markdown of the chat](markdown.md) and by nothing else: the
   client builds the elements itself and never from a string of HTML ([`MD-16`](markdown.md)), and what
   the dialect does not hold is shown as text.
 - **UI-12.** The client MUST show a request inside its answer: its title, its details and one button

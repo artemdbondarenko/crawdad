@@ -317,27 +317,101 @@ describe("the page with the built-in layout", () => {
     expect(entryText(answer)).toBe("You Interrupted");
   });
 
-  it("STYLE-5, MD-19: renders the text of an answer by the version of the connection, and nothing else", () => {
+  it("STYLE-5, MD-19: renders answers and the owner's texts by the version of the connection, and nothing else", () => {
     connection.change({
       state: "connected",
       markdownVersion: "1.0",
       entries: [
-        { kind: "user", text: "**mine**" },
+        { kind: "user", text: "# Mine\n\n**mine**" },
         { kind: "agent", id: "m1", text: "# Plan\n\n**bold**", items: [], complete: true },
         { kind: "notice", text: "**note**" },
+        { kind: "error", text: "**wrong**" },
       ],
     });
 
     const answer = find<HTMLElement>("[data-kind=agent]");
     expect(answer.querySelector("h1")?.textContent).toBe("Plan");
     expect(answer.querySelector("p > strong")?.textContent).toBe("bold");
-    // UI-11: the owner's texts and notices stay text.
-    expect(messages().filter((message) => message.kind !== "agent")).toEqual([
-      { kind: "user", text: "**mine**" },
+    const mine = find<HTMLElement>("[data-kind=user]");
+    expect(mine.querySelector("h1")?.textContent).toBe("Mine");
+    expect(mine.querySelector("p > strong")?.textContent).toBe("mine");
+    // UI-11: notices and errors stay text.
+    expect(messages().slice(2)).toEqual([
       { kind: "notice", text: "**note**" },
+      { kind: "error", text: "**wrong**" },
     ]);
-    const built = "[data-kind=user] *, [data-kind=notice] *";
+    const built = "[data-kind=notice] *, [data-kind=error] *";
     expect(root.querySelectorAll(`:is(${built}):not([data-role=kind-label])`)).toHaveLength(0);
+  });
+
+  it("MD-20: without a version the client renders, the owner's text is shown as text", () => {
+    for (const markdownVersion of [undefined, "2.0"]) {
+      connection.change({
+        state: "connected",
+        ...(markdownVersion ? { markdownVersion } : {}),
+        entries: [{ kind: "user", text: "**mine**" }],
+      });
+
+      expect(messages(), markdownVersion).toEqual([{ kind: "user", text: "**mine**" }]);
+      expect(root.querySelector("[data-kind=user] strong"), markdownVersion).toBeNull();
+    }
+  });
+
+  it("MD-21: while an answer grows, the owner's texts are not built again, and equal texts are both shown", () => {
+    const grow = (text: string) =>
+      connection.change({
+        state: "connected",
+        markdownVersion: "1.0",
+        entries: [
+          { kind: "user", text: "# Ask" },
+          { kind: "user", text: "**yes**" },
+          { kind: "user", text: "**yes**" },
+          { kind: "agent", id: "m1", text, items: [], complete: false },
+        ],
+      });
+    grow("a");
+    const heading = find<HTMLElement>("[data-kind=user] h1");
+
+    grow("a b");
+
+    // The same element: the owner's text was neither parsed nor built again.
+    expect(find<HTMLElement>("[data-kind=user] h1")).toBe(heading);
+    const equal = [...root.querySelectorAll("[data-kind=user]")].slice(1);
+    expect(equal.map((item) => item.querySelector("strong")?.textContent)).toEqual(["yes", "yes"]);
+  });
+
+  it("MD-10, UI-11: a link of the owner shows its address, and markup of the owner stays text", () => {
+    connection.change({
+      state: "connected",
+      markdownVersion: "1.0",
+      entries: [
+        { kind: "user", text: "See [docs](https://example.com/a) <img src=x onerror=alert(1)>" },
+      ],
+    });
+
+    const link = find<HTMLAnchorElement>("[data-kind=user] a");
+    expect(link.getAttribute("href")).toBe("https://example.com/a");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(messages()).toEqual([
+      { kind: "user", text: "See docs (https://example.com/a) <img src=x onerror=alert(1)>" },
+    ]);
+    expect(root.querySelector("img")).toBeNull();
+  });
+
+  it("MD-19, UI-6: the owner's text is rendered anew for another version, and is sent as typed", () => {
+    connection.change({ state: "connected", canSend: true, markdownVersion: "1.0" });
+    submit("  **bold** `x`  ");
+    // The connection gets the typed text, only trimmed; rendering is for the page alone.
+    expect(connection.sent).toEqual(["**bold** `x`"]);
+
+    const entries: ConversationEntry[] = [{ kind: "user", text: "**bold**" }];
+    connection.change({ entries });
+    expect(find<HTMLElement>("[data-kind=user] strong").textContent).toBe("bold");
+
+    connection.change({ markdownVersion: "9.0" });
+
+    expect(messages()).toEqual([{ kind: "user", text: "**bold**" }]);
   });
 
   it("MD-20: without a version the client renders, an answer is shown as text", () => {

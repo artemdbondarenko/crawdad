@@ -255,6 +255,22 @@ describe("the page CSS", () => {
     );
   });
 
+  it("STYLE-5, UI-17: the owner's rendered text has every rule of the rendered text of an answer", () => {
+    const rendered = allRules(sheets).filter((rule) =>
+      rule.selectors.some((part) => part.trim().startsWith('li[data-kind="agent"] ')),
+    );
+    expect(rendered.length).toBeGreaterThan(0);
+    for (const rule of rendered) {
+      const parts = rule.selectors.map((part) => part.trim());
+      for (const part of parts.filter((one) => one.startsWith('li[data-kind="agent"] '))) {
+        expect(parts, rule.selector).toContain(part.replace('"agent"', '"user"'));
+      }
+    }
+    const pre = ruleFor(sheets, 'li[data-kind="user"] pre').toString();
+    expect(pre).toContain("white-space: pre-wrap");
+    expect(pre).toContain("overflow-wrap: anywhere");
+  });
+
   it("UI-41: Trust and the confirmation of a free mode look different from what declines", () => {
     for (const [yes, no] of [
       ["trust-give", "trust-decline"],

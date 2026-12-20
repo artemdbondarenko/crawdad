@@ -25,46 +25,55 @@ li[data-kind] {
   padding: 0 calc(var(--cd-space) / 2);
 }
 
-/* STYLE-5: the rendered text of an answer. Blocks keep the line breaks of the entry (UI-17). */
-li[data-kind="agent"] :is(p, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+/* STYLE-5: the rendered text of an answer and of the owner. Blocks keep the line breaks of the entry (UI-17). */
+li[data-kind="agent"] :is(p, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6),
+li[data-kind="user"] :is(p, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
   margin: calc(var(--cd-space) / 2) 0;
 }
 
 /* Headings are restrained: bold and only a little larger than the text. */
-li[data-kind="agent"] :is(h1, h2, h3, h4, h5, h6) {
+li[data-kind="agent"] :is(h1, h2, h3, h4, h5, h6),
+li[data-kind="user"] :is(h1, h2, h3, h4, h5, h6) {
   font-size: var(--cd-font-size);
   font-weight: bold;
 }
 
-li[data-kind="agent"] h1 {
+li[data-kind="agent"] h1,
+li[data-kind="user"] h1 {
   font-size: calc(var(--cd-font-size) * 1.2);
 }
 
-li[data-kind="agent"] h2 {
+li[data-kind="agent"] h2,
+li[data-kind="user"] h2 {
   font-size: calc(var(--cd-font-size) * 1.1);
 }
 
-li[data-kind="agent"] :is(ul, ol) {
+li[data-kind="agent"] :is(ul, ol),
+li[data-kind="user"] :is(ul, ol) {
   padding-left: calc(var(--cd-space) * 3);
 }
 
-li[data-kind="agent"] li > p {
+li[data-kind="agent"] li > p,
+li[data-kind="user"] li > p {
   margin: 0;
 }
 
-li[data-kind="agent"] blockquote {
+li[data-kind="agent"] blockquote,
+li[data-kind="user"] blockquote {
   margin-left: 0;
   padding-left: var(--cd-space);
   border-left: calc(var(--cd-border-width) * 2) solid var(--cd-color-border);
   color: var(--cd-color-muted);
 }
 
-li[data-kind="agent"] code {
+li[data-kind="agent"] code,
+li[data-kind="user"] code {
   font-family: var(--cd-font-mono);
 }
 
 /* UI-17: long lines of code wrap as well; nothing scrolls sideways. */
-li[data-kind="agent"] pre {
+li[data-kind="agent"] pre,
+li[data-kind="user"] pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: var(--cd-space);
@@ -73,7 +82,8 @@ li[data-kind="agent"] pre {
 }
 
 /* MD-10: whatever the text of a link holds, the address after it reads as it is. */
-li[data-kind="agent"] a {
+li[data-kind="agent"] a,
+li[data-kind="user"] a {
   unicode-bidi: isolate;
   color: var(--cd-color-accent);
 }
