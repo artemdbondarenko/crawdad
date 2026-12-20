@@ -6,6 +6,7 @@ import {
   type Mode,
 } from "@crawdad/shared";
 import { button, confirmElement, propertiesElement } from "./mode-parts";
+import type { ButtonGuard } from "./guard";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /** Whose mode the open list changes. */
@@ -19,14 +20,16 @@ type Target = "chat" | "new-chat";
 export class ModeWidget extends Widget {
   private readonly box = this.ownerDocument.createElement("section");
   private connection: ChatConnection | undefined;
+  private guard: ButtonGuard | undefined;
   private open: Target | undefined;
   /** The free mode the owner chose and has not confirmed yet (`UI-29`). */
   private confirming: string | undefined;
   private visit: number | undefined;
   private drawn = "";
 
-  protected build({ connection }: WidgetContext): void {
+  protected build({ connection, guard }: WidgetContext): void {
     this.connection = connection;
+    this.guard = guard;
     this.box.dataset["role"] = "mode";
     this.box.setAttribute("aria-label", "Mode of the chat");
     this.append(this.box);
@@ -141,6 +144,7 @@ export class ModeWidget extends Widget {
               this.confirming = undefined;
               this.redraw();
             },
+            (yes) => this.guard?.hold(yes, `mode ${this.visit} ${this.open} ${mode.id}`),
           ),
         );
       }

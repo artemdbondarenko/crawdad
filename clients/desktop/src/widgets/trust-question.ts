@@ -18,6 +18,8 @@ export interface TrustChoices {
   trust(): void;
   decline(): void;
   askAgain(): void;
+  /** Guards **Trust** (`UI-39`). */
+  hold(button: HTMLButtonElement): void;
 }
 
 /**
@@ -73,7 +75,7 @@ export function questionElements(
         "Git hooks and build scripts. The agent may run them.",
     ),
   );
-  const trust = button(doc, "Trust", choices.trust);
+  const trust = button(doc, "Trust", choices.trust, choices.hold);
   trust.dataset["role"] = "trust-give";
   trust.disabled = !question.canTrust;
   parts.push(actions(doc, trust, choices));

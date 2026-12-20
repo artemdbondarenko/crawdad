@@ -1,4 +1,5 @@
 import type { ConnectionState, Conversation, PairFetch, ServiceConnection } from "@crawdad/shared";
+import type { ButtonGuard } from "./guard";
 
 /** The part of the connection the page uses; tests pass a fake one. */
 export type ChatConnection = Pick<
@@ -23,6 +24,8 @@ export type ChatConnection = Pick<
 export interface WidgetContext {
   readonly connection: ChatConnection;
   readonly fetch?: PairFetch | undefined;
+  /** Holds back buttons that allow, send or stop for a moment (`UI-39`). */
+  readonly guard: ButtonGuard;
   /** Loads the page again once the device is paired (`SCREEN-4`). */
   readonly reload: () => void;
 }

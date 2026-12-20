@@ -103,7 +103,7 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.replaceChildren(root);
   connection = new FakeConnection();
-  mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+  mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 0, reload: () => {} });
 });
 afterEach(() => root.remove());
 
@@ -226,6 +226,13 @@ describe("the question about trust in the folder", () => {
     connection.ask({});
     role("trust-give").click();
     expect(connection.given).toBe(1);
+  });
+
+  it("UI-39: Trust does nothing right after it has appeared, with the pause of the page", () => {
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+    role("trust-give").click();
+    expect(connection.given).toBe(0);
   });
 
   it("UI-36: Don't trust sends nothing and leaves a way back to the question", () => {

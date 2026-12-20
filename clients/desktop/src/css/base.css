@@ -54,6 +54,11 @@ textarea {
   font: inherit;
 }
 
+/* UI-39: a button that has just appeared, changed or moved does nothing yet. */
+button[data-held] {
+  opacity: 0.5;
+}
+
 pre {
   font-family: var(--cd-font-mono);
 }

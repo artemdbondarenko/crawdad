@@ -97,7 +97,7 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.replaceChildren(root);
   connection = new FakeConnection();
-  mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+  mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 0, reload: () => {} });
 });
 afterEach(() => root.remove());
 

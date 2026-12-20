@@ -8,6 +8,7 @@ import {
 } from "@crawdad/shared";
 import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
 import { mark, pieceNodes } from "./marks";
+import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
 import { scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
@@ -28,6 +29,8 @@ interface Choices {
   choose(requestId: string, option: ApprovalOption): void;
   confirm(requestId: string, optionId: string): void;
   cancel(): void;
+  /** Guards the button of an action, which stays the same while the answer is drawn again (`UI-39`). */
+  hold(button: HTMLButtonElement, action: string): void;
 }
 
 /** `conversation`: the entries with their tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`). */
@@ -42,10 +45,12 @@ export class ConversationWidget extends Widget {
   /** The first entry that is shown, to tell when others come above it. */
   private first: string | undefined;
   private connection: ChatConnection | undefined;
+  private guard: ButtonGuard | undefined;
   private confirming: Choices["confirming"];
 
-  protected build({ connection }: WidgetContext): void {
+  protected build({ connection, guard }: WidgetContext): void {
     this.connection = connection;
+    this.guard = guard;
     this.list.dataset["role"] = "messages";
     this.older.type = "button";
     this.older.hidden = true;
@@ -133,6 +138,8 @@ export class ConversationWidget extends Widget {
       },
       confirm,
       cancel: () => ask(undefined),
+      // Another chat may have a request with the same id.
+      hold: (button, action) => this.guard?.hold(button, `request ${this.visit} ${action}`),
     };
   }
 }
@@ -225,6 +232,7 @@ function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): H
       choice.dataset["chosen"] = "";
       choice.setAttribute("aria-pressed", "true");
     }
+    choices.hold(choice, `${part.requestId} ${option.id}`);
     choice.addEventListener("click", () => choices.choose(part.requestId, option));
     options.append(choice);
     const mode = choices.modes.find(({ id }) => id === option.mode_id);
@@ -244,6 +252,7 @@ function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): H
             `Switch to ${mode.label}`,
             () => choices.confirm(part.requestId, option.id),
             () => choices.cancel(),
+            (yes) => choices.hold(yes, `${part.requestId} ${option.id} confirmed`),
           ),
         );
       }
