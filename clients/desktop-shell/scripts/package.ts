@@ -11,11 +11,19 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { flipFuses } from "@electron/fuses";
 import { packager } from "@electron/packager";
-import { appManifest, packagerOptions, requireLicenseFiles } from "../src/build/package-options.ts";
+import {
+  appManifest,
+  fuseConfig,
+  fusesOf,
+  packagerOptions,
+  requireLicenseFiles,
+} from "../src/build/package-options.ts";
 
 const root = join(import.meta.dirname, "..");
-const out = join(root, process.argv.includes("--test") ? "dist/test" : "dist");
+const testBuild = process.argv.includes("--test");
+const out = join(root, testBuild ? "dist/test" : "dist");
 const require = createRequire(import.meta.url);
 
 function readJson<T>(path: string): T {
@@ -40,6 +48,10 @@ try {
   );
   for (const folder of folders) {
     requireLicenseFiles(folder, readdirSync(folder));
+    await flipFuses(
+      fusesOf(folder, process.platform),
+      fuseConfig(testBuild, process.platform, process.arch),
+    );
     console.log(`Built the desktop app: ${folder}`);
   }
 } finally {
