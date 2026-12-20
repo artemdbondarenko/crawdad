@@ -276,7 +276,8 @@ Covers: `PAGE-3`.
   tooltip. What is at the bottom MUST NOT take more than half of the height of the window: the list of modes
   and the question about trust scroll, the field does not. In a narrow window the list of chats MUST be above the
   conversation, limited in height, and scroll on its own. Either way the list MUST stay in sight while the
-  conversation is scrolled. The pairing screen shows the name of the application.
+  conversation is scrolled. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
+  width of the conversation. The pairing screen shows the name of the application.
 - **UIPKG-10.** The colours of `default` MUST be those of Solarized Dark, on every screen, with shades of them for the
   backgrounds of `UI-41`. They MUST be in its `style.css`, not in `base`, so that a package written before keeps
   its look.

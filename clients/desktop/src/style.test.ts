@@ -180,7 +180,9 @@ describe("the page CSS", () => {
       if (decl.prop.startsWith("--cd-color-")) colours.set(decl.prop, decl.value);
       else {
         for (const value of decl.value.match(/#[0-9a-f]+/gi) ?? []) {
-          expect(palette.has(value), `${decl.prop}: ${value}`).toBe(true);
+          // The one shade of its own here is the background of the owner's texts.
+          const known = palette.has(value) || value === "#001f27";
+          expect(known, `${decl.prop}: ${value}`).toBe(true);
         }
       }
     });
@@ -220,6 +222,16 @@ describe("the page CSS", () => {
     for (const part of ["color: #839496", "font-family:", "font-style: italic"]) {
       expect(styled.toString()).toContain(part);
     }
+  });
+
+  it("UI-41, UIPKG-9, STYLE-4: one rule of the style has the whole look of the owner's texts", () => {
+    const own = ruleFor(sheets, '[data-role="messages"] > [data-kind="user"]');
+    expect(layerOf(own)).toBe("theme");
+    for (const part of ["margin-left: auto", "background: #001f27", "color: var(--cd-color-fg)"]) {
+      expect(own.toString()).toContain(part);
+    }
+    // UI-19: the border of the kind stays, on the other side.
+    expect(own.toString()).toMatch(/border-right:[^;]*var\(--cd-color-user\)/);
   });
 
   it("UI-41: Trust and the confirmation of a free mode look different from what declines", () => {

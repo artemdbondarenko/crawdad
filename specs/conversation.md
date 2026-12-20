@@ -584,8 +584,8 @@ How the page is put together from widgets, and what a UI package may change, is 
   line, or **New chat** for an empty chat. It MUST look different from the state of the connection
   (`UI-1`), so that a title cannot pass for it. The pairing screen MUST NOT show the title of a chat.
 - **UI-41.** A request, the question about trust in the folder (`UI-35`) and the warning before a free mode
-  (`UI-29`) MUST each stand out with a background different from that of the page. The line of a tool call
-  (`UI-14`) MUST look different from the text of the answer and from a request. Buttons that allow something MUST look
+  (`UI-29`) MUST each stand out with a background different from that of the page, and so MUST the owner's
+  texts. The line of a tool call (`UI-14`) MUST look different from the text of the answer and from a request. Buttons that allow something MUST look
   different from those that decline it, also **Trust** and **Don't trust**.
 - **UI-42.** The text field and its buttons MUST always be in sight at the bottom of the page of a chat, and nothing
   may cover them. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
