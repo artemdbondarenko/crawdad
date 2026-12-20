@@ -1,4 +1,5 @@
 packages:
   - shared
   - desktop
+  - desktop-shell
   - tools
