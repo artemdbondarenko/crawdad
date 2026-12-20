@@ -1,0 +1,265 @@
+import { EventEmitter } from "node:events";
+import type { App, BrowserWindow, Session, WebContents } from "electron";
+import { describe, expect, it, vi } from "vitest";
+import type { PortOwner } from "./port-owner.ts";
+import {
+  forgetPages,
+  guardApp,
+  guardContents,
+  guardSession,
+  mayRequest,
+  WINDOW_OPTIONS,
+  type Service,
+} from "./shell.ts";
+
+const LOOPBACK = "http://127.0.0.1:8460/";
+
+function servedBy(owner: PortOwner): Service {
+  return { url: LOOPBACK, portOwner: () => owner };
+}
+
+/** Records the handlers the shell sets, as the session of Electron would keep them. */
+class FakeSession extends EventEmitter {
+  webRequest = { onBeforeRequest: vi.fn() };
+  setPermissionRequestHandler = vi.fn();
+  setPermissionCheckHandler = vi.fn();
+  setDevicePermissionHandler = vi.fn();
+  setDisplayMediaRequestHandler = vi.fn();
+  setSpellCheckerEnabled = vi.fn();
+  setSpellCheckerLanguages = vi.fn();
+  clearStorageData = vi.fn(() => Promise.resolve());
+  clearData = vi.fn(() => Promise.resolve());
+  userAgent = "Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36";
+  getUserAgent = (): string => this.userAgent;
+  setUserAgent = (userAgent: string): void => {
+    this.userAgent = userAgent;
+  };
+}
+
+function guardedSession(service: Service = servedBy("own")): FakeSession {
+  const session = new FakeSession();
+  guardSession(session as unknown as Session, service, "1.2.3");
+  return session;
+}
+
+/** What the handler a fake got answers through its callback. */
+function answer(setter: ReturnType<typeof vi.fn>, ...args: unknown[]): unknown {
+  let given: unknown;
+  const handler = setter.mock.calls[0]?.[0] as (...all: unknown[]) => void;
+  handler(...args, (value: unknown) => {
+    given = value;
+  });
+  return given;
+}
+
+function event(url?: string): {
+  url: string | undefined;
+  preventDefault: ReturnType<typeof vi.fn>;
+} {
+  return { url, preventDefault: vi.fn() };
+}
+
+describe("WINDOW_OPTIONS", () => {
+  it("APP-11: keeps the page in the sandbox, without the app and without Node.js", () => {
+    expect(WINDOW_OPTIONS.webPreferences).toMatchObject({
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      webviewTag: false,
+      devTools: false,
+    });
+    expect(WINDOW_OPTIONS.webPreferences).not.toHaveProperty("preload");
+  });
+});
+
+describe("mayRequest", () => {
+  it.each(["other", "none", "unknown"] as const)(
+    "APP-9: sends nothing to 127.0.0.1 when the owner of the port is %s",
+    (owner) => {
+      expect(mayRequest(LOOPBACK, servedBy(owner))).toBe(false);
+      expect(mayRequest("ws://127.0.0.1:8460/ws", servedBy(owner))).toBe(false);
+    },
+  );
+
+  it("APP-9: asks about the port of the service before every request", () => {
+    const owner = vi.fn((): PortOwner => "own");
+    const service: Service = { url: LOOPBACK, portOwner: owner };
+
+    expect(mayRequest(LOOPBACK, service)).toBe(true);
+    expect(mayRequest("ws://127.0.0.1:8460/ws", service)).toBe(true);
+    expect(owner.mock.calls).toEqual([[8460], [8460]]);
+  });
+
+  it("APP-9: knows the port 80, which an address leaves out", () => {
+    const owner = vi.fn((): PortOwner => "own");
+
+    mayRequest("http://127.0.0.1/", { url: "http://127.0.0.1/", portOwner: owner });
+
+    expect(owner).toHaveBeenCalledWith(80);
+  });
+
+  it("does not check the port of a network address, nor where the system has no check", () => {
+    const network: Service = { url: "https://laptop/", portOwner: () => "other" };
+
+    expect(mayRequest("https://laptop/device", network)).toBe(true);
+    expect(mayRequest(LOOPBACK, { url: LOOPBACK })).toBe(true);
+  });
+});
+
+describe("guardSession", () => {
+  it.each([
+    ["the page", LOOPBACK],
+    ["a fetch", "http://127.0.0.1:8460/device"],
+    ["the WebSocket", "ws://127.0.0.1:8460/ws"],
+  ])("APP-9: cancels %s when another user has the port", (_, url) => {
+    const own = guardedSession().webRequest.onBeforeRequest;
+    const other = guardedSession(servedBy("other")).webRequest.onBeforeRequest;
+
+    expect(answer(own, { url })).toEqual({ cancel: false });
+    expect(answer(other, { url })).toEqual({ cancel: true });
+  });
+
+  it("APP-10: cancels a request to another address", () => {
+    const { onBeforeRequest } = guardedSession().webRequest;
+
+    expect(answer(onBeforeRequest, { url: "https://evil.example/" })).toEqual({ cancel: true });
+  });
+
+  it.each(["clipboard-read", "clipboard-sanitized-write", "fullscreen", "media", "new-in-2030"])(
+    "APP-12: refuses the permission %s, asked for or checked",
+    (permission) => {
+      const session = guardedSession();
+      const check = session.setPermissionCheckHandler.mock.calls[0]?.[0] as (
+        ...args: unknown[]
+      ) => boolean;
+
+      expect(answer(session.setPermissionRequestHandler, null, permission)).toBe(false);
+      expect(check(null, permission)).toBe(false);
+    },
+  );
+
+  it("APP-12: refuses devices, capturing the screen and downloads", () => {
+    const session = guardedSession();
+    const device = session.setDevicePermissionHandler.mock.calls[0]?.[0] as () => boolean;
+    const download = event();
+
+    session.emit("will-download", download);
+
+    expect(device()).toBe(false);
+    expect(answer(session.setDisplayMediaRequestHandler, {})).toBeNull();
+    expect(download.preventDefault).toHaveBeenCalled();
+  });
+
+  it("keeps the spell checker from downloading dictionaries", () => {
+    const session = guardedSession();
+
+    expect(session.setSpellCheckerLanguages).toHaveBeenCalledWith([]);
+    expect(session.setSpellCheckerEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it("APP-20: adds its name and version to the User-Agent of the engine", () => {
+    expect(guardedSession().userAgent).toBe(
+      "Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36 CrawdadDesktop/1.2.3",
+    );
+  });
+});
+
+describe("forgetPages", () => {
+  it("APP-15, APP-18: deletes what pages stored and keeps the cookies", async () => {
+    const session = new FakeSession();
+
+    await forgetPages(session as unknown as Session);
+
+    const { storages } = session.clearStorageData.mock.calls[0]?.[0 as never] as unknown as {
+      storages: string[];
+    };
+    const { dataTypes } = session.clearData.mock.calls[0]?.[0 as never] as unknown as {
+      dataTypes: string[];
+    };
+    expect(storages).toEqual(expect.arrayContaining(["serviceworkers", "cachestorage"]));
+    expect(dataTypes).toEqual(expect.arrayContaining(["serviceWorkers", "cache"]));
+    expect([...storages, ...dataTypes]).not.toContain("cookies");
+  });
+});
+
+describe("guardContents", () => {
+  function guarded(): EventEmitter & { setWindowOpenHandler: ReturnType<typeof vi.fn> } {
+    const contents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() });
+    guardContents(contents as unknown as WebContents, servedBy("own"));
+    return contents;
+  }
+
+  it.each(["will-navigate", "will-frame-navigate", "will-redirect"])(
+    "APP-10: stays on the service at %s",
+    (name) => {
+      const contents = guarded();
+      const away = event("https://evil.example/");
+      const within = event("http://127.0.0.1:8460/other");
+
+      contents.emit(name, away);
+      contents.emit(name, within);
+
+      expect(away.preventDefault).toHaveBeenCalled();
+      expect(within.preventDefault).not.toHaveBeenCalled();
+    },
+  );
+
+  it("APP-10: opens no new window and no embedded view", () => {
+    const contents = guarded();
+    const attach = event();
+    const open = contents.setWindowOpenHandler.mock.calls[0]?.[0] as (details: unknown) => unknown;
+
+    contents.emit("will-attach-webview", attach);
+
+    expect(open({ url: LOOPBACK })).toEqual({ action: "deny" });
+    expect(attach.preventDefault).toHaveBeenCalled();
+  });
+});
+
+describe("guardApp", () => {
+  function guarded(
+    window?: Partial<BrowserWindow>,
+  ): EventEmitter & { quit: ReturnType<typeof vi.fn> } {
+    const app = Object.assign(new EventEmitter(), { quit: vi.fn() });
+    guardApp(app as unknown as App, () => window as BrowserWindow | undefined);
+    return app;
+  }
+
+  it("APP-19: sends no certificate of the owner", () => {
+    const app = guarded();
+    const select = event();
+    const callback = vi.fn();
+
+    app.emit("select-client-certificate", select, null, "https://laptop/", [{}], callback);
+
+    expect(select.preventDefault).toHaveBeenCalled();
+    expect(callback).toHaveBeenCalledWith();
+  });
+
+  it("APP-19: leaves the certificate of the service to the engine", () => {
+    expect(guarded().listenerCount("certificate-error")).toBe(0);
+  });
+
+  it("APP-3: a second start brings the open window to the front", () => {
+    const window = { isMinimized: () => true, restore: vi.fn(), show: vi.fn(), focus: vi.fn() };
+
+    guarded(window).emit("second-instance", event(), ["--address", "https://other/"], "/");
+
+    expect(window.restore).toHaveBeenCalled();
+    expect(window.show).toHaveBeenCalled();
+    expect(window.focus).toHaveBeenCalled();
+  });
+
+  it("APP-3: a second start while the first has no window yet does nothing", () => {
+    expect(() => guarded().emit("second-instance", event(), [], "/")).not.toThrow();
+  });
+
+  it("APP-4: ends the app with its window, on macOS too", () => {
+    const app = guarded();
+
+    app.emit("window-all-closed");
+
+    expect(app.quit).toHaveBeenCalled();
+  });
+});
