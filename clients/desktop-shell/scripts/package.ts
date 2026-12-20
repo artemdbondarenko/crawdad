@@ -11,8 +11,10 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { flipFuses } from "@electron/fuses";
 import { packager } from "@electron/packager";
+import { archiveCommand, sha256Of } from "../src/build/archive.ts";
 import {
   appManifest,
   fuseConfig,
@@ -53,6 +55,13 @@ try {
       fuseConfig(testBuild, process.platform, process.arch),
     );
     console.log(`Built the desktop app: ${folder}`);
+    if (!testBuild) {
+      // The one file to carry to another computer, and the sum to compare there first.
+      const archive = archiveCommand(folder, process.platform);
+      rmSync(archive.file, { force: true });
+      execFileSync(archive.command, archive.args, { stdio: "inherit" });
+      console.log(`SHA-256 ${await sha256Of(archive.file)}  ${archive.file}`);
+    }
   }
 } finally {
   rmSync(source, { recursive: true, force: true });
