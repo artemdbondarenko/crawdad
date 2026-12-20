@@ -15,8 +15,11 @@ import {
 import { refusedSwitch } from "./switches.ts";
 import { VERSION } from "./version.ts";
 
+/** Set by the build: whether this is the test build, which must not be installed or paired for real. */
+declare const __TEST_BUILD__: boolean;
+
 const args = process.argv.slice(1);
-const refused = refusedSwitch(args);
+const refused = refusedSwitch(args, __TEST_BUILD__);
 let window: BrowserWindow | undefined;
 
 if (refused !== undefined) {
@@ -51,6 +54,12 @@ async function start(): Promise<void> {
   guardSession(session.defaultSession, service, VERSION);
   await forgetPages(session.defaultSession);
   window = new BrowserWindow(WINDOW_OPTIONS);
+  if (__TEST_BUILD__) {
+    window.setTitle("Crawdad TEST BUILD");
+    window.on("page-title-updated", (event) => {
+      event.preventDefault();
+    });
+  }
   window.on("closed", () => {
     window = undefined;
   });
