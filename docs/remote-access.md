@@ -125,9 +125,12 @@ Use this when Tailscale is not an option, for example on a home Wi-Fi network.
    your devices. Never copy `ca.key`: with it, anyone can issue certificates your devices trust.
 3. Install the root on each device, and compare the fingerprint shown by the device with the one the
    service printed:
-   - **Laptop** (unverified): import `crawdad-root.crt` as a trusted certificate authority. Chrome
-     and Chromium on Linux: **Settings → Privacy and security → Security → Manage certificates**, or
-     `certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Crawdad root" -i crawdad-root.crt`. Firefox:
+   - **Laptop** (unverified): import `crawdad-root.crt` as a trusted certificate authority. Chrome,
+     Chromium and the desktop app on Linux read the NSS database of your user: `~/.pki/nssdb` if it
+     exists, otherwise `~/.local/share/pki/nssdb`. Import there with **Settings → Privacy and security →
+     Security → Manage certificates** of Chrome, or
+     `certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Crawdad root" -i crawdad-root.crt` (with the other
+     folder if that is the one). Firefox:
      **Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import**.
      macOS: open the file in Keychain Access and set it to **Always Trust**.
    - **Android** (unverified; menu names differ between vendors): copy the file to the phone, then

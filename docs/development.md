@@ -20,7 +20,7 @@ This one command builds and checks the whole repository:
 - compiles the Java service and runs its tests;
 - validates the protocol schema;
 - installs the pinned Node.js and pnpm into `clients/node/`, then lints, type-checks, tests and
-  builds the clients;
+  builds the clients, the [desktop app](#the-desktop-app) among them;
 - fails if line coverage in any module drops below 80%;
 - fails if a runtime or production dependency uses a license outside the allow-list
   ([ADR-0005](adr/0005-license-policy.md)).
@@ -162,6 +162,27 @@ and says at start which package is active. A paired device gets it under `/ui/`;
 files show on the next reload of the page, a change of the folder at the next start. The format
 and the rules are in [The client page](../specs/client-ui.md).
 
+### The desktop app
+
+`clients/desktop-shell` is the Electron shell around the page of the service
+([specs/desktop-app.md](../specs/desktop-app.md), [ADR-0015](adr/0015-desktop-app.md)). The first build
+downloads Electron, about 120 MB, and checks it against the checksums in the npm package `electron`.
+The build puts the app and an archive of it into `clients/desktop-shell/dist/` and prints the SHA-256 of
+the archive. How to install and start it: [README](../README.md#desktop-app).
+
+CI also runs the smoke tests: a test build of the app, which tools can drive, starts with the service
+and the agent `fake`. The test build goes to `dist/test/`; never install it or pair it with a real
+service. To run them yourself after `./mvnw package`, inside `clients/`:
+
+```sh
+pnpm --filter @crawdad/desktop-shell smoke
+```
+
+To update Electron, change its version in `clients/desktop-shell/package.json`, run `pnpm install` in
+`clients/`, then build. Versions and their support: [schedule](https://releases.electronjs.org/schedule).
+A new major version may bring a new fuse: the build stops until it is set in
+`clients/desktop-shell/src/build/package-options.ts`.
+
 ## Repository layout
 
 | Path | What it is |
@@ -170,7 +191,7 @@ and the rules are in [The client page](../specs/client-ui.md).
 | `codex-adapter/` | the adapter `codex`, a jar for the folder of adapters ([ADR-0008](adr/0008-codex-cli-adapter.md)) |
 | `service/` | Java service |
 | `protocol/` | JSON Schema of the messages between the service and its clients |
-| `clients/` | pnpm workspace: `shared/`, `desktop/`, and `tools/` for build tooling |
+| `clients/` | pnpm workspace: `shared/`, `desktop/` (the page), `desktop-shell/` (the desktop app), and `tools/` for build tooling |
 | `specs/` | specifications |
 | `docs/adr/` | architecture decision records |
 
