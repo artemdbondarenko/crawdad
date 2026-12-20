@@ -35,6 +35,7 @@ export async function openApp(address: string): Promise<{ app: ElectronApplicati
     // Playwright turns the sandbox off without this.
     chromiumSandbox: true,
     env,
+    timeout: 60_000,
   });
   openProcess = app.process();
   const page = await app.firstWindow();
