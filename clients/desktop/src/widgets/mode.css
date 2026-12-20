@@ -16,7 +16,7 @@
 [data-role="mode-label"][data-free],
 [data-role="new-chat-mode-label"][data-free],
 [data-role="mode-choice"][data-free] {
-  color: var(--cd-color-notice);
+  border-bottom: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
 }
 
 [data-role="mode-next"],
@@ -57,11 +57,14 @@
 }
 
 [data-role="mode-unavailable"] {
-  color: var(--cd-color-error);
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-error);
+  padding-left: calc(var(--cd-space) / 2);
 }
 
+/* UI-41: the warning stands out from the page. Its text is as light as any other; the colour is in the border. */
 [data-role="mode-confirm"] {
-  border: var(--cd-border-width) solid var(--cd-color-notice);
+  border: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
+  background: var(--cd-color-confirm-bg);
   border-radius: var(--cd-radius);
   margin: var(--cd-space) 0;
   padding: var(--cd-space);
@@ -69,4 +72,21 @@
 
 [data-role="mode-confirm"] button {
   margin-right: var(--cd-space);
+}
+
+[data-role="mode-confirm-title"]::before {
+  content: "⚠ ";
+  color: var(--cd-color-warning);
+}
+
+/* UI-41: what allows looks different from what declines. */
+[data-role="mode-confirm-yes"] {
+  border-color: var(--cd-color-allow);
+  background: var(--cd-color-allow);
+  color: var(--cd-color-bg);
+}
+
+[data-role="mode-confirm-no"] {
+  border-color: var(--cd-color-reject);
+  background: transparent;
 }
