@@ -174,7 +174,6 @@ Covers: `APP-3`, `APP-4`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `APP-21` | The app does not remind the owner of anything. | #163 |
 | `APP-23` | The app cannot be installed yet. | #163 |
 | `APP-16` | The app refuses `--inspect`, but Electron opens that port for a moment before the app ends. | #163 |
 | `APP-22` | The app is built from a checked archive; the SHA-256 of the result is not printed. | #163 |

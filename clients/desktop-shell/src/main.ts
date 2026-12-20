@@ -15,6 +15,7 @@ import { APP_NAME } from "./name.ts";
 import { NOTICE_PREFERENCES, noticePage } from "./notice.ts";
 import { portOwner } from "./port-owner.ts";
 import { Presses } from "./press.ts";
+import { isTimeToRemind, reminderText } from "./reminder.ts";
 import { chooseAddress } from "./settings.ts";
 import { readState, writeState } from "./state.ts";
 import {
@@ -34,6 +35,8 @@ import { knowsPosition, placeToKeep, placeToOpen } from "./window-state.ts";
 
 /** Set by the build: whether this is the test build, which must not be installed or paired for real. */
 declare const __TEST_BUILD__: boolean;
+/** Set by the build: the day of the build, `YYYY-MM-DD`. */
+declare const __BUILD_DAY__: string;
 
 const args = process.argv.slice(1);
 const refused = refusedSwitch(args, __TEST_BUILD__);
@@ -80,6 +83,7 @@ async function start(): Promise<void> {
   guardSession(session.defaultSession, service, VERSION);
   await forgetPages(session.defaultSession);
   const opened = openWindow();
+  remindToBuild(opened);
   presses.watch(opened.webContents);
   openPage(opened.webContents, service, coverWith(opened), (run, milliseconds) => {
     setTimeout(() => {
@@ -87,6 +91,27 @@ async function start(): Promise<void> {
         run();
       }
     }, milliseconds);
+  });
+}
+
+/** Reminds the owner, at most once a day, that the engine of an old build gets no fixes (APP-21). */
+function remindToBuild(opened: BrowserWindow): void {
+  const stateFile = join(app.getPath("userData"), "state.json");
+  const { reminded } = readState(stateFile, readText);
+  const now = Date.now();
+  if (!isTimeToRemind(__BUILD_DAY__, now, typeof reminded === "number" ? reminded : undefined)) {
+    return;
+  }
+  try {
+    writeState(stateFile, { ...readState(stateFile, readText), reminded: now });
+  } catch {
+    // Reminded again at the next start, then.
+  }
+  void dialog.showMessageBox(opened, {
+    type: "warning",
+    title: "Crawdad",
+    message: "Time to build Crawdad again",
+    detail: reminderText(__BUILD_DAY__, process.versions.electron),
   });
 }
 
