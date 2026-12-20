@@ -780,7 +780,4 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-42` | The text field scrolls with the conversation. | #87 |
-| `UI-35` | The question about trust scrolls with the conversation. | #87 |
-| `UI-40` | The widget `chat-name` shows the title, but `default` does not place it yet. | #87 |
 | `UI-41` | Requests, the question about trust and warnings have a border, but the background of the page. **Trust** and **Don't trust** look the same. | #87 |

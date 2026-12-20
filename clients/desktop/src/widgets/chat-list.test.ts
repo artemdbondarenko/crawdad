@@ -99,7 +99,7 @@ const titles = () => choices().map((choice) => role("chat-title", choice).textCo
 describe("the list of chats", () => {
   it("UIPKG-9: stands between the header and the conversation, in a slot of its own", () => {
     const slots = [...root.querySelectorAll<HTMLElement>("[data-slot]")];
-    expect(slots.map((slot) => slot.dataset["slot"])).toEqual(["head", "side", "main"]);
+    expect(slots.map((slot) => slot.dataset["slot"])).toEqual(["head", "side", "main", "foot"]);
     expect(slots[1]?.querySelector("cd-chat-list")).not.toBeNull();
   });
 

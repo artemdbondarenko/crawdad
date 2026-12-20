@@ -45,6 +45,9 @@ export class ConversationWidget extends Widget {
   /** The first entry that is shown, to tell when others come above it. */
   private first: string | undefined;
   private readonly end = new EndOfScroll();
+  /** Tells when the room of the conversation changes, such as when the message field grows. */
+  private room: ResizeObserver | undefined;
+  private watched: Element | undefined;
   /** How many entries are shown, and which of their requests are open. */
   private shown = 0;
   private open: ReadonlySet<string> = new Set();
@@ -66,6 +69,9 @@ export class ConversationWidget extends Widget {
       this.olderInSight = new view.IntersectionObserver((seen) => {
         if (seen.some((entry) => entry.isIntersecting)) connection.loadOlder();
       });
+    }
+    if (view && "ResizeObserver" in view) {
+      this.room = new view.ResizeObserver(() => this.keepEnd());
     }
     this.append(this.older, this.list);
   }
@@ -90,6 +96,11 @@ export class ConversationWidget extends Widget {
     this.shown = entries.length;
 
     const scroller = scrollerOf(this);
+    if (scroller !== this.watched) {
+      this.room?.disconnect();
+      this.room?.observe(scroller);
+      this.watched = scroller;
+    }
     const below = scroller.scrollHeight - scroller.scrollTop;
     let kept = this.end.isKept(scroller);
     this.draw(conversation);
@@ -114,6 +125,14 @@ export class ConversationWidget extends Widget {
       this.olderInSight?.unobserve(this.older);
       if (!hidden) this.olderInSight?.observe(this.older);
     }
+  }
+
+  /** UI-38: less room for the conversation does not put its end out of sight, unless a request is open. */
+  private keepEnd(): void {
+    const scroller = this.watched;
+    if (!scroller || this.open.size > 0 || !this.end.isKept(scroller)) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    this.end.remember(scroller, true);
   }
 
   /** UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end. */
