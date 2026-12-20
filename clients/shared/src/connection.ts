@@ -215,6 +215,8 @@ export interface Conversation {
   returned?: { id: number; text: string };
   /** The timeline goes on above the first entry; `loadOlder()` brings the next page (`UI-25`). */
   hasOlder?: true;
+  /** The version of the Markdown of answers, as the last `service.ready` said; absent before it (`MD-19`). */
+  markdownVersion?: string;
 }
 
 /** Where the page came from, such as `location`. */
@@ -319,6 +321,7 @@ export class ServiceConnection {
   private state: ConnectionState = "connecting";
   /** What `service.ready` said (`MSG-3`). */
   private agentCanStop = false;
+  private markdownVersion: string | undefined;
   private modes: readonly Mode[] = [];
   private newChatModeId: string | undefined;
   /** What the owner is asked while the folder is not trusted. */
@@ -372,6 +375,7 @@ export class ServiceConnection {
       };
     }
     if (this.chat.returned) conversation.returned = this.chat.returned;
+    if (this.markdownVersion !== undefined) conversation.markdownVersion = this.markdownVersion;
     if (this.state === "connected" && !this.chat.opening && this.chat.before !== null) {
       conversation.hasOlder = true;
     }
@@ -802,6 +806,7 @@ export class ServiceConnection {
     this.state = "connected";
     this.pauseMs = FIRST_PAUSE_MS;
     this.agentCanStop = message.can_stop;
+    this.markdownVersion = message.markdown_version;
     this.modes = message.modes;
     this.newChatModeId = message.new_chat_mode;
     this.question = undefined;

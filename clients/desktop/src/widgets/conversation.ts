@@ -1,5 +1,6 @@
 import {
   isFree,
+  parseAnswer,
   type AnswerItem,
   type ApprovalOption,
   type Conversation,
@@ -7,6 +8,7 @@ import {
   type Mode,
 } from "@crawdad/shared";
 import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
+import { answerNodes } from "../markdown";
 import { mark, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
@@ -31,6 +33,17 @@ interface Choices {
   cancel(): void;
   /** Guards the button of an action, which stays the same while the answer is drawn again (`UI-39`). */
   hold(button: HTMLButtonElement, action: string): void;
+  /** The text of an answer as nodes of the page. */
+  text(entry: AgentEntry): Node[];
+}
+
+type AgentEntry = Extract<ConversationEntry, { kind: "agent" }>;
+
+/** The nodes of an answer, built for its text and the version of the dialect. */
+interface Rendered {
+  readonly text: string;
+  readonly version: string | undefined;
+  readonly nodes: Node[];
 }
 
 /** `conversation`: the entries with their tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`). */
@@ -54,6 +67,8 @@ export class ConversationWidget extends Widget {
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private confirming: Choices["confirming"];
+  /** The text of every answer shown, by its id: only an answer whose text changed is parsed again. */
+  private rendered = new Map<string, Rendered>();
 
   protected build({ connection, guard }: WidgetContext): void {
     this.connection = connection;
@@ -82,6 +97,7 @@ export class ConversationWidget extends Widget {
       this.first = undefined;
       this.shown = 0;
       this.open = new Set();
+      this.rendered = new Map();
     }
     this.visit = conversation.visit;
 
@@ -149,14 +165,33 @@ export class ConversationWidget extends Widget {
     const connection = this.connection;
     if (!connection) return;
     const doc = this.ownerDocument;
-    const choices = this.choices(connection, conversation.mode?.modes ?? []);
+    const choices = this.choices(
+      connection,
+      conversation.mode?.modes ?? [],
+      conversation.markdownVersion,
+    );
     this.list.replaceChildren(
       ...conversation.entries.map((entry) => entryElement(doc, entry, choices)),
     );
     this.list.hidden = PAIRING_STATES.has(conversation.state);
   }
 
-  private choices(connection: ChatConnection, modes: readonly Mode[]): Choices {
+  /** The text of an answer as elements of the dialect, or as text when it is not rendered (`MD-20`, `UI-11`). */
+  private answerText(entry: AgentEntry, version: string | undefined): Node[] {
+    const known = this.rendered.get(entry.id);
+    if (known?.text === entry.text && known.version === version) return known.nodes;
+    const blocks = parseAnswer(entry.text, version);
+    const doc = this.ownerDocument;
+    const nodes = blocks ? answerNodes(doc, blocks) : [doc.createTextNode(entry.text)];
+    this.rendered.set(entry.id, { text: entry.text, version, nodes });
+    return nodes;
+  }
+
+  private choices(
+    connection: ChatConnection,
+    modes: readonly Mode[],
+    version: string | undefined,
+  ): Choices {
     const ask = (confirming: Choices["confirming"]): void => {
       this.confirming = confirming;
       this.draw(connection.conversation);
@@ -179,6 +214,7 @@ export class ConversationWidget extends Widget {
       cancel: () => ask(undefined),
       // Another chat may have a request with the same id.
       hold: (button, action) => this.guard?.hold(button, `request ${this.visit} ${action}`),
+      text: (entry) => this.answerText(entry, version),
     };
   }
 }
@@ -204,8 +240,8 @@ function firstKey(entries: readonly ConversationEntry[]): string | undefined {
 
 /**
  * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
- * calls and requests first (`UI-12`, `UI-14`), then its text; everything the agent sent is a text node,
- * never markup (`UI-11`).
+ * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection;
+ * everything else the agent sent is a text node, never markup (`UI-11`).
  */
 function entryElement(doc: Document, entry: ConversationEntry, choices: Choices): HTMLLIElement {
   const item = doc.createElement("li");
@@ -215,7 +251,10 @@ function entryElement(doc: Document, entry: ConversationEntry, choices: Choices)
     item.append(entry.text);
     return item;
   }
-  item.append(...entry.items.map((part) => answerItemElement(doc, part, choices)), entry.text);
+  item.append(
+    ...entry.items.map((part) => answerItemElement(doc, part, choices)),
+    ...choices.text(entry),
+  );
   if (entry.interrupted) {
     // Cut off by a lost connection: marked, and no longer shown as still arriving (UI-9).
     item.dataset["interrupted"] = "";

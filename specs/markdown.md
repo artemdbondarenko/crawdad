@@ -49,8 +49,8 @@ Not protected against:
 
 ## Scenarios
 
-The scenarios describe what a client that renders Markdown shows. The client of this repository
-does not render Markdown yet ([The client page](client-ui.md#implementation-status)).
+The scenarios describe what a client that renders Markdown shows, such as the client of this
+repository.
 
 ### S-MD-1. An answer of Codex
 

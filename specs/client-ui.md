@@ -357,4 +357,3 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | #160 |

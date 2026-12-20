@@ -354,6 +354,19 @@ describe("ServiceConnection", () => {
     expect(socket.sent).toEqual([]);
   });
 
+  it("MD-19: the conversation has the version of the Markdown of answers that service.ready says", async () => {
+    const { socket, connection } = await connect();
+    socket.open();
+    expect(connection.conversation.markdownVersion).toBeUndefined();
+
+    socket.receive(ready());
+    expect(connection.conversation.markdownVersion).toBe("1.0");
+
+    // A new connection tells it again, and its word holds.
+    socket.receive({ ...ready(), markdown_version: "1.1" } as ProtocolMessage);
+    expect(connection.conversation.markdownVersion).toBe("1.1");
+  });
+
   it("MSG-3: sends nothing before service.ready", async () => {
     const { socket, connection } = await connect();
     socket.open();

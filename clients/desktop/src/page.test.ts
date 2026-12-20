@@ -317,6 +317,95 @@ describe("the page with the built-in layout", () => {
     expect(entryText(answer)).toBe("You Interrupted");
   });
 
+  it("STYLE-5, MD-19: renders the text of an answer by the version of the connection, and nothing else", () => {
+    connection.change({
+      state: "connected",
+      markdownVersion: "1.0",
+      entries: [
+        { kind: "user", text: "**mine**" },
+        { kind: "agent", id: "m1", text: "# Plan\n\n**bold**", items: [], complete: true },
+        { kind: "notice", text: "**note**" },
+      ],
+    });
+
+    const answer = find<HTMLElement>("[data-kind=agent]");
+    expect(answer.querySelector("h1")?.textContent).toBe("Plan");
+    expect(answer.querySelector("p > strong")?.textContent).toBe("bold");
+    // UI-11: the owner's texts and notices stay text.
+    expect(messages().filter((message) => message.kind !== "agent")).toEqual([
+      { kind: "user", text: "**mine**" },
+      { kind: "notice", text: "**note**" },
+    ]);
+    const built = "[data-kind=user] *, [data-kind=notice] *";
+    expect(root.querySelectorAll(`:is(${built}):not([data-role=kind-label])`)).toHaveLength(0);
+  });
+
+  it("MD-20: without a version the client renders, an answer is shown as text", () => {
+    for (const markdownVersion of [undefined, "2.0"]) {
+      connection.change({
+        state: "connected",
+        ...(markdownVersion ? { markdownVersion } : {}),
+        entries: [{ kind: "agent", id: "m1", text: "**bold**", items: [], complete: true }],
+      });
+
+      expect(messages(), markdownVersion).toEqual([{ kind: "agent", text: "**bold**" }]);
+    }
+  });
+
+  it("MD-21: an answer under way is rendered as it grows, the others are not built again", () => {
+    const first: ConversationEntry = {
+      kind: "agent",
+      id: "m1",
+      text: "# One",
+      items: [],
+      complete: true,
+    };
+    const grow = (text: string) =>
+      connection.change({
+        state: "connected",
+        markdownVersion: "1.0",
+        entries: [first, { kind: "agent", id: "m2", text, items: [], complete: false }],
+      });
+    grow("a **b");
+    const heading = find<HTMLElement>("[data-kind=agent] h1");
+    expect(messages()[1]?.text).toBe("a **b");
+
+    grow("a **b**\n```sh\nls");
+
+    // The same element: the finished answer was neither parsed nor built again.
+    expect(find<HTMLElement>("[data-kind=agent] h1")).toBe(heading);
+    const growing = root.querySelectorAll("[data-kind=agent]")[1];
+    expect(growing?.querySelector("strong")?.textContent).toBe("b");
+    expect(growing?.querySelector("pre")?.textContent).toBe("ls");
+  });
+
+  it("MD-19, MD-20: an answer is rendered anew when a new connection says another version", () => {
+    const entries: ConversationEntry[] = [
+      { kind: "agent", id: "m1", text: "**bold**", items: [], complete: true },
+    ];
+    connection.change({ state: "connected", markdownVersion: "1.0", entries });
+    expect(find<HTMLElement>("[data-kind=agent] strong").textContent).toBe("bold");
+
+    connection.change({ markdownVersion: "9.0" });
+
+    expect(messages()).toEqual([{ kind: "agent", text: "**bold**" }]);
+    expect(root.querySelector("[data-kind=agent] strong")).toBeNull();
+  });
+
+  it("UI-9, UI-15: the marks of an answer follow its rendered text", () => {
+    connection.change({
+      state: "lost",
+      markdownVersion: "1.0",
+      entries: [
+        { kind: "agent", id: "m1", text: "- one", items: [], complete: false, interrupted: true },
+      ],
+    });
+
+    const answer = find<HTMLElement>("[data-kind=agent]");
+    expect(answer.lastElementChild?.getAttribute("data-role")).toBe("interrupted");
+    expect(entryText(answer)).toBe("one Interrupted");
+  });
+
   it("UI-24: shows a note of the service below the earlier messages", () => {
     connection.change({
       state: "connected",
