@@ -3,6 +3,8 @@ import { renameSync, writeFileSync } from "node:fs";
 /** What the app keeps between starts for itself, in `state.json` next to the settings it never writes. */
 export interface AppState {
   window?: unknown;
+  /** When the reminder to build the app again was last shown, in milliseconds since 1970. */
+  reminded?: unknown;
 }
 
 /** The state from the file; a missing or broken file is an empty state. */
