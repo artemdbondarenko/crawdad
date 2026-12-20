@@ -235,10 +235,9 @@ describe("the place in the conversation", () => {
 
   it("UI-22: a chat that is chosen begins with its end, or with its open request", () => {
     connection.change({ entries: [user("one")] });
-    expect(main.scrollTop).toBe(0);
 
     connection.change({ visit: 1, entries: [] });
-    expect(main.scrollTop).toBe(0);
+    main.scrollTop = 0;
     connection.change({ entries: [user("two"), request("closed")] });
     expect(main.scrollTop).toBe(1000);
     expect(seen).toEqual([]);
@@ -273,7 +272,8 @@ describe("the place in the conversation", () => {
     expect(main.scrollTop).toBe(1040);
 
     // What comes below changes nothing.
-    connection.change({ entries: [user("1"), user("2"), user("3"), user("4")], hasOlder: true });
+    const below = { kind: "notice", text: "4" } as const;
+    connection.change({ entries: [user("1"), user("2"), user("3"), below], hasOlder: true });
     expect(main.scrollTop).toBe(1040);
   });
 });

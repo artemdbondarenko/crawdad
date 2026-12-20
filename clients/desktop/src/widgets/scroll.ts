@@ -19,3 +19,27 @@ export function scrollersOf(element: Element): Element[] {
   scrollers.push(doc.scrollingElement ?? doc.documentElement);
   return scrollers;
 }
+
+/** Closer to the end than this counts as at the end: zoom and fractions of a pixel leave a small rest. */
+const AT_END_PX = 8;
+
+/**
+ * Remembers whether the owner is at the end of what scrolls (`UI-38`). Something that grows under the end, or a
+ * window that gets lower, puts the end out of sight, but only scrolling up leaves it.
+ */
+export class EndOfScroll {
+  /** Where the page was scrolled to when the owner was last at the end; undefined once they have left it. */
+  private place: number | undefined;
+
+  /** Whether the owner is at the end, or has not scrolled up since they were there. */
+  isKept(scroller: Element): boolean {
+    const { scrollTop, scrollHeight, clientHeight } = scroller;
+    if (scrollHeight - clientHeight - scrollTop <= AT_END_PX) return true;
+    return this.place !== undefined && scrollTop >= this.place - 1;
+  }
+
+  /** Remembers the place once the content is drawn; `kept` is what `isKept` said before. */
+  remember(scroller: Element, kept: boolean): void {
+    this.place = kept ? scroller.scrollTop : undefined;
+  }
+}

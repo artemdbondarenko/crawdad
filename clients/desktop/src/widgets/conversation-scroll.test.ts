@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ChatRegistry, type Conversation, type ConversationEntry } from "@crawdad/shared";
+import { BUILTIN_LAYOUT } from "../layout/builtin";
+import { mountPage } from "../layout/mount";
+import type { ChatConnection } from "./widget";
+
+const yes = (): boolean => true;
+
+/** Plays the connection: the page only listens to it here. */
+class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
+  conversation: Conversation = {
+    visit: 0,
+    state: "connected",
+    entries: [],
+    canSend: true,
+    canStop: false,
+  };
+  private readonly listeners = new Set<(conversation: Conversation) => void>();
+  readonly start = (): void => {};
+  readonly send = yes;
+  readonly stop = yes;
+  readonly answer = yes;
+  readonly setMode = yes;
+  readonly setNewChatMode = yes;
+  readonly giveTrust = yes;
+  readonly askAgain = yes;
+  readonly newChat = yes;
+  readonly openChat = yes;
+  readonly loadOlder = yes;
+
+  subscribe(listener: (conversation: Conversation) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  change(update: Partial<Conversation>): void {
+    this.conversation = { ...this.conversation, ...update };
+    for (const listener of this.listeners) listener(this.conversation);
+  }
+}
+
+const user = (text: string): ConversationEntry => ({ kind: "user", text });
+const agent = (
+  text: string,
+  ...requests: Array<[string, "open" | "closed"]>
+): ConversationEntry => ({
+  kind: "agent",
+  id: "m1",
+  text,
+  complete: false,
+  items: requests.map(([requestId, state]) => ({
+    kind: "request",
+    requestId,
+    toolKind: "execute",
+    title: "Run",
+    details: "",
+    options: [{ id: "allow", label: "Allow", kind: "allow_once" }],
+    state,
+  })),
+});
+
+let connection: FakeConnection;
+let main: HTMLElement;
+let content: number;
+/** The height once the new entries are drawn. */
+let next: number;
+let room: number;
+let top: number;
+
+/** Shows the entries in a conversation that is now `height` high. */
+function show(height: number, ...entries: ConversationEntry[]): void {
+  next = height;
+  connection.change({ entries });
+}
+
+beforeEach(() => {
+  const root = document.createElement("div");
+  document.body.replaceChildren(root);
+  connection = new FakeConnection();
+  mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+  main = root.querySelector<HTMLElement>('[data-slot="main"]') as HTMLElement;
+  main.setAttribute("style", "overflow-y: auto");
+  // jsdom has no layout: the slot is as high as the test says once the new entries are drawn.
+  content = next = 500;
+  room = 500;
+  top = 0;
+  const list = root.querySelector('[data-role="messages"]') as HTMLElement;
+  let drawn = list.firstChild;
+  const height = (): number => {
+    if (list.firstChild !== drawn) {
+      drawn = list.firstChild;
+      content = next;
+    }
+    return content;
+  };
+  Object.defineProperty(main, "scrollHeight", { get: height });
+  Object.defineProperty(main, "clientHeight", { get: () => room });
+  Object.defineProperty(main, "scrollTop", {
+    get: () => Math.min(top, height() - room),
+    set: (value: number) => {
+      top = Math.max(0, Math.min(value, height() - room));
+    },
+  });
+});
+afterEach(() => document.body.replaceChildren());
+
+describe("following the answer", () => {
+  it("UI-38: stays at the end as the answer grows", () => {
+    show(600, user("a"), agent("1"));
+    expect(main.scrollTop).toBe(100);
+    show(900, user("a"), agent("1 2"));
+    expect(main.scrollTop).toBe(400);
+  });
+
+  it("UI-38: stays where the owner scrolled to, and follows again from the end", () => {
+    show(900, user("a"), agent("1"));
+    main.scrollTop = 300;
+    show(1000, user("a"), agent("1 2"));
+    expect(main.scrollTop).toBe(300);
+    main.scrollTop = 500;
+    show(1100, user("a"), agent("1 2 3"));
+    expect(main.scrollTop).toBe(600);
+  });
+
+  it("UI-38: goes to a new request, then stays while it is open", () => {
+    show(900, user("a"), agent("1"));
+    show(1500, user("a"), agent("1", ["r1", "open"]));
+    expect(main.scrollTop).toBe(1000);
+    show(1700, user("a"), agent("1 2", ["r1", "open"]));
+    expect(main.scrollTop).toBe(1000);
+    show(1800, user("a"), agent("1 2", ["r1", "open"], ["r2", "open"]));
+    expect(main.scrollTop).toBe(1000);
+  });
+
+  it("UI-38: follows on once the request is closed, unless the owner has scrolled up", () => {
+    show(1500, user("a"), agent("1", ["r1", "open"]));
+    show(1700, user("a"), agent("1 2", ["r1", "open"]));
+    show(1700, user("a"), agent("1 2", ["r1", "closed"]));
+    expect(main.scrollTop).toBe(1200);
+
+    show(1900, user("a"), agent("1 2", ["r1", "closed"], ["r2", "open"]));
+    main.scrollTop = 900;
+    show(2000, user("a"), agent("1 2", ["r1", "closed"], ["r2", "closed"]));
+    expect(main.scrollTop).toBe(900);
+  });
+
+  it("UI-38: shows the end after the owner sent a text", () => {
+    show(900, user("a"), agent("1"));
+    main.scrollTop = 0;
+    show(1000, user("a"), agent("1"), user("b"));
+    expect(main.scrollTop).toBe(500);
+  });
+
+  it("UI-38: a window that got lower does not end the following", () => {
+    show(900, user("a"), agent("1"));
+    room = 300;
+    show(950, user("a"), agent("1 2"));
+    expect(main.scrollTop).toBe(650);
+  });
+
+  it("UI-22, UI-38: in a chat that is chosen, an open request stays shown from its beginning", () => {
+    const proto = Element.prototype as Partial<Element>;
+    proto.scrollIntoView = () => {
+      main.scrollTop = 200;
+    };
+    connection.change({ visit: 1, entries: [] });
+    show(1500, user("a"), agent("", ["r1", "open"]));
+    show(1600, user("a"), agent("1", ["r1", "open"]));
+    expect(main.scrollTop).toBe(200);
+    show(1700, user("a"), agent("1", ["r1", "closed"]));
+    expect(main.scrollTop).toBe(200);
+    delete proto.scrollIntoView;
+  });
+});
