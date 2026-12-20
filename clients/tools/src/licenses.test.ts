@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { forbiddenLicenses, isAllowed, type LicenseReport } from "./licenses.ts";
+import {
+  ALLOWED_LICENSES,
+  LICENSE_EXCEPTIONS,
+  forbiddenLicenses,
+  isAllowed,
+  type LicenseReport,
+} from "./licenses.ts";
 
 const ALLOWED = ["MIT", "Apache-2.0"];
 
@@ -38,5 +44,19 @@ describe("forbiddenLicenses", () => {
 
   it("finds nothing in an empty report", () => {
     expect(forbiddenLicenses({}, ALLOWED)).toEqual([]);
+  });
+});
+
+describe("LICENSE_EXCEPTIONS", () => {
+  it("names the Electron runtime", () => {
+    expect(LICENSE_EXCEPTIONS.join("\n")).toContain("Electron runtime");
+  });
+
+  it("does not let the package electron in under a license outside the list", () => {
+    const report: LicenseReport = { "LGPL-2.1": [{ name: "electron", versions: ["45.8.2"] }] };
+
+    expect(forbiddenLicenses(report, ALLOWED_LICENSES)).toEqual([
+      { license: "LGPL-2.1", packages: ["electron@45.8.2"] },
+    ]);
   });
 });

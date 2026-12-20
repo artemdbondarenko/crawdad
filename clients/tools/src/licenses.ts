@@ -18,6 +18,15 @@ export const ALLOWED_LICENSES = [
 ];
 
 /**
+ * What ships outside the allowed list by decision (ADR-0005, decisions 3 and 4). The check does not see
+ * these runtimes; it names them, and allows no package because of them.
+ */
+export const LICENSE_EXCEPTIONS = [
+  "the Java platform: GPL-2.0 with the Classpath Exception",
+  "the Electron runtime of the desktop app: MIT, with LGPL code in Chromium and FFmpeg",
+];
+
+/**
  * Whether a license, or an SPDX choice such as "(MIT OR GPL-3.0)", is allowed.
  * A choice is allowed when at least one of its options is.
  */

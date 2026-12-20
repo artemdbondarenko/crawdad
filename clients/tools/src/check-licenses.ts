@@ -1,7 +1,12 @@
 // Fails when a production dependency of any client package uses a license outside the allowed list.
 // Run through `pnpm licenses:check`, which provides the path to pnpm in npm_execpath.
 import { execFileSync } from "node:child_process";
-import { ALLOWED_LICENSES, forbiddenLicenses, type LicenseReport } from "./licenses.ts";
+import {
+  ALLOWED_LICENSES,
+  LICENSE_EXCEPTIONS,
+  forbiddenLicenses,
+  type LicenseReport,
+} from "./licenses.ts";
 
 const pnpm = process.env["npm_execpath"];
 if (!pnpm) {
@@ -25,3 +30,6 @@ if (forbidden.length > 0) {
   process.exit(1);
 }
 console.log(`Production dependency licenses are allowed (${ALLOWED_LICENSES.join(", ")}).`);
+for (const exception of LICENSE_EXCEPTIONS) {
+  console.log(`Exception (ADR-0005): ${exception}.`);
+}

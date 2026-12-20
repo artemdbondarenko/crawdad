@@ -1,0 +1,17 @@
+{
+  "name": "@crawdad/desktop-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crawdad desktop app: an Electron window around the page of the service.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --coverage",
+    "build": "tsc -p . && vite build && node scripts/package.ts"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}
