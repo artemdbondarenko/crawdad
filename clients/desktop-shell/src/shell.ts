@@ -5,6 +5,8 @@ import type {
   Session,
   WebContents,
 } from "electron";
+import { explainFailure, LEADS_AWAY } from "./failure.ts";
+import { Opener } from "./opener.ts";
 import type { PortOwner } from "./port-owner.ts";
 import { isOnService } from "./rules.ts";
 
@@ -40,11 +42,57 @@ export function mayRequest(address: string, service: Service): boolean {
   if (!isOnService(address, service.url)) {
     return false;
   }
+  const owner = ownerOfPort(service);
+  return owner === undefined || owner === "own";
+}
+
+/** Whose program serves the port of the service; undefined where the app does not check it. */
+function ownerOfPort(service: Service): PortOwner | undefined {
   const { hostname, port } = new URL(service.url);
-  if (hostname !== "127.0.0.1" || !service.portOwner) {
-    return true;
-  }
-  return service.portOwner(Number(port || 80)) === "own";
+  return hostname === "127.0.0.1" ? service.portOwner?.(Number(port || 80)) : undefined;
+}
+
+/** The layer over the page with a text of the app. */
+export interface Notice {
+  show: (heading: string, paragraphs: readonly string[]) => void;
+  hide: () => void;
+}
+
+/** Opens the page in the window, and covers it with the reason while it is not open (APP-7). */
+export function openPage(
+  contents: WebContents,
+  service: Service,
+  notice: Notice,
+  schedule: (run: () => void, milliseconds: number) => void,
+): void {
+  const load = (): void => {
+    // A failure comes as did-fail-load too, also when the page loads itself again.
+    void contents.loadURL(service.url).catch(() => undefined);
+  };
+  const opener = new Opener({
+    load,
+    show: ({ reason, retry }) => {
+      const next = retry ? "Crawdad keeps trying." : "Start Crawdad again once this is fixed.";
+      notice.show(`Cannot open ${service.url}`, [reason, next]);
+    },
+    hide: notice.hide,
+    schedule,
+  });
+  contents.on("did-fail-load", (_event, code, name, _url, isMainFrame) => {
+    if (isMainFrame) {
+      opener.failed(explainFailure(code, name, ownerOfPort(service)));
+    }
+  });
+  // Electron gives no did-fail-load for a redirect that guardContents stops.
+  contents.on("will-redirect", (event) => {
+    if (event.isMainFrame && !isOnService(event.url, service.url)) {
+      opener.failed(LEADS_AWAY);
+    }
+  });
+  contents.on("did-navigate", () => {
+    opener.opened();
+  });
+  load();
 }
 
 /** Puts the rules for requests, permissions and downloads on the session of the window. */

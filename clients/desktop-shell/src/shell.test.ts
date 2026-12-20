@@ -8,6 +8,7 @@ import {
   guardContents,
   guardSession,
   mayRequest,
+  openPage,
   WINDOW_OPTIONS,
   type Service,
 } from "./shell.ts";
@@ -214,6 +215,93 @@ describe("guardContents", () => {
 
     expect(open({ url: LOOPBACK })).toEqual({ action: "deny" });
     expect(attach.preventDefault).toHaveBeenCalled();
+  });
+});
+
+describe("openPage", () => {
+  function opened(service: Service = servedBy("own")) {
+    const loadURL = vi.fn(() => Promise.reject(new Error("failed")));
+    const contents = Object.assign(new EventEmitter(), { loadURL });
+    const notice = { show: vi.fn(), hide: vi.fn() };
+    const schedule = vi.fn();
+    openPage(contents as unknown as WebContents, service, notice, schedule);
+    const fail = (code: number, name: string, isMainFrame = true): void => {
+      contents.emit("did-fail-load", event(), code, name, LOOPBACK, isMainFrame);
+    };
+    return { contents, loadURL, notice, schedule, fail };
+  }
+
+  it("APP-1: opens the configured address", () => {
+    expect(opened().loadURL.mock.calls).toEqual([[LOOPBACK]]);
+  });
+
+  it("APP-7: shows the address and the reason, and tries again", () => {
+    const { loadURL, notice, schedule, fail } = opened();
+
+    fail(-102, "ERR_CONNECTION_REFUSED");
+
+    expect(notice.show).toHaveBeenCalledWith("Cannot open http://127.0.0.1:8460/", [
+      "The service cannot be reached (ERR_CONNECTION_REFUSED).",
+      "Crawdad keeps trying.",
+    ]);
+    const [run, milliseconds] = schedule.mock.calls[0] as [() => void, number];
+    expect(milliseconds).toBe(1000);
+    run();
+    expect(loadURL).toHaveBeenCalledTimes(2);
+  });
+
+  it("APP-7: uncovers the page when it opens", () => {
+    const { contents, notice } = opened();
+
+    contents.emit("did-navigate", event(), LOOPBACK, 200, "OK");
+
+    expect(notice.hide).toHaveBeenCalled();
+  });
+
+  it("APP-8: says that it does not go on when the certificate is not accepted", () => {
+    const { notice, schedule, fail } = opened({ url: "https://laptop/" });
+
+    fail(-202, "ERR_CERT_AUTHORITY_INVALID");
+
+    expect(notice.show).toHaveBeenCalledWith("Cannot open https://laptop/", [
+      expect.stringContaining("certificate"),
+      "Start Crawdad again once this is fixed.",
+    ]);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("APP-9: says that another user has the port", () => {
+    const { notice, fail } = opened(servedBy("other"));
+
+    fail(-20, "ERR_BLOCKED_BY_CLIENT");
+
+    expect(notice.show).toHaveBeenCalledWith(expect.any(String), [
+      expect.stringContaining("another user"),
+      "Crawdad keeps trying.",
+    ]);
+  });
+
+  it("APP-10: says that the service leads to another address", () => {
+    const { contents, notice, schedule } = opened();
+
+    contents.emit("will-redirect", { url: "http://127.0.0.1:8460/ui", isMainFrame: true });
+    contents.emit("will-redirect", { url: "https://evil.example/", isMainFrame: false });
+    expect(notice.show).not.toHaveBeenCalled();
+
+    contents.emit("will-redirect", { url: "https://evil.example/", isMainFrame: true });
+    expect(notice.show).toHaveBeenCalledWith("Cannot open http://127.0.0.1:8460/", [
+      expect.stringContaining("another address"),
+      "Crawdad keeps trying.",
+    ]);
+    expect(schedule).toHaveBeenCalled();
+  });
+
+  it("leaves the page open when only a frame in it fails", () => {
+    const { notice, fail } = opened();
+
+    fail(-102, "ERR_CONNECTION_REFUSED", false);
+
+    expect(notice.show).not.toHaveBeenCalled();
   });
 });
 
