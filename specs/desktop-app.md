@@ -174,5 +174,3 @@ Covers: `APP-3`, `APP-4`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `APP-23` | The app cannot be installed yet. | #163 |
-| `APP-24` | The license files are next to the built app; the app cannot be installed yet. | #163 |

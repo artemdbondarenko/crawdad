@@ -1,0 +1,11 @@
+# Lets the sandbox of the desktop app create user namespaces, which Ubuntu denies to programs
+# without a profile. It names only the path install-ubuntu.sh installs to, which only root can write.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile crawdad-desktop /opt/crawdad/crawdad-desktop flags=(unconfined) {
+  userns,
+
+  include if exists <local/crawdad-desktop>
+}
