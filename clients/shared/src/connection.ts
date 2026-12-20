@@ -456,17 +456,19 @@ export class ServiceConnection {
   /** Sends `text` to the agent; false, and nothing sent, when the conversation cannot take it now. */
   send(text: string): boolean {
     if (!this.conversation.canSend) return false;
+    const { sessionId } = this.chat;
+    const modeId = sessionId === undefined ? this.newChatModeId : this.chat.modeId;
+    if (modeId === undefined) return false;
     let message: UserMessage;
-    if (this.chat.sessionId === undefined) {
+    if (sessionId === undefined) {
       // The first text of an empty chat (`UI-23`).
       this.chat.draftId = `draft-${++this.drafts}`;
-      this.chat.modeId = this.newChatModeId;
-      message = { type: "user.message", draft_id: this.chat.draftId, text };
+      this.chat.modeId = modeId;
+      message = { type: "user.message", draft_id: this.chat.draftId, text, mode_id: modeId };
     } else {
-      message = { type: "user.message", session_id: this.chat.sessionId, text };
+      message = { type: "user.message", session_id: sessionId, text, mode_id: modeId };
     }
-    if (this.chat.modeId !== undefined) message.mode_id = this.chat.modeId;
-    this.chat.answerModeId = this.chat.modeId;
+    this.chat.answerModeId = modeId;
     this.socket?.send(JSON.stringify(message));
     this.chat.entries.push({ kind: "user", text });
     this.chat.unanswered = text;
@@ -800,10 +802,10 @@ export class ServiceConnection {
     this.state = "connected";
     this.pauseMs = FIRST_PAUSE_MS;
     this.agentCanStop = message.can_stop;
-    this.modes = message.modes ?? [];
+    this.modes = message.modes;
     this.newChatModeId = message.new_chat_mode;
     this.question = undefined;
-    if (message.folder_trusted === false) this.ask();
+    if (!message.folder_trusted) this.ask();
     this.chats.read();
     this.askForList();
     if (this.chat.sessionId !== undefined) this.openAgain(this.chat.sessionId);
@@ -836,7 +838,7 @@ export class ServiceConnection {
       const [open] = index < 0 ? [] : this.opens.splice(index, 1);
       if (open?.view !== this.chat) return false;
       this.chat.unconfirmed = false;
-      this.chat.modeId = message.summary.mode_id ?? this.chat.modeId;
+      this.chat.modeId = message.summary.mode_id;
     }
     this.chat.summary = message.summary;
     return true;
@@ -1016,8 +1018,7 @@ export class ServiceConnection {
     return true;
   }
 
-  private modeChanged(modeId: string | undefined): void {
-    if (modeId === undefined) return;
+  private modeChanged(modeId: string): void {
     this.chat.modeId = modeId;
     if (this.chat.chosenModeId === modeId) {
       this.chat.answerModeId = modeId;

@@ -160,7 +160,7 @@ class ChatsTest {
         assertThat(phone.list()).containsExactly(after);
 
         // The same draft again is another chat.
-        laptop.send(UserMessage.ofDraft("draft-1", "hello world"));
+        laptop.send(UserMessage.ofDraft("draft-1", "hello world", "ask"));
         String again = laptop.next(SessionOpened.class).sessionId();
         assertThat(again).isNotEqualTo(opened.sessionId());
         laptop.idle(again);
@@ -192,7 +192,7 @@ class ChatsTest {
         assertThat(laptop.list()).isEqualTo(before);
         laptop.open(hello);
         assertThat(kinds(laptop.history(hello))).containsExactly("User hello world", "Agent You said: hello world end");
-        laptop.send(new UserMessage(hello, "again"));
+        laptop.send(new UserMessage(hello, "again", "ask"));
         laptop.idle(hello);
         assertThat(kinds(laptop.history(hello))).containsExactly("User hello world", "Agent You said: hello world end",
                 "Note context_lost", "User again", "Agent You said: again end");
@@ -217,7 +217,7 @@ class ChatsTest {
         String unknown = "00000000-0000-4000-8000-00000000000f";
         for (String id : List.of(chat, unknown)) {
             for (ProtocolMessage message : List.of(new SessionOpen(id), new SessionClose(id),
-                    new SessionHistory(id, null), new UserMessage(id, "hi"), new TurnStop(id),
+                    new SessionHistory(id, null), new UserMessage(id, "hi", "ask"), new TurnStop(id),
                     new ApprovalAnswer(id, "r", "o"), new SessionModeSet(id, "sandbox"))) {
                 laptop.send(message);
                 assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(
@@ -293,7 +293,7 @@ class ChatsTest {
 
         // Without the chat open nothing of it works.
         for (ProtocolMessage message : List.of(new ApprovalAnswer(one, request.requestId(), "allow"),
-                new TurnStop(one), new UserMessage(one, "hi"), new SessionHistory(one, null),
+                new TurnStop(one), new UserMessage(one, "hi", "ask"), new SessionHistory(one, null),
                 new SessionModeSet(one, "sandbox"))) {
             phone.send(message);
             assertThat(phone.next(ProtocolMessage.Error.class)).isEqualTo(
@@ -327,7 +327,7 @@ class ChatsTest {
         String one = laptop.newChat("plan: go");
         laptop.answer(one, laptop.next(AgentApprovalRequest.class), "sandbox");
         laptop.idle(one);
-        laptop.send(new UserMessage(one, "approve: hello"));
+        laptop.send(new UserMessage(one, "approve: hello", "sandbox"));
         laptop.next(AgentApprovalRequest.class);
         laptop.send(new TurnStop(one));
         laptop.idle(one);
@@ -375,7 +375,7 @@ class ChatsTest {
         laptop.open(one);
         assertThat(laptop.list()).extracting(SessionSummary::modeId).containsExactly("ask");
 
-        laptop.send(new UserMessage(one, "approve: hello"));
+        laptop.send(new UserMessage(one, "approve: hello", "ask"));
         // The registry has the state before anyone is told of it.
         while (!laptop.next(SessionChanged.class).summary().state().equals("waiting")) {
             // The answer has only started.
@@ -430,7 +430,7 @@ class ChatsTest {
         Client again = connect("laptop");
         again.open(one);
 
-        again.send(new UserMessage(one, "are you there?"));
+        again.send(new UserMessage(one, "are you there?", "ask"));
 
         assertThat(again.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
                 "The agent has not let go of the answer that was stopped; send the text again in a moment"));
@@ -473,7 +473,7 @@ class ChatsTest {
         laptop = connect("laptop");
         laptop.open(one);
         assertThat(kinds(laptop.history(one))).isEqualTo(cut);
-        laptop.send(new UserMessage(one, "again"));
+        laptop.send(new UserMessage(one, "again", "ask"));
         laptop.idle(one);
     }
 
@@ -626,12 +626,12 @@ class ChatsTest {
         laptop.open(one);
 
         agent.busy = true;
-        laptop.send(new UserMessage(one, "busy"));
+        laptop.send(new UserMessage(one, "busy", "ask"));
         assertThat(laptop.next(SessionBusy.class)).isEqualTo(new SessionBusy(one));
         assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
 
         agent.busy = false;
-        laptop.send(new UserMessage(one, "again"));
+        laptop.send(new UserMessage(one, "again", "ask"));
         laptop.idle(one);
         assertThat(agent.resumed).containsExactly("external-1", "external-1");
         assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end",
@@ -642,7 +642,7 @@ class ChatsTest {
         laptop = connect("laptop");
         laptop.open(one);
         agent.gone = true;
-        laptop.send(new UserMessage(one, "gone"));
+        laptop.send(new UserMessage(one, "gone", "ask"));
         laptop.idle(one);
         assertThat(kinds(laptop.history(one))).endsWith("Note context_lost", "User gone", "Agent You said: gone end");
         assertThat(Files.readString(data.data().resolve("sessions.json"))).contains("external-2")
@@ -782,8 +782,8 @@ class ChatsTest {
         assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("waiting", "idle");
         // Nothing the revoked device still sends is done.
         phone.received.clear();
-        phone.send(new UserMessage(theirs, "hi"));
-        phone.send(UserMessage.ofDraft("draft", "hi"));
+        phone.send(new UserMessage(theirs, "hi", "ask"));
+        phone.send(UserMessage.ofDraft("draft", "hi", "ask"));
         phone.send(new SessionModeSet(theirs, "sandbox"));
         phone.send(new SessionOpen(mine));
         Thread.sleep(50);
@@ -846,7 +846,7 @@ class ChatsTest {
         Client laptop = connect("laptop");
         Files.move(data.data(), temp.resolve("moved"));
 
-        laptop.send(UserMessage.ofDraft("draft", "hi"));
+        laptop.send(UserMessage.ofDraft("draft", "hi", "ask"));
 
         assertThat(laptop.next(ProtocolMessage.class))
                 .isEqualTo(new ProtocolMessage.Error(null, "draft", "The chat could not be created"));
@@ -862,7 +862,7 @@ class ChatsTest {
         laptop.idle(one);
         Files.move(data.data().resolve("timelines"), temp.resolve("moved"));
 
-        laptop.send(new UserMessage(one, "lost"));
+        laptop.send(new UserMessage(one, "lost", "ask"));
 
         assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
                 "The text could not be kept in the chat and was not sent to the agent"));
@@ -922,7 +922,7 @@ class ChatsTest {
             // Another connection of the device does not help, another device is not held up.
             Client tab = connect("laptop");
             for (int i = 0; i < 2; i++) {
-                tab.send(UserMessage.ofDraft("draft", "one more"));
+                tab.send(UserMessage.ofDraft("draft", "one more", "ask"));
                 assertThat(tab.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(null, "draft",
                         "Too many new chats; try again in a minute"));
             }
@@ -949,7 +949,7 @@ class ChatsTest {
             laptop.idle(created.getLast());
         }
         // The first is written in and the second opened again, so the third is the oldest.
-        laptop.send(new UserMessage(created.get(0), "again"));
+        laptop.send(new UserMessage(created.get(0), "again", "ask"));
         laptop.idle(created.get(0));
         laptop.open(created.get(1));
 
@@ -981,7 +981,7 @@ class ChatsTest {
                 laptop.idle(created.getLast());
             }
         }
-        laptop.send(new UserMessage(created.get(1), "used again"));
+        laptop.send(new UserMessage(created.get(1), "used again", "ask"));
         laptop.idle(created.get(1));
         assertThat(agent.ended).isEmpty();
 
@@ -991,7 +991,7 @@ class ChatsTest {
         // The first has a request open and the second was used again, so the third had to go.
         assertThat(logged).contains("The live session of chat " + created.get(2) + " is ended: limit");
         // It goes on with its context when it is written in again.
-        laptop.send(new UserMessage(created.get(2), "again"));
+        laptop.send(new UserMessage(created.get(2), "again", "ask"));
         laptop.idle(created.get(2));
         assertThat(agent.resumed).containsExactly("external-3");
     }
@@ -1019,7 +1019,7 @@ class ChatsTest {
         assertThat(laptop.history(ninth)).isEmpty();
         laptop.answer(waiting.get(3), requests.get(3), "allow");
         laptop.idle(waiting.get(3));
-        laptop.send(new UserMessage(ninth, "ninth"));
+        laptop.send(new UserMessage(ninth, "ninth", "ask"));
         laptop.idle(ninth);
         assertThat(kinds(laptop.history(ninth))).containsExactly("User ninth", "Agent You said: ninth end");
     }
@@ -1058,7 +1058,7 @@ class ChatsTest {
         again.open(one);
         agent.busy = true;
         for (int i = 0; i < 9; i++) {
-            again.send(new UserMessage(one, "busy"));
+            again.send(new UserMessage(one, "busy", "ask"));
             again.next(SessionBusy.class);
         }
         agent.busy = false;
@@ -1092,9 +1092,9 @@ class ChatsTest {
         };
 
         List<String> logged = logged(() -> {
-            laptop.send(new UserMessage(one, "fits"));
+            laptop.send(new UserMessage(one, "fits", "ask"));
             laptop.idle(one);
-            laptop.send(new UserMessage(one, "x".repeat(400)));
+            laptop.send(new UserMessage(one, "x".repeat(400), "ask"));
             assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
                     "The text could not be kept in the chat and was not sent to the agent"));
         });
@@ -1140,16 +1140,16 @@ class ChatsTest {
             laptop = connect("laptop");
             laptop.open(chat[0]);
             agent.busy = true;
-            laptop.send(new UserMessage(chat[0], "secret-text"));
+            laptop.send(new UserMessage(chat[0], "secret-text", "ask"));
             laptop.next(SessionBusy.class);
             agent.busy = false;
-            laptop.send(new UserMessage(chat[0], "secret-text"));
+            laptop.send(new UserMessage(chat[0], "secret-text", "ask"));
             laptop.idle(chat[0]);
             laptop.connection.end();
             laptop = connect("laptop");
             laptop.open(chat[0]);
             agent.gone = true;
-            laptop.send(new UserMessage(chat[0], "approve: secret-text"));
+            laptop.send(new UserMessage(chat[0], "approve: secret-text", "ask"));
             laptop.next(AgentApprovalRequest.class);
             chats.deviceRevoked(device -> true, Instant.now());
             laptop.idle(chat[0]);
@@ -1159,7 +1159,7 @@ class ChatsTest {
             laptop.send(new SessionClose(chat[0]));
             await(() -> agent.ended.size() == 4);
             laptop.open(chat[0]);
-            laptop.send(new UserMessage(chat[0], "approve: secret-text"));
+            laptop.send(new UserMessage(chat[0], "approve: secret-text", "ask"));
             laptop.next(AgentApprovalRequest.class);
             // Killed: the next start finds the answer under way.
             start(A, Optional.empty());
@@ -1198,7 +1198,7 @@ class ChatsTest {
             restart(A);
             Client again = connect("laptop");
             again.open(one);
-            again.send(new UserMessage(one, "again"));
+            again.send(new UserMessage(one, "again", "ask"));
             again.idle(one);
         });
 
@@ -1298,7 +1298,7 @@ class ChatsTest {
         }
 
         String newChat(String text) throws InterruptedException {
-            send(UserMessage.ofDraft("draft", text));
+            send(UserMessage.ofDraft("draft", text, "ask"));
             return next(SessionOpened.class).sessionId();
         }
 
@@ -1314,7 +1314,7 @@ class ChatsTest {
         void sendOnceLetGo(String sessionId, String text) throws InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (true) {
-                send(new UserMessage(sessionId, text));
+                send(new UserMessage(sessionId, text, "ask"));
                 ProtocolMessage reply = next(ProtocolMessage.class);
                 while (reply instanceof SessionChanged changed && !changed.summary().state().equals("answering")) {
                     reply = next(ProtocolMessage.class);

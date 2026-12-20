@@ -93,33 +93,27 @@ public sealed interface ProtocolMessage {
     Set<String> TRUST_LINKS = Set.of("inside", "outside");
 
     /**
-     * Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR}. The modes,
-     * the mode of a new chat and the trust in the folder are null, and absent in JSON, when the service does not say.
+     * Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR};
+     * {@code newChatMode} is the id of the mode a new chat starts in.
      */
     record ServiceReady(
             Boolean canStop,
             String markdownVersion,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Mode> modes,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String newChatMode,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean folderTrusted)
+            List<Mode> modes,
+            String newChatMode,
+            Boolean folderTrusted)
             implements ProtocolMessage {
         public ServiceReady {
             if (canStop == null) {
                 throw new IllegalArgumentException("Missing field: can_stop");
             }
             requireMatching(markdownVersion, "markdown_version", MAJOR_MINOR);
-            if (modes != null) {
-                modes = requireList(modes, "modes");
-                if (modes.isEmpty()) {
-                    throw new IllegalArgumentException("Empty field: modes");
-                }
+            modes = requireList(modes, "modes");
+            if (modes.isEmpty()) {
+                throw new IllegalArgumentException("Empty field: modes");
             }
-            requireModeIfPresent(newChatMode, "new_chat_mode");
-        }
-
-        /** Without modes and trust. */
-        public ServiceReady(Boolean canStop, String markdownVersion) {
-            this(canStop, markdownVersion, null, null, null);
+            requireMatching(newChatMode, "new_chat_mode", MODE_ID);
+            requirePresent(folderTrusted, "folder_trusted");
         }
     }
 
@@ -343,26 +337,21 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** What the list shows of a chat; times are UTC in RFC 3339 with {@code Z}; {@code modeId} may be null. */
+    /** What the list shows of a chat; times are UTC in RFC 3339 with {@code Z}. */
     record SessionSummary(
             String sessionId,
             String title,
             String createdAt,
             String lastTurnAt,
             String state,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String modeId) {
+            String modeId) {
         public SessionSummary {
             requireNotEmpty(sessionId, "session_id");
             requirePresent(title, "title");
             requireMatching(createdAt, "created_at", TIME);
             requireMatching(lastTurnAt, "last_turn_at", TIME);
             requireOneOf(state, "state", SESSION_STATES);
-            requireModeIfPresent(modeId, "mode_id");
-        }
-
-        /** Without the mode of the chat. */
-        public SessionSummary(String sessionId, String title, String createdAt, String lastTurnAt, String state) {
-            this(sessionId, title, createdAt, lastTurnAt, state, null);
+            requireMatching(modeId, "mode_id", MODE_ID);
         }
     }
 
@@ -468,25 +457,25 @@ public sealed interface ProtocolMessage {
             @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String draftId,
             String text,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String modeId)
+            String modeId)
             implements ProtocolMessage {
         public UserMessage {
             requireExactlyOne(sessionId, draftId);
             requireNotEmptyIfPresent(sessionId, "session_id");
             requireNotEmptyIfPresent(draftId, "draft_id");
             requireNotEmpty(text, "text");
-            requireModeIfPresent(modeId, "mode_id");
+            requireMatching(modeId, "mode_id", MODE_ID);
         }
 
         /** A text in the chat {@code sessionId}. */
-        public UserMessage(String sessionId, String text) {
+        public UserMessage(String sessionId, String text, String modeId) {
             requireNotEmpty(sessionId, "session_id");
-            this(sessionId, null, text, null);
+            this(sessionId, null, text, modeId);
         }
 
         /** The first text of a new chat. */
-        public static UserMessage ofDraft(String draftId, String text) {
-            return new UserMessage(null, requireNotEmpty(draftId, "draft_id"), text, null);
+        public static UserMessage ofDraft(String draftId, String text, String modeId) {
+            return new UserMessage(null, requireNotEmpty(draftId, "draft_id"), text, modeId);
         }
     }
 

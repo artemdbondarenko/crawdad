@@ -104,7 +104,7 @@ class ModeConversationTest {
                         "data_directory")), "ask", true));
 
         setMode("sandbox");
-        say("hi", null);
+        say("hi", "ask");
 
         assertThat(errors()).containsExactly("The mode is not available: sandbox");
         assertThat(agent.turnModes).containsExactly("ask");
@@ -170,6 +170,17 @@ class ModeConversationTest {
         say("hi", "ask");
 
         assertThat(errors()).containsExactly("The mode of the chat has changed; check it and send the text again");
+        assertThat(agent.turnModes).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-30")
+    void aTextThatNamesNoModeIsRefused() {
+        open("/no/work");
+
+        connection.receive("{\"type\":\"user.message\",\"session_id\":\"" + session + "\",\"text\":\"hi\"}");
+
+        assertThat(errors()).singleElement().asString().contains("Missing field: mode_id");
         assertThat(agent.turnModes).isEmpty();
     }
 

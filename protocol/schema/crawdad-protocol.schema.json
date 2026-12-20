@@ -127,7 +127,7 @@
         "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
         "mode_id": { "$ref": "#/$defs/ModeId" }
       },
-      "required": ["session_id", "title", "created_at", "last_turn_at", "state"],
+      "required": ["session_id", "title", "created_at", "last_turn_at", "state", "mode_id"],
       "additionalProperties": false
     },
     "TimelineEntry": {
@@ -268,10 +268,9 @@
         "new_chat_mode": { "$ref": "#/$defs/ModeId" },
         "folder_trusted": { "type": "boolean" }
       },
-      "required": ["type", "can_stop", "markdown_version"],
+      "required": ["type", "can_stop", "markdown_version", "modes", "new_chat_mode", "folder_trusted"],
       "additionalProperties": false,
       "examples": [
-        { "type": "service.ready", "can_stop": true, "markdown_version": "1.0" },
         {
           "type": "service.ready",
           "can_stop": true,
@@ -335,7 +334,8 @@
               "title": "hello world",
               "created_at": "2026-12-12T10:00:00Z",
               "last_turn_at": "2026-12-12T10:00:01.250Z",
-              "state": "idle"
+              "state": "idle",
+              "mode_id": "ask"
             }
           ],
           "next_cursor": "c2"
@@ -374,7 +374,8 @@
             "title": "hello world",
             "created_at": "2026-12-12T10:00:00Z",
             "last_turn_at": "2026-12-12T10:00:00Z",
-            "state": "answering"
+            "state": "answering",
+            "mode_id": "ask"
           }
         }
       ]
@@ -480,7 +481,8 @@
             "title": "hello world",
             "created_at": "2026-12-12T10:00:00Z",
             "last_turn_at": "2026-12-12T10:00:01Z",
-            "state": "waiting"
+            "state": "waiting",
+            "mode_id": "ask"
           }
         }
       ]
@@ -600,9 +602,8 @@
       "description": "Client to service: text the owner sends to the agent, in the chat of session_id, or as the first text of a new chat named by draft_id; mode_id is the mode the client showed.",
       "oneOf": [{ "$ref": "#/$defs/UserMessageInChat" }, { "$ref": "#/$defs/UserMessageInNewChat" }],
       "examples": [
-        { "type": "user.message", "session_id": "3f2b9c1e", "text": "hello" },
         { "type": "user.message", "session_id": "3f2b9c1e", "text": "hello", "mode_id": "ask" },
-        { "type": "user.message", "draft_id": "5d0c41a7", "text": "hello world" }
+        { "type": "user.message", "draft_id": "5d0c41a7", "text": "hello world", "mode_id": "ask" }
       ]
     },
     "UserMessageInChat": {
@@ -614,7 +615,7 @@
         "text": { "type": "string", "minLength": 1 },
         "mode_id": { "$ref": "#/$defs/ModeId" }
       },
-      "required": ["type", "session_id", "text"],
+      "required": ["type", "session_id", "text", "mode_id"],
       "additionalProperties": false
     },
     "UserMessageInNewChat": {
@@ -626,7 +627,7 @@
         "text": { "type": "string", "minLength": 1 },
         "mode_id": { "$ref": "#/$defs/ModeId" }
       },
-      "required": ["type", "draft_id", "text"],
+      "required": ["type", "draft_id", "text", "mode_id"],
       "additionalProperties": false
     },
     "ApprovalAnswer": {

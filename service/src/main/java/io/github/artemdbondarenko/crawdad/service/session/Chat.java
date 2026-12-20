@@ -350,7 +350,7 @@ final class Chat {
                 return false;
             }
             turnMode = mode.id();
-            if (shownMode != null && !shownMode.equals(turnMode)) {
+            if (!shownMode.equals(turnMode)) {
                 // Changed after the client sent the text: the owner has not seen the mode it would run in (SES-30).
                 error(from, "The mode of the chat has changed; check it and send the text again");
                 return false;

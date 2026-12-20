@@ -54,8 +54,8 @@ class ProtocolMessageTest {
     /** A required non-empty field: the record built with the given value in that field, valid values elsewhere. */
     static Stream<Arguments> nonEmptyFields() {
         return Stream.of(
-                field("session_id", v -> new UserMessage(v, "hello")),
-                field("text", v -> new UserMessage("s1", v)),
+                field("session_id", v -> new UserMessage(v, "hello", "ask")),
+                field("text", v -> new UserMessage("s1", v, "ask")),
                 field("session_id", v -> new AgentMessageStart(v, "m1")),
                 field("message_id", v -> new AgentMessageStart("s1", v)),
                 field("session_id", v -> new AgentMessageDelta(v, "m1", "part")),
@@ -85,19 +85,23 @@ class ProtocolMessageTest {
                 field("request_id", v -> new ApprovalAnswer("s1", v, "allow")),
                 field("option_id", v -> new ApprovalAnswer("s1", "r1", v)),
                 field("session_id", v -> new TurnStop(v)),
-                field("markdown_version", v -> new ServiceReady(true, v), "1.0"),
+                field("markdown_version", v -> ready(true, v), "1.0"),
                 field("session_id", v -> new SessionOpen(v)),
                 field("session_id", v -> new SessionClose(v)),
                 field("session_id", v -> new SessionBusy(v)),
                 field("session_id", v -> new SessionHistory(v, null)),
                 field("session_id", v -> new SessionHistoryPage(v, List.of(), null)),
                 field("session_id", v -> new SessionOpened(v, null, summary("x"))),
-                field("draft_id", v -> UserMessage.ofDraft(v, "hello")),
-                field("text", v -> UserMessage.ofDraft("d1", v)),
-                field("session_id", v -> new SessionSummary(v, "t", AT, AT, "idle")),
-                field("created_at", v -> new SessionSummary("s1", "t", v, AT, "idle"), AT),
-                field("last_turn_at", v -> new SessionSummary("s1", "t", AT, v, "idle"), AT),
-                field("state", v -> new SessionSummary("s1", "t", AT, AT, v), "idle"),
+                field("draft_id", v -> UserMessage.ofDraft(v, "hello", "ask")),
+                field("text", v -> UserMessage.ofDraft("d1", v, "ask")),
+                field("session_id", v -> new SessionSummary(v, "t", AT, AT, "idle", "ask")),
+                field("created_at", v -> new SessionSummary("s1", "t", v, AT, "idle", "ask"), AT),
+                field("last_turn_at", v -> new SessionSummary("s1", "t", AT, v, "idle", "ask"), AT),
+                field("state", v -> new SessionSummary("s1", "t", AT, AT, v, "ask"), "idle"),
+                field("mode_id", v -> new SessionSummary("s1", "t", AT, AT, "idle", v)),
+                field("mode_id", v -> new UserMessage("s1", "hello", v)),
+                field("mode_id", v -> UserMessage.ofDraft("d1", "hello", v)),
+                field("new_chat_mode", v -> new ServiceReady(true, "1.0", MODES, v, true)),
                 field("text", v -> new TimelineEntry.User(v, AT)),
                 field("at", v -> new TimelineEntry.User("hello", v), AT),
                 field("message_id", v -> new TimelineEntry.Agent(v, "", null, AT)),
@@ -136,6 +140,7 @@ class ProtocolMessageTest {
 
     private static final ApprovalOption ALLOW = new ApprovalOption("allow", "Allow", "allow_once");
     private static final String AT = "2026-12-12T10:00:00Z";
+    private static final List<Mode> MODES = List.of(mode("ask", "Ask", "Asks."));
 
     @ParameterizedTest(name = "{0} of {1}")
     @MethodSource("nonEmptyFields")
@@ -167,7 +172,7 @@ class ProtocolMessageTest {
     @Test
     @Tag("MSG-3")
     void serviceReadyNeedsCanStop() {
-        assertThatThrownBy(() -> new ProtocolMessage.ServiceReady(null, "1.0"))
+        assertThatThrownBy(() -> ready(null, "1.0"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: can_stop");
     }
@@ -275,8 +280,8 @@ class ProtocolMessageTest {
     @Tag("SES-2")
     @Tag("MSG-3")
     void aTextNamesExactlyOneOfItsChatAndANewChat() {
-        assertThat(new UserMessage("s1", "hello").draftId()).isNull();
-        assertThat(UserMessage.ofDraft("d1", "hello").sessionId()).isNull();
+        assertThat(new UserMessage("s1", "hello", "ask").draftId()).isNull();
+        assertThat(UserMessage.ofDraft("d1", "hello", "ask").sessionId()).isNull();
         assertThatThrownBy(() -> new UserMessage(null, null, "hello", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: session_id or draft_id");
@@ -311,11 +316,11 @@ class ProtocolMessageTest {
     @ValueSource(strings = {"1", "1.0.0", "01.0", "1.x", "v1.0", "1234567890.0"})
     @Tag("MD-19")
     void aMarkdownVersionIsMajorDotMinor(String version) {
-        assertThat(new ServiceReady(false, "12.3").markdownVersion()).isEqualTo("12.3");
-        assertThatThrownBy(() -> new ServiceReady(true, version))
+        assertThat(ready(false, "12.3").markdownVersion()).isEqualTo("12.3");
+        assertThatThrownBy(() -> ready(true, version))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Wrong format of field: markdown_version");
-        assertThatThrownBy(() -> new ServiceReady(null, "1.0"))
+        assertThatThrownBy(() -> ready(null, "1.0"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: can_stop");
     }
@@ -325,9 +330,9 @@ class ProtocolMessageTest {
         "2026-12-12T10:00:00.Z"})
     @Tag("SES-7")
     void aTimeIsUtcWithZ(String time) {
-        assertThat(new SessionSummary("s1", "t", "2026-12-12T10:00:00.123Z", AT, "idle").createdAt())
+        assertThat(new SessionSummary("s1", "t", "2026-12-12T10:00:00.123Z", AT, "idle", "ask").createdAt())
                 .isEqualTo("2026-12-12T10:00:00.123Z");
-        assertThatThrownBy(() -> new SessionSummary("s1", "t", time, AT, "idle"))
+        assertThatThrownBy(() -> new SessionSummary("s1", "t", time, AT, "idle", "ask"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Wrong format of field: created_at");
     }
@@ -336,11 +341,11 @@ class ProtocolMessageTest {
     @ValueSource(strings = {"idle", "answering", "waiting", "interrupted"})
     @Tag("SES-8")
     void aSummaryTakesTheFourStates(String state) {
-        assertThat(new SessionSummary("s1", "", AT, AT, state).state()).isEqualTo(state);
-        assertThatThrownBy(() -> new SessionSummary("s1", "", AT, AT, "busy"))
+        assertThat(new SessionSummary("s1", "", AT, AT, state, "ask").state()).isEqualTo(state);
+        assertThatThrownBy(() -> new SessionSummary("s1", "", AT, AT, "busy", "ask"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unknown value of field: state");
-        assertThatThrownBy(() -> new SessionSummary("s1", null, AT, AT, state))
+        assertThatThrownBy(() -> new SessionSummary("s1", null, AT, AT, state, "ask"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: title");
     }
@@ -447,7 +452,7 @@ class ProtocolMessageTest {
     @Test
     @Tag("MSG-2")
     void onlyMessagesAboutAChatNameOne() {
-        assertThat(new ServiceReady(true, "1.0").sessionId()).isNull();
+        assertThat(ready(true, "1.0").sessionId()).isNull();
         assertThat(new SessionList(null).sessionId()).isNull();
         assertThat(new SessionChanged(summary("s1")).sessionId()).isNull();
         assertThat(new SessionBusy("s1").sessionId()).isEqualTo("s1");
@@ -463,7 +468,7 @@ class ProtocolMessageTest {
                 () -> new SessionModeSet("s1", id),
                 () -> new SettingsNewChatModeSet(id),
                 () -> new SettingsChanged(id),
-                () -> new ServiceReady(true, "1.0", null, id, null),
+                () -> new ServiceReady(true, "1.0", MODES, id, true),
                 () -> new UserMessage("s1", null, "hello", id),
                 () -> new SessionSummary("s1", "t", AT, AT, "idle", id),
                 () -> new ApprovalOption("a", "Allow", "allow_once", id),
@@ -530,12 +535,17 @@ class ProtocolMessageTest {
 
     @Test
     @Tag("MSG-3")
-    void serviceReadyHasModesOrDoesNotSay() {
-        assertThat(new ServiceReady(true, "1.0").modes()).isNull();
-        assertThat(new ServiceReady(true, "1.0", List.of(mode("ask", "Ask", "Asks.")), "ask", true).modes()).hasSize(1);
-        assertThatThrownBy(() -> new ServiceReady(true, "1.0", List.of(), null, null))
+    void serviceReadyNamesItsModesAndTheTrust() {
+        assertThat(ready(true, "1.0").modes()).hasSize(1);
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", null, "ask", true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: modes");
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", List.of(), "ask", true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Empty field: modes");
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", MODES, "ask", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: folder_trusted");
     }
 
     @Test
@@ -616,12 +626,16 @@ class ProtocolMessageTest {
         return new Mode("ask", "Ask", "Asks.", unasked, decides, boundedBy, false, available, because);
     }
 
+    private static ServiceReady ready(Boolean canStop, String markdownVersion) {
+        return new ServiceReady(canStop, markdownVersion, MODES, "ask", true);
+    }
+
     private static TrustItem item(String path, String kind, String change, String diff) {
         return new TrustItem(path, kind, null, change, null, true, diff);
     }
 
     private static SessionSummary summary(String session) {
-        return new SessionSummary(session, "hello world", AT, AT, "idle");
+        return new SessionSummary(session, "hello world", AT, AT, "idle", "ask");
     }
 
     private static TimelineEntry.Approval approval(String message, String request, String kind) {

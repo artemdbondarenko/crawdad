@@ -506,7 +506,7 @@ class ClientConnectionTest {
         open(false);
         sent.clear();
 
-        connection.receive(ProtocolCodec.write(new UserMessage("session-2", "hi")));
+        connection.receive(ProtocolCodec.write(new UserMessage("session-2", "hi", "default")));
 
         assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", "Unknown session: session-2"));
         assertThat(adapter.texts).isEmpty();
@@ -689,7 +689,8 @@ class ClientConnectionTest {
     }
 
     private void say(String text) {
-        connection.receive(ProtocolCodec.write(new UserMessage(SESSION, text)));
+        String mode = adapter.modes.isEmpty() ? "default" : "ask";
+        connection.receive(ProtocolCodec.write(new UserMessage(SESSION, text, mode)));
     }
 
     /** Sends a text on another thread, as the conversation thread of the server does. */

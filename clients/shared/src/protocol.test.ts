@@ -109,6 +109,7 @@ const SUMMARY: SessionSummary = {
   created_at: "2026-12-12T10:00:00Z",
   last_turn_at: "2026-12-12T10:00:00Z",
   state: "idle",
+  mode_id: "ask",
 };
 
 const UNKNOWN_MODE: Mode = {
@@ -125,7 +126,12 @@ const UNKNOWN_MODE: Mode = {
 describe("protocol types generated from the schema", () => {
   it("describe every message of the contract", () => {
     const messages: ProtocolMessage[] = [
-      { type: "user.message", session_id: "s1", text: "hello" } satisfies UserMessage,
+      {
+        type: "user.message",
+        session_id: "s1",
+        text: "hello",
+        mode_id: "ask",
+      } satisfies UserMessage,
       {
         type: "agent.message.start",
         session_id: "s1",
@@ -166,9 +172,13 @@ describe("protocol types generated from the schema", () => {
       },
       { type: "agent.approval.closed", session_id: "s1", message_id: "m2", request_id: "r1" },
       { type: "error", session_id: "s1", message: "bad" } satisfies ErrorMessage,
-      { type: "user.message", draft_id: "d1", text: "hello world" } satisfies UserMessage,
+      {
+        type: "user.message",
+        draft_id: "d1",
+        text: "hello world",
+        mode_id: "ask",
+      } satisfies UserMessage,
       { type: "error", message: "not a message" } satisfies ErrorMessage,
-      { type: "service.ready", can_stop: true, markdown_version: "1.0" },
       { type: "session.list" },
       { type: "session.list.page", sessions: [SUMMARY], next_cursor: null },
       { type: "session.open", session_id: "s1" },
@@ -258,7 +268,6 @@ describe("protocol types generated from the schema", () => {
       "error: bad",
       "user: hello world",
       "error: not a message",
-      "ready 1.0",
       "list first",
       "page of 1, next none",
       "open s1",
@@ -318,7 +327,9 @@ describe("protocol types generated from the schema", () => {
 
   it("reject messages outside the contract", () => {
     // @ts-expect-error a text names its chat or a new chat
-    const noSession: UserMessage = { type: "user.message", text: "hello" };
+    const noSession: UserMessage = { type: "user.message", text: "hello", mode_id: "ask" };
+    // @ts-expect-error a text names the mode its client showed
+    const noMode: UserMessage = { type: "user.message", session_id: "s1", text: "hello" };
     // @ts-expect-error unknown message kind
     const unknownKind: ProtocolMessage = { type: "user.typing", session_id: "s1" };
     const extraField: AgentMessageEnd = {
@@ -352,12 +363,13 @@ describe("protocol types generated from the schema", () => {
     expect(unasked).toBeNull();
     expect([
       noSession,
+      noMode,
       unknownKind,
       extraField,
       noEntry,
       unknownState,
       noProperty,
       itemFingerprint,
-    ]).toHaveLength(7);
+    ]).toHaveLength(8);
   });
 });

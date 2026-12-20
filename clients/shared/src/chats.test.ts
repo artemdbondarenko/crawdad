@@ -11,6 +11,7 @@ function chat(id: string, lastTurn: string, more: Partial<SessionSummary> = {}):
     created_at: at("08:00:00"),
     last_turn_at: at(lastTurn),
     state: "idle",
+    mode_id: "ask",
     ...more,
   };
 }

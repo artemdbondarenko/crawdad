@@ -90,8 +90,8 @@ class ConversationThreadTest {
         open(endpoint, session());
 
         // Jetty's thread is not held by the answer: both texts are taken at once.
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "first")));
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "second")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "first", "default")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "second", "default")));
         assertThat(agent.firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
 
         endpoint.onWebSocketClose(1001, "gone", org.eclipse.jetty.websocket.api.Callback.NOOP);
@@ -226,10 +226,10 @@ class ConversationThreadTest {
         open(endpoint, recording(sent));
         await(sent, SessionOpened.class);
 
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello", "default")));
         await(sent, AgentApprovalRequest.class);
         // A text sent while the answer is under way waits for its end (MSG-20).
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "next")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "next", "default")));
         Thread.sleep(100);
         assertThat(agent.texts).containsExactly("approve: hello");
 
@@ -256,7 +256,7 @@ class ConversationThreadTest {
         CrawdadServer.Endpoint endpoint = endpoint(agent);
         open(endpoint, recording(sent));
         await(sent, SessionOpened.class);
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello", "default")));
         await(sent, AgentApprovalRequest.class);
 
         endpoint.onWebSocketText(ProtocolCodec.write(new TurnStop(Endpoints.CHAT)));
@@ -275,7 +275,7 @@ class ConversationThreadTest {
         CrawdadServer.Endpoint endpoint = endpoint(agent);
         open(endpoint, recording(sent));
         await(sent, SessionOpened.class);
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello", "default")));
         await(sent, AgentApprovalRequest.class);
         int before = sent.size();
 
@@ -305,7 +305,7 @@ class ConversationThreadTest {
                 org.eclipse.jetty.websocket.api.Callback.NOOP);
         open(endpoint, recording(sent));
 
-        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "hello")));
+        endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "hello", "default")));
 
         awaitCall(agent, "end s");
         assertThat(agent.texts).isEmpty();

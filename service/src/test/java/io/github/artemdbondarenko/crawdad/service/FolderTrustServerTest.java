@@ -132,7 +132,7 @@ class FolderTrustServerTest {
         assertThat(laptop.next(ServiceReady.class).folderTrusted()).isFalse();
         phone.next(ServiceReady.class);
 
-        laptop.send(UserMessage.ofDraft("draft", "hi"));
+        laptop.send(UserMessage.ofDraft("draft", "hi", "ask"));
         assertThat(laptop.next(ProtocolMessage.class))
                 .isEqualTo(new ProtocolMessage.Error(null, "draft", UNTRUSTED));
         // No chat was created for it.
@@ -151,7 +151,7 @@ class FolderTrustServerTest {
 
         String session = laptop.newChat("hi");
         assertThat(laptop.next(AgentMessageEnd.class).sessionId()).isEqualTo(session);
-        laptop.send(new UserMessage(session, "again"));
+        laptop.send(new UserMessage(session, "again", "ask"));
         laptop.next(AgentMessageEnd.class);
         // One session for both texts.
         assertThat(agent.calls).containsExactly("start ask");
@@ -176,7 +176,7 @@ class FolderTrustServerTest {
         phone.next(AgentMessageEnd.class);
         write("fake-hooks.txt", "lint: ./lint.sh\nformat: ./format.sh");
 
-        phone.send(new UserMessage(session, "hi"));
+        phone.send(new UserMessage(session, "hi", "ask"));
 
         assertThat(phone.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
@@ -192,7 +192,7 @@ class FolderTrustServerTest {
                 .containsExactly(tuple("format", "new"));
         give(phone, page);
         assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new FolderTrustChanged(true));
-        phone.send(new UserMessage(session, "hi"));
+        phone.send(new UserMessage(session, "hi", "ask"));
         phone.next(AgentMessageEnd.class);
         assertThat(agent.calls).containsExactly("start ask", "end", "start ask");
         // The fake agent does not resume sessions, and the timeline says so (SES-9).
@@ -309,7 +309,7 @@ class FolderTrustServerTest {
         // The listing of the check before the turn is the last thing before the text goes out.
         agent.afterListing = () -> devices.revoke("phone", connections);
 
-        laptop.send(new UserMessage(session, "hi"));
+        laptop.send(new UserMessage(session, "hi", "ask"));
 
         assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
@@ -359,7 +359,7 @@ class FolderTrustServerTest {
         assertThat(laptop.next(ProtocolMessage.Error.class))
                 .isEqualTo(new ProtocolMessage.Error(session, "The agent could not answer"));
 
-        laptop.send(new UserMessage(session, "again"));
+        laptop.send(new UserMessage(session, "again", "ask"));
         laptop.next(AgentMessageEnd.class);
     }
 
@@ -580,7 +580,7 @@ class FolderTrustServerTest {
 
         /** Sends the first text of a new chat and returns the id the chat got. */
         String newChat(String text) throws InterruptedException {
-            send(UserMessage.ofDraft("draft", text));
+            send(UserMessage.ofDraft("draft", text, "ask"));
             return next(SessionOpened.class).sessionId();
         }
 
