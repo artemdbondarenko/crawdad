@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, session } from "electron";
+import { app, BrowserWindow, dialog, Menu, session, WebContentsView } from "electron";
 import { APP_NAME } from "./name.ts";
+import { NOTICE_PREFERENCES, noticePage } from "./notice.ts";
 import { portOwner } from "./port-owner.ts";
 import { chooseAddress } from "./settings.ts";
 import {
@@ -9,7 +10,9 @@ import {
   guardApp,
   guardContents,
   guardSession,
+  openPage,
   WINDOW_OPTIONS,
+  type Notice,
   type Service,
 } from "./shell.ts";
 import { refusedSwitch } from "./switches.ts";
@@ -35,11 +38,13 @@ if (refused !== undefined) {
 }
 
 async function start(): Promise<void> {
+  Menu.setApplicationMenu(null);
   const settingsFile = join(app.getPath("appData"), APP_NAME, "settings.json");
   const address = chooseAddress(args, settingsFile, readText);
   if ("error" in address) {
-    dialog.showErrorBox("Crawdad", address.error);
-    app.exit(2);
+    const empty = openWindow();
+    void empty.loadURL("about:blank");
+    coverWith(empty).show("Cannot open Crawdad", [address.error]);
     return;
   }
   const service: Service = { url: address.url };
@@ -47,24 +52,56 @@ async function start(): Promise<void> {
   if (process.platform === "linux" && uid !== undefined) {
     service.portOwner = (port) => portOwner(port, uid, readText);
   }
-  Menu.setApplicationMenu(null);
   app.on("web-contents-created", (_event, contents) => {
     guardContents(contents, service);
   });
   guardSession(session.defaultSession, service, VERSION);
   await forgetPages(session.defaultSession);
-  window = new BrowserWindow(WINDOW_OPTIONS);
+  const opened = openWindow();
+  openPage(opened.webContents, service, coverWith(opened), (run, milliseconds) => {
+    setTimeout(() => {
+      if (!opened.isDestroyed()) {
+        run();
+      }
+    }, milliseconds);
+  });
+}
+
+function openWindow(): BrowserWindow {
+  const opened = new BrowserWindow(WINDOW_OPTIONS);
+  window = opened;
   if (__TEST_BUILD__) {
-    window.setTitle("Crawdad TEST BUILD");
-    window.on("page-title-updated", (event) => {
+    opened.setTitle("Crawdad TEST BUILD");
+    opened.on("page-title-updated", (event) => {
       event.preventDefault();
     });
   }
-  window.on("closed", () => {
+  opened.on("closed", () => {
     window = undefined;
   });
-  // A page that does not open leaves the window empty for now (APP-7).
-  await window.loadURL(address.url).catch(() => undefined);
+  return opened;
+}
+
+/** A layer of its own over the page, with a session of its own: the page never gets there. */
+function coverWith(opened: BrowserWindow): Notice {
+  const view = new WebContentsView({ webPreferences: NOTICE_PREFERENCES });
+  const fit = (): void => {
+    const { width, height } = opened.getContentBounds();
+    view.setBounds({ x: 0, y: 0, width, height });
+  };
+  view.setVisible(false);
+  opened.contentView.addChildView(view);
+  opened.on("resize", fit);
+  return {
+    show: (heading, paragraphs) => {
+      fit();
+      void view.webContents.loadURL(noticePage(heading, paragraphs));
+      view.setVisible(true);
+    },
+    hide: () => {
+      view.setVisible(false);
+    },
+  };
 }
 
 function readText(path: string): string {
