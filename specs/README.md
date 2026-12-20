@@ -78,7 +78,8 @@ the same pull request.
 - [The client page](client-ui.md) — the page built from widgets by a layout and dressed by a
   style; UI packages kept by the owner and served by the service; the hooks and tokens a style uses;
   the format of a layout.
-- [The Markdown of answers](markdown.md) — the one Markdown dialect of the answers of every agent:
+- [The Markdown of the chat](markdown.md) — the one Markdown dialect of the chat, for the answers of
+  every agent and for the texts of the owner:
   the constructs it holds and how it differs from CommonMark, which addresses become links, writing
   text into a code span, its limits, its versions and how a client learns the version of a session.
 - [The desktop app](desktop-app.md) — the client page in a window of its own: which address the app

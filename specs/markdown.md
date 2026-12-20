@@ -1,8 +1,10 @@
-# The Markdown of answers
+# The Markdown of the chat
 
-Agents answer in Markdown. This file specifies the one dialect of Markdown that the text of every
-answer is in, whatever agent wrote it: which constructs it holds, how it differs from CommonMark,
-which addresses become links, its limits, and its versions. Why there is one dialect, and why the
+Agents answer in Markdown, and the owner writes in it too. This file specifies the one dialect of
+Markdown of the chat: the text of every answer is in it, whatever agent wrote it, and a client that
+renders Markdown renders both the answers of the agent and the texts of the owner by it. It says
+which constructs the dialect holds, how it differs from CommonMark, which addresses become links, its
+limits, and its versions. Why there is one dialect, and why the
 adapter of each agent converts into it, is in
 [ADR-0011](../docs/adr/0011-one-markdown-dialect.md).
 
@@ -11,8 +13,10 @@ Area of this file: `MD`.
 The dialect is read in two places. An adapter forms the text of an answer in it
 ([The answer](agent-adapters.md#the-answer)); the forms one agent uses and its adapter converts are
 in the specification of that adapter, such as [The codex adapter](codex-adapter.md). A client that
-renders Markdown builds the elements of `STYLE-5` ([The client page](client-ui.md)) by these rules.
-A client that does not render Markdown shows the text of answers as text (`UI-11`,
+renders Markdown builds the elements of `STYLE-5` ([The client page](client-ui.md)) by these rules,
+for the answers and for the owner's texts alike; the owner's text is sent to the agent as typed, and
+rendering changes only how the client shows it. A client that does not render Markdown shows the text
+of answers and of the owner as text (`UI-11`,
 [Conversation with the service](conversation.md)), and nothing in this file asks it to do more.
 
 ## What this protects against
@@ -37,6 +41,8 @@ a client renders, from any adapter and under any version of the dialect (`MD-16`
   answer as text (`MD-19`, `MD-20`).
 - **A client that trusts the adapter.** An adapter converts for the look of the answer, not for
   safety; a client holds these rules itself (`MD-16`).
+- **Text the owner pasted.** The owner's own text may hold text copied from a page or a file, so the
+  same rules hold for it as for an answer (`MD-16`).
 
 Not protected against:
 
@@ -111,7 +117,19 @@ Covers: `MD-17`, `MD-19`, `MD-20`.
 Covers: `MD-20`.
 
 1. `service.ready` says `"markdown_version":"2.0"`, and the client knows only `1.0` and `1.1`.
-2. Every answer of the session is shown as text, as if the client rendered no Markdown.
+2. Every answer and every text of the owner in the session is shown as text, as if the client
+   rendered no Markdown.
+
+### S-MD-6. A text of the owner
+
+Covers: `MD-10`, `MD-16`, `MD-19`.
+
+1. `service.ready` says `"markdown_version":"1.0"`. The owner sends
+   `Fix **this**:` / ` ```sh ` / `make` / ` ``` ` / `See [the docs](https://example.com/).` (five lines).
+2. The agent receives the five lines as typed. The client shows the owner's entry with bold text, a
+   block of code holding `make`, and a link whose address `https://example.com/` is shown next to
+   *the docs*.
+3. The owner opens the chat again later: the text is shown the same way.
 
 ## Requirements
 
@@ -203,10 +221,11 @@ Covers: `MD-20`.
 
 ### What the client holds
 
-- **MD-16.** A client that renders Markdown MUST apply `MD-1`–`MD-15` to the text of every answer it
-  renders, from any adapter and under any version of the dialect. It MUST NOT rely on an adapter
-  having converted anything ([`ADAPTER-20`](agent-adapters.md)). It MUST build the result only from
-  the elements of [`STYLE-5`](client-ui.md) and text, never from a string of HTML (`UI-11`).
+- **MD-16.** A client that renders Markdown MUST apply `MD-1`–`MD-15` to the text of every answer and
+  of every text of the owner it renders, from any adapter and under any version of the dialect. It
+  MUST NOT rely on an adapter having converted anything ([`ADAPTER-20`](agent-adapters.md)). It MUST
+  build the result only from the elements of [`STYLE-5`](client-ui.md) and text, never from a string
+  of HTML (`UI-11`).
 - **MD-21.** While an answer is under way, a client that renders Markdown MUST render the text that has
   arrived so far by the same rules. So an emphasis that is not closed yet is shown as text, and a fenced
   code block that is not closed yet is already shown as a block of code (`MD-7`).
@@ -221,17 +240,19 @@ Covers: `MD-20`.
   the rules of safety of the dialect. They MUST be the same in every version. A version that loosens
   one of them MUST NOT be added without a new security review, and then the change applies to every
   version.
-- **MD-19.** The version of the dialect of the answers of a connection is the value of
-  `markdown_version` in its `service.ready` ([`MSG-3`](conversation.md)), which the service takes
-  from the contract version of the adapter ([Contract versions](agent-adapters.md#contract-versions)).
-  It holds for every chat of the connection, also for the answers of its timeline
-  ([Chats](sessions.md)). A client MUST NOT take the version from anywhere else, including the text
-  of an answer, and MUST NOT change it within a connection.
-- **MD-20.** A client that renders Markdown MUST render every answer of a session exactly by the
-  version of the session: a construct that only a later version holds is text. When the version is
-  missing, is not in the form `MAJOR.MINOR`, or is not one the client renders, the client MUST show
-  every answer of the session as text, and MUST NOT render it by another version. A client renders
-  every version in [Versions](#versions) that is not marked as withdrawn.
+- **MD-19.** The version of the dialect of the answers and of the owner's texts of a connection is the
+  value of `markdown_version` in its `service.ready` ([`MSG-3`](conversation.md)), which the service
+  takes from the contract version of the adapter
+  ([Contract versions](agent-adapters.md#contract-versions)). It holds for every chat of the connection, also for
+  the answers and the owner's texts of its timeline ([Chats](sessions.md)). A client MUST NOT take the
+  version from anywhere else, including the text of an answer, and MUST NOT change it within a
+  connection.
+- **MD-20.** A client that renders Markdown MUST render every answer and every text of the owner of a
+  session exactly by the version of the session: a construct that only a later version holds is text.
+  When the version is missing, is not in the form `MAJOR.MINOR`, or is not one the client renders, the
+  client MUST show every answer and every text of the owner of the session as text, and MUST NOT
+  render it by another version. A client renders every version in [Versions](#versions) that is not
+  marked as withdrawn.
 
 ## Messages
 

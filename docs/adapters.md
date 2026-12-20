@@ -159,7 +159,7 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 The text of an answer is governed in three places:
 
 - **The format of the text** — one Markdown dialect for the answers of every agent:
-  [The Markdown of answers](../specs/markdown.md), in the version of the adapter's contract.
+  [The Markdown of the chat](../specs/markdown.md), in the version of the adapter's contract.
 - **What every adapter does when it forms the text of an answer** —
   [The answer](../specs/agent-adapters.md#the-answer) in `specs/agent-adapters.md`.
 - **The specifics of one agent** — which forms of that agent its adapter changes, and into what — in

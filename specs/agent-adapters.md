@@ -426,7 +426,7 @@ This subsection holds the rules every adapter follows when it forms the text of 
 split in three:
 
 - **The format of the text** — which Markdown the text is in — is not here: it is the dialect
-  specified in [The Markdown of answers](markdown.md), in the version of the contract the adapter is
+  specified in [The Markdown of the chat](markdown.md), in the version of the contract the adapter is
   built for.
 - **What every adapter does** to put the text of its agent into that form is here, from
   `ADAPTER-19` on.
@@ -434,7 +434,7 @@ split in three:
   are in the specification of that adapter, such as [The codex adapter](codex-adapter.md).
 
 - **ADAPTER-19.** An adapter MUST give the text of every answer in the Markdown dialect
-  ([The Markdown of answers](markdown.md)) of the version its contract names
+  ([The Markdown of the chat](markdown.md)) of the version its contract names
   ([Contract versions](#contract-versions)). A form its agent writes that the dialect shows as text
   but that means something else — such as a link to a local file — MUST be converted into a form of
   the dialect that keeps its meaning readable, as the specification of the adapter says. Everything
