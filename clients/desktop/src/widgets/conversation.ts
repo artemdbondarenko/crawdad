@@ -10,7 +10,7 @@ import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } fr
 import { mark, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
-import { scrollerOf } from "./scroll";
+import { EndOfScroll, scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /** UI-19: the label each entry starts with; it comes from the kind of the entry, never from its text. */
@@ -44,6 +44,10 @@ export class ConversationWidget extends Widget {
   private arriving = false;
   /** The first entry that is shown, to tell when others come above it. */
   private first: string | undefined;
+  private readonly end = new EndOfScroll();
+  /** How many entries are shown, and which of their requests are open. */
+  private shown = 0;
+  private open: ReadonlySet<string> = new Set();
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private confirming: Choices["confirming"];
@@ -70,22 +74,39 @@ export class ConversationWidget extends Widget {
     if (this.visit !== undefined && this.visit !== conversation.visit) {
       this.arriving = true;
       this.first = undefined;
+      this.shown = 0;
+      this.open = new Set();
     }
     this.visit = conversation.visit;
 
     const first = firstKey(conversation.entries);
     const above = this.first !== undefined && first !== undefined && first !== this.first;
     this.first = first;
-    const scroller = above ? scrollerOf(this) : undefined;
-    const below = scroller ? scroller.scrollHeight - scroller.scrollTop : 0;
-    this.draw(conversation);
-    // UI-25: what came above moves nothing the owner sees.
-    if (scroller) scroller.scrollTop = scroller.scrollHeight - below;
+    const { entries } = conversation;
+    const open = openRequests(entries);
+    const waiting = [...open].some((id) => this.open.has(id));
+    const sent = !above && entries.length > this.shown && entries.at(-1)?.kind === "user";
+    this.open = open;
+    this.shown = entries.length;
 
-    if (this.arriving && conversation.entries.length > 0) {
+    const scroller = scrollerOf(this);
+    const below = scroller.scrollHeight - scroller.scrollTop;
+    let kept = this.end.isKept(scroller);
+    this.draw(conversation);
+    if (this.arriving && entries.length > 0) {
       this.arriving = false;
-      this.arrive();
+      this.arrive(scroller);
+      kept = this.end.isKept(scroller) && open.size === 0;
+    } else if (above) {
+      // UI-25: what came above moves nothing the owner sees.
+      scroller.scrollTop = scroller.scrollHeight - below;
+    } else if ((kept || sent) && !waiting) {
+      // UI-38: the buttons of a request the owner is reading stay where they are.
+      scroller.scrollTop = scroller.scrollHeight;
+      kept = true;
     }
+    this.end.remember(scroller, kept);
+
     const hidden = conversation.hasOlder === undefined;
     if (hidden !== this.older.hidden || above) {
       this.older.hidden = hidden;
@@ -96,12 +117,11 @@ export class ConversationWidget extends Widget {
   }
 
   /** UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end. */
-  private arrive(): void {
+  private arrive(scroller: Element): void {
     const request = this.list.querySelector('[data-role="request"][data-state="open"]');
     if (request) {
       request.scrollIntoView({ block: "start" });
     } else {
-      const scroller = scrollerOf(this);
       scroller.scrollTop = scroller.scrollHeight;
     }
   }
@@ -142,6 +162,18 @@ export class ConversationWidget extends Widget {
       hold: (button, action) => this.guard?.hold(button, `request ${this.visit} ${action}`),
     };
   }
+}
+
+/** The ids of the requests that wait for the owner. */
+function openRequests(entries: readonly ConversationEntry[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== "agent") continue;
+    for (const part of entry.items) {
+      if (part.kind === "request" && part.state === "open") ids.add(part.requestId);
+    }
+  }
+  return ids;
 }
 
 /** Tells the first entry from others; it stays the same while an answer grows. */
