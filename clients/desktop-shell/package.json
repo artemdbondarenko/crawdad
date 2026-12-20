@@ -9,7 +9,7 @@
     "typecheck": "tsc -p .",
     "test": "vitest run --coverage",
     "build": "tsc -p . && vite build && node scripts/package.ts",
-    "smoke": "vite build --mode test && node scripts/package.ts --test && node --test smoke/*.smoke.ts"
+    "smoke": "vite build --mode test && node scripts/package.ts --test && node --test --test-concurrency=1 smoke/*.smoke.ts"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
