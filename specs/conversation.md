@@ -410,7 +410,9 @@ Covers: `HTTP-3`.
   - an `approval.answer` for a `request_id` this connection was never sent, or with an `option_id`
     that is not one of the options of that request (`MSG-17`);
   - a `user.message` while the working folder is not trusted ([`TRUST-4`](folder-trust.md));
-  - a message past a limit of [`SES-25`](sessions.md).
+  - a message past a limit of [`SES-25`](sessions.md);
+  - a `user.message` while the agent has not let go of an answer the service stopped
+    ([`SES-36`](sessions.md)).
 
   The `error` MUST carry the `session_id` or the `draft_id` of the message it answers, when that
   message had one.

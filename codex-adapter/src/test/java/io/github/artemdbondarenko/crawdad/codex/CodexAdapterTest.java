@@ -52,7 +52,11 @@ class CodexAdapterTest {
     }
 
     private CodexAdapter start(String mode) throws AdapterStartException {
-        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, TIMEOUT);
+        return start(mode, TIMEOUT);
+    }
+
+    private CodexAdapter start(String mode, CodexAdapter.Timeouts timeouts) throws AdapterStartException {
+        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, timeouts);
         started.add(adapter);
         return adapter;
     }
@@ -750,6 +754,44 @@ class CodexAdapterTest {
         assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-1");
         assertThatThrownBy(() -> ask(adapter, session, "hello")).isInstanceOf(IllegalArgumentException.class);
         adapter.endSession(session);
+    }
+
+    @Test
+    @Tag("CODEX-15")
+    @Tag("SES-13")
+    void aThreadIsLetGoOnlyOnceItsTurnHasEnded() throws Exception {
+        // Codex tells the end of a turn to those subscribed to its thread only; without it the turn would wait on.
+        CodexAdapter adapter = start("ok");
+        SessionStart first = adapter.startSession("default");
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> turn =
+                inBackground(adapter, first.id(), "stoppable-plain", events, AgentEvent.Start.class);
+
+        adapter.endSession(first.id());
+        turn.get(5, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.Stopped.class);
+        String resumed = adapter.resumeSession(first.externalId().orElseThrow(), "default");
+        assertThat(answer(ask(adapter, resumed, "hello"))).isEqualTo("You said: hello");
+        assertThat(answer(ask(adapter, resumed, "show-unsubscribed"))).isEqualTo("thread-1");
+    }
+
+    @Test
+    @Tag("CODEX-11")
+    @Tag("CODEX-15")
+    void aStopThatCodexNeverConfirmsEndsTheAnswerAllTheSame() throws Exception {
+        CodexAdapter adapter = start("ok", new CodexAdapter.Timeouts(Duration.ofSeconds(20), Duration.ofSeconds(1),
+                Duration.ofMinutes(5)));
+        String session = adapter.startSession("default").id();
+        List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> turn =
+                inBackground(adapter, session, "stop-unheard", events, AgentEvent.Start.class);
+
+        adapter.stop(session);
+        turn.get(5, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(events.getLast()).isInstanceOf(AgentEvent.Stopped.class);
+        assertThat(answer(ask(adapter, session, "hello"))).isEqualTo("You said: hello");
     }
 
     @Test
