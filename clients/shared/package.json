@@ -16,5 +16,8 @@
   },
   "devDependencies": {
     "json-schema-to-typescript": "16.0.0"
+  },
+  "dependencies": {
+    "marked": "18.4.2"
   }
 }
