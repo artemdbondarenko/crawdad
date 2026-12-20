@@ -30,9 +30,8 @@ a client renders, from any adapter and under any version of the dialect (`MD-16`
   service itself stay text.
 - **A link that hides where it goes.** The address of a link is always shown next to its text
   (`MD-10`), and there are no references that put the address out of sight (`MD-2`, `MD-3`).
-- **A page that stops answering.** Deep nesting, long runs of delimiters and very long answers are
-  bounded (`MD-13`–`MD-15`), so rendering an answer cannot keep the page busy while the owner has a
-  request to answer.
+- **A page that stops answering.** Deep nesting and very long answers are bounded (`MD-13`, `MD-15`),
+  so rendering an answer does not keep the page busy while the owner has a request to answer.
 - **A weaker version chosen on purpose.** The version of the dialect comes only from the service at
   the start of a session, a client renders exactly that version, and an unknown version shows the
   answer as text (`MD-19`, `MD-20`).
@@ -177,7 +176,10 @@ Covers: `MD-20`.
   Which links can be opened is decided by the client in any case (`MD-16`).
 - **MD-10.** Whatever renders a link MUST show its address next to the text of the link, in the same
   answer, whatever the text is. The address shown MUST be the serialization of the parsed URL
-  (`MD-9`), which is the address the link opens.
+  (`MD-9`), which is the address the link opens. A client shows it as plain text in parentheses right
+  after the link, such as `docs (https://docs.python.org/3/)`, so that it is copied and found with the
+  answer. Characters in the text of the link that change the direction of text MUST NOT change how the
+  address reads.
 - **MD-11.** A bare address such as `https://example.com/` and an autolink `<https://example.com/>`
   are text.
 
@@ -194,9 +196,7 @@ Covers: `MD-20`.
 
 - **MD-13.** Block quotes and list items MUST NOT nest deeper than 8 levels, counted together. The
   marker that would open the ninth level is text.
-- **MD-14.** A run of more than 3 `*` or more than 3 `_` MUST NOT open or close emphasis: it is text.
-  A run of more than 16 backticks MUST NOT open or close a code span, and a fence of more than 16
-  backticks or tildes MUST NOT open or close a fenced code block: they are text.
+- **MD-14.** Removed: long runs of `*`, `_`, backticks and tildes are read as CommonMark reads them.
 - **MD-15.** An answer whose text is longer than 262,144 bytes in UTF-8 MUST be shown as text whole,
   with no construct recognised in it. While the answer is under way, it is shown so from the part
   that makes it longer.
@@ -207,6 +207,9 @@ Covers: `MD-20`.
   renders, from any adapter and under any version of the dialect. It MUST NOT rely on an adapter
   having converted anything ([`ADAPTER-20`](agent-adapters.md)). It MUST build the result only from
   the elements of [`STYLE-5`](client-ui.md) and text, never from a string of HTML (`UI-11`).
+- **MD-21.** While an answer is under way, a client that renders Markdown MUST render the text that has
+  arrived so far by the same rules. So an emphasis that is not closed yet is shown as text, and a fenced
+  code block that is not closed yet is already shown as a block of code (`MD-7`).
 
 ### Versioning
 
@@ -262,7 +265,7 @@ A withdrawn version stays in the table, marked as withdrawn; a client shows its 
 | `[docs](https://example.com/)` | a link to `https://example.com/`, its address shown |
 | `[a.txt](/home/owner/a.txt)` | the text as written (`MD-8`) |
 | `~~gone~~` | the text as written (`MD-3`) |
-| `*****x*****` | the text as written (`MD-14`) |
+| `[*a*][1]` | the text `[`, emphasised *a*, the text `][1]`: there are no reference links (`MD-3`) |
 
 ### Links: test vectors
 

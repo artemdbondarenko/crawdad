@@ -224,8 +224,9 @@ Covers: `PAGE-3`.
   semantic elements inside the text of the entry: `p`, `strong`, `em`, `code`, `pre`, `ul`, `ol`,
   `li`, `h1`–`h6`, `a`, `blockquote`, `table` and its parts, `hr`. They MUST carry no class, no
   `style` and no attribute of their own look, so that what a construct looks like — what "bold" is,
-  how a code block or a list item looks — is decided by the style alone. The rules by which the text
-  becomes these elements are in [The Markdown of answers](markdown.md).
+  how a code block or a list item looks — is decided by the style alone. An `a` has only its `href`,
+  `target` and `rel`: a link opens in a new tab, which MUST get no access to the page. The rules
+  by which the text becomes these elements are in [The Markdown of answers](markdown.md).
 - **STYLE-6.** The client MUST render one dialect of Markdown, the same for every agent, so that
   a style applies alike to the answers of any agent. Forms that only one agent uses, such as its own
   way of pointing at a file, are converted to that dialect by the agent's adapter before the text
@@ -356,4 +357,4 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |
+| `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | #160 |
