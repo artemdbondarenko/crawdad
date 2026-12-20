@@ -35,9 +35,10 @@ li[data-kind="error"] {
   border-left: calc(var(--cd-border-width) * 4) double var(--cd-color-error);
 }
 
+/* UI-41: what the agent does is a kind of message of its own, not the text of its answer. */
 [data-role="tool"] {
+  color: var(--cd-color-muted);
   font-family: var(--cd-font-mono);
-  opacity: 0.8;
 }
 
 [data-role="tool"][data-status="failed"],
@@ -45,9 +46,10 @@ li[data-kind="error"] {
   text-decoration: line-through;
 }
 
-/* UI-12: nothing drawn in a request may cover what is around it. */
+/* UI-12: nothing drawn in a request may cover what is around it. UI-41: it stands out from the page. */
 [data-role="request"] {
-  border: var(--cd-border-width) solid var(--cd-color-border);
+  border: var(--cd-border-width) solid var(--cd-color-warning);
+  background: var(--cd-color-request-bg);
   border-radius: var(--cd-radius);
   margin: var(--cd-space) 0;
   padding: var(--cd-space);
@@ -61,7 +63,8 @@ li[data-kind="error"] {
 
 /* The size of details the service cut stands out, so the owner knows they do not see everything. */
 [data-role="request-size"][data-cut] {
-  color: var(--cd-color-error);
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-error);
+  padding-left: calc(var(--cd-space) / 2);
   font-weight: bold;
 }
 
@@ -72,6 +75,9 @@ li[data-kind="error"] {
 
 /* UI-12: all of the details, with no limit of height, before the buttons. */
 [data-role="request-details"] {
+  border-radius: var(--cd-radius);
+  padding: var(--cd-space);
+  background: var(--cd-color-bg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -97,7 +103,8 @@ li[data-kind="error"] {
 }
 
 [data-role="cut"] {
-  color: var(--cd-color-error);
+  border-color: var(--cd-color-error);
+  color: var(--cd-color-fg);
 }
 
 [data-role="request-options"] button {
@@ -112,9 +119,9 @@ li[data-kind="error"] {
 }
 
 [data-role="request-options"] button[data-option-kind^="reject"] {
-  background: var(--cd-color-bg);
+  background: transparent;
   border: var(--cd-border-width) solid var(--cd-color-reject);
-  color: var(--cd-color-reject);
+  color: var(--cd-color-fg);
 }
 
 /* UI-13: the chosen option stays marked once the buttons are disabled. */

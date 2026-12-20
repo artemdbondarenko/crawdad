@@ -3,7 +3,8 @@
  * tokens of base (STYLE-3). Nothing in it is limited in height (UI-35); the layout may let the whole scroll.
  */
 [data-role="trust"] {
-  border: calc(var(--cd-border-width) * 2) solid var(--cd-color-notice);
+  border: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
+  background: var(--cd-color-trust-bg);
   border-radius: var(--cd-radius);
   margin: var(--cd-space) 0;
   padding: var(--cd-space);
@@ -31,8 +32,14 @@
   white-space: pre-wrap;
 }
 
+[data-role="trust-title"]::before {
+  content: "⚠ ";
+  color: var(--cd-color-warning);
+}
+
 [data-role="trust-problem"] {
-  color: var(--cd-color-error);
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-error);
+  padding-left: calc(var(--cd-space) / 2);
 }
 
 [data-role="trust-items"] {
@@ -52,7 +59,8 @@
 
 [data-role="trust-outside"],
 [data-role="trust-not-checked"] {
-  color: var(--cd-color-notice);
+  border-color: var(--cd-color-warning);
+  color: var(--cd-color-fg);
 }
 
 [data-role="trust-diff"] {
@@ -60,11 +68,22 @@
   white-space: pre-wrap;
 }
 
-[data-role="trust-unchecked"],
 [data-role="trust-unchanged"] {
   color: var(--cd-color-muted);
 }
 
 [data-role="trust-actions"] button {
   margin-right: var(--cd-space);
+}
+
+/* UI-41: what allows looks different from what declines. */
+[data-role="trust-give"] {
+  border-color: var(--cd-color-allow);
+  background: var(--cd-color-allow);
+  color: var(--cd-color-bg);
+}
+
+[data-role="trust-decline"] {
+  border-color: var(--cd-color-reject);
+  background: transparent;
 }

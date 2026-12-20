@@ -26,7 +26,7 @@
   border: var(--cd-border-width) solid var(--cd-color-border);
   border-radius: var(--cd-radius);
   padding: calc(var(--cd-space) / 2) var(--cd-space);
-  background: var(--cd-color-bg);
+  background: transparent;
   color: var(--cd-color-fg);
   text-align: start;
 }
@@ -60,6 +60,6 @@
 }
 
 [data-chat-state="waiting"] [data-role="chat-mark"] {
-  color: var(--cd-color-notice);
+  color: var(--cd-color-fg);
   font-weight: bold;
 }

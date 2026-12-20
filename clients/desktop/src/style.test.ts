@@ -167,4 +167,68 @@ describe("the page CSS", () => {
       expect(rule.toString(), kind).toContain(`var(--cd-color-${kind})`);
     }
   });
+
+  it("UIPKG-10: default sets every colour, from the palette of Solarized or the shade of the panels", () => {
+    const palette = new Set(
+      (
+        "#002b36 #073642 #586e75 #657b83 #839496 #93a1a1 #eee8d5 #fdf6e3 " +
+        "#b58900 #cb4b16 #dc322f #d33682 #6c71c4 #268bd2 #2aa198 #859900"
+      ).split(" "),
+    );
+    const colours = new Map<string, string>();
+    postcss.parse(readFileSync(ui("style.css"), "utf8")).walkDecls((decl) => {
+      if (decl.prop.startsWith("--cd-color-")) colours.set(decl.prop, decl.value);
+      else {
+        for (const value of decl.value.match(/#[0-9a-f]+/gi) ?? []) {
+          expect(palette.has(value), `${decl.prop}: ${value}`).toBe(true);
+        }
+      }
+    });
+    expect([...colours.keys()].sort()).toEqual(
+      [...specTokens].filter((token) => token.startsWith("--cd-color-")).sort(),
+    );
+    for (const [token, value] of colours) {
+      if (/-(request|trust|confirm)-bg$/.test(token)) expect(value, token).toBe("#2d3a3f");
+      else expect(palette.has(value), `${token}: ${value}`).toBe(true);
+    }
+  });
+
+  it("UIPKG-10: in base the newer colours come from the older ones, so an older style stays readable", () => {
+    const base = ruleFor(sheets.slice(0, 2), ":root").toString();
+    for (const name of ["surface", "warning", "request-bg", "trust-bg", "confirm-bg"]) {
+      expect(base).toMatch(new RegExp(`--cd-color-${name}: var\\(--cd-color-`));
+    }
+  });
+
+  it("UI-41: a request, the question and the warning have a background, a tool call a look of its own", () => {
+    for (const [role, token] of [
+      ["request", "request"],
+      ["trust", "trust"],
+      ["mode-confirm", "confirm"],
+    ]) {
+      const rule = allRules(sheets).find(
+        (one) => layerOf(one) === "widgets" && one.selector === `[data-role="${role}"]`,
+      );
+      expect(rule?.toString(), role).toContain(`background: var(--cd-color-${token}-bg)`);
+    }
+    const tool = ruleFor(sheets, '[data-role="tool"]');
+    expect(layerOf(tool)).toBe("widgets");
+    expect(tool.toString()).toContain("var(--cd-color-muted)");
+    // STYLE-4: one rule of the style has the whole look of these lines.
+    const styled = ruleFor(sheets, '[data-role="messages"] [data-role="tool"]');
+    expect(layerOf(styled)).toBe("theme");
+    for (const part of ["color: #839496", "font-family:", "font-style: italic"]) {
+      expect(styled.toString()).toContain(part);
+    }
+  });
+
+  it("UI-41: Trust and the confirmation of a free mode look different from what declines", () => {
+    for (const [yes, no] of [
+      ["trust-give", "trust-decline"],
+      ["mode-confirm-yes", "mode-confirm-no"],
+    ]) {
+      expect(ruleFor(sheets, `[data-role="${yes}"]`).toString()).toContain("--cd-color-allow");
+      expect(ruleFor(sheets, `[data-role="${no}"]`).toString()).toContain("--cd-color-reject");
+    }
+  });
 });

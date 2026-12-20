@@ -1,9 +1,85 @@
-/* The style of default: the simplest look, close to the page before layers. No @layer here (STYLE-2). */
+/*
+ * The style of default: Solarized Dark (https://ethanschoonover.com/solarized), with one shade of its own for the
+ * panels that ask the owner something. No @layer here (STYLE-2).
+ */
+:root {
+  color-scheme: dark;
+  --cd-color-bg: #002b36;
+  --cd-color-surface: #073642;
+  --cd-color-fg: #eee8d5;
+  --cd-color-muted: #93a1a1;
+  --cd-color-accent: #268bd2;
+  --cd-color-border: #586e75;
+  --cd-color-allow: #859900;
+  --cd-color-reject: #dc322f;
+  --cd-color-user: #268bd2;
+  --cd-color-agent: #586e75;
+  --cd-color-notice: #b58900;
+  --cd-color-error: #dc322f;
+  --cd-color-warning: #cb4b16;
+  /* A little lighter and redder than the page; one token for each kind, so that they can differ. */
+  --cd-color-request-bg: #2d3a3f;
+  --cd-color-trust-bg: #2d3a3f;
+  --cd-color-confirm-bg: #2d3a3f;
+  --cd-radius: 6px;
+  scrollbar-color: var(--cd-color-muted) var(--cd-color-surface);
+}
+
+[data-slot="side"],
+[data-slot="side"] > [data-widget="new-chat"] {
+  background: var(--cd-color-surface);
+}
+
+[data-role="new-chat"] {
+  width: 100%;
+  background: var(--cd-color-bg);
+  font-weight: bold;
+}
+
+/* The state of the connection has a light of its own, so that no title of a chat looks like it (UI-40). */
 [data-role="status"] {
   color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}
+
+[data-role="status"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.5em;
+  border-radius: 50%;
+  background: var(--cd-color-error);
+}
+
+[data-role="status"][data-state="connecting"]::before {
+  background: var(--cd-color-notice);
+}
+
+[data-role="status"][data-state="connected"]::before {
+  background: var(--cd-color-allow);
 }
 
 [data-role="messages"] {
   list-style: none;
   padding: 0;
+}
+
+/* The look of the lines that tell what the agent does, all in one place: any CSS may go here. */
+[data-role="messages"] [data-role="tool"] {
+  color: #839496;
+  font-family: var(--cd-font-body);
+  font-style: italic;
+}
+
+[data-role="chat-choice"]:not([aria-current="true"]) {
+  border-color: transparent;
+}
+
+[data-role="chat-choice"][data-chat-state="waiting"] {
+  border-left-color: var(--cd-color-notice);
+}
+
+[data-role="chat-choice"][aria-current="true"] {
+  background: var(--cd-color-bg);
 }

@@ -172,10 +172,13 @@ Covers: `PAGE-3`.
   |---|---|
   | `--cd-color-bg`, `--cd-color-fg` | background and text of the page |
   | `--cd-color-muted` | secondary text, such as labels and the status |
-  | `--cd-color-accent` | buttons and focus |
+  | `--cd-color-surface` | background of buttons, fields and other surfaces above the page |
+  | `--cd-color-accent` | **Send**, **Stop** and focus |
   | `--cd-color-border` | borders of fields and entries |
   | `--cd-color-allow`, `--cd-color-reject` | the two kinds of buttons of a request (`UI-12`) |
   | `--cd-color-user`, `--cd-color-agent`, `--cd-color-notice`, `--cd-color-error` | borders of the kinds of entries (`UI-19`) |
+  | `--cd-color-warning` | borders and signs of what asks the owner to take care: a request, the question about trust, a free mode |
+  | `--cd-color-request-bg`, `--cd-color-trust-bg`, `--cd-color-confirm-bg` | background of a request, of the question about trust and of the warning before a free mode (`UI-41`) |
   | `--cd-font-body`, `--cd-font-mono` | the font of text and of code and details |
   | `--cd-font-size`, `--cd-line-height` | the base size of text and its line height |
   | `--cd-radius` | the radius of corners |
@@ -352,5 +355,4 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UIPKG-10` | `default` has the light colours of `base`. | #87 |
 | `STYLE-5`, `STYLE-6` | Answers are shown as plain text; no Markdown is rendered. | |

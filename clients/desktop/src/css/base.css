@@ -14,6 +14,12 @@
   --cd-color-agent: #6b7280;
   --cd-color-notice: #b45309;
   --cd-color-error: #b91c1c;
+  /* From the colours above unless a style says otherwise, so that a style that does not know them stays readable. */
+  --cd-color-surface: var(--cd-color-bg);
+  --cd-color-warning: var(--cd-color-notice);
+  --cd-color-request-bg: var(--cd-color-surface);
+  --cd-color-trust-bg: var(--cd-color-surface);
+  --cd-color-confirm-bg: var(--cd-color-surface);
   --cd-font-body: system-ui, sans-serif;
   --cd-font-mono: ui-monospace, monospace;
   --cd-font-size: 1rem;
@@ -52,8 +58,36 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
+}
+
+button,
+input,
+select {
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: calc(var(--cd-space) / 4) var(--cd-space);
+  background: var(--cd-color-surface);
+  color: var(--cd-color-fg);
+  accent-color: var(--cd-color-accent);
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+}
+
+::placeholder {
+  color: var(--cd-color-muted);
+  opacity: 1;
+}
+
+:focus-visible {
+  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+  outline-offset: var(--cd-border-width);
 }
 
 /* UI-39: a button that has just appeared, changed or moved does nothing yet. */
@@ -86,8 +120,10 @@ pre {
   visibility: visible !important;
   opacity: 1 !important;
   padding: calc(var(--cd-space) / 4) var(--cd-space);
-  background: var(--cd-color-fg) !important;
-  color: var(--cd-color-bg) !important;
+  border-top: var(--cd-border-width) solid var(--cd-color-border);
+  background: var(--cd-color-bg) !important;
+  color: var(--cd-color-fg) !important;
+  font-weight: bold;
   font-size: calc(var(--cd-font-size) * 0.85) !important;
   text-align: center;
 }
