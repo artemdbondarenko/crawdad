@@ -1,6 +1,6 @@
 # ADR-0005: Licenses of dependencies and build tools
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [ADR-0015](0015-desktop-app.md) (the Electron runtime, decision 4)
 - **Date:** 2026-10-27
 - **Supersedes:** decision 3 of [ADR-0003](0003-api-key-adapters.md)
 
@@ -32,9 +32,16 @@ only run during the build, and are neither modified nor shipped, are not distrib
    exception explicitly permits code that uses the platform to be released under any license. Any
    distributed build that includes platform components ships their license texts.
 
-4. **Enforcement.** The automated license check in the build covers runtime and production
-   dependencies, fails on any license outside the allow-list, and lists the Java platform as an
-   explicit exception. Test and build scopes are not checked.
+4. **The Electron runtime.** The desktop app ([ADR-0015](0015-desktop-app.md)) contains the runtime
+   of Electron. Electron itself is under MIT, but its Chromium and FFmpeg contain code under the LGPL.
+   The runtime is allowed as an exception, on three conditions: it is the official build, unmodified;
+   its license files stay next to the app wherever the app is built or distributed; the README links
+   to the sources of Electron, Chromium and FFmpeg. The exception covers the runtime only, not other
+   dependencies of the app.
+
+5. **Enforcement.** The automated license check in the build covers runtime and production
+   dependencies, fails on any license outside the allow-list, and lists the Java platform and the
+   Electron runtime as explicit exceptions. Test and build scopes are not checked.
 
 ## Consequences
 
@@ -42,6 +49,8 @@ only run during the build, and are neither modified nor shipped, are not distrib
 - Moving a dependency from a test scope to a runtime scope is a licensing decision: the check will
   catch a copyleft license at that moment.
 - Copyleft source code is never copied into the repository, whatever it is used for.
+- The npm package `electron` declares only MIT, so the check cannot see the LGPL code inside the
+  runtime. The exception is written down here instead.
 
 ## Sources
 
@@ -52,3 +61,5 @@ Checked on 2026-10-27:
 - [ASF 3rd Party License Policy](https://www.apache.org/legal/resolved.html): *"using a GPL'ed tool
   during the build is okay, but including GPL'ed source code is not"*.
 - [OpenJDK: GPLv2 with the Classpath Exception](https://openjdk.org/legal/gplv2+ce.html).
+- [Electron 45.8.2](https://github.com/electron/electron/releases/tag/v45.8.2): `LICENSE` and
+  `LICENSES.chromium.html` in the archive of the runtime (checked on 2026-12-20).

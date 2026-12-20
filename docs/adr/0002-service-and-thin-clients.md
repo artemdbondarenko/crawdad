@@ -3,6 +3,7 @@
 - **Status:** Accepted; decision 5 refined by [ADR-0006](0006-tls-on-private-network-addresses.md)
   and [ADR-0014](0014-folder-trust.md),
   decision 3 by [ADR-0010](0010-client-ui-widgets-layouts-styles.md)
+  and [ADR-0015](0015-desktop-app.md)
 - **Date:** 2026-10-26
 
 ## Context
@@ -38,7 +39,7 @@ licenses.
    - a phone client may be a simplified one: the conversation and links that open individual files.
 
    How each client is packaged (browser or PWA, Tauri, or another wrapper) is decided when that
-   client is built.
+   client is built. The desktop app is a thin Electron shell: [ADR-0015](0015-desktop-app.md).
 
 4. **Protocol.** WebSocket with JSON messages and an explicit message schema, compressed with
    `permessage-deflate`. Heavy data, such as diffs and file contents, is fetched on demand, so a

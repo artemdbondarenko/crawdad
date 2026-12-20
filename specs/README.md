@@ -81,6 +81,9 @@ the same pull request.
 - [The Markdown of answers](markdown.md) — the one Markdown dialect of the answers of every agent:
   the constructs it holds and how it differs from CommonMark, which addresses become links, writing
   text into a code span, its limits, its versions and how a client learns the version of a session.
+- [The desktop app](desktop-app.md) — the client page in a window of its own: which address the app
+  opens, what it shows when it cannot open it, what the page may do in its window, the check of the
+  owner of the port, certificates, building and installing the app.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; the device
   key in a cookie; the device check; the pairing screen of the client.
 - [Owner's commands](owner-commands.md) — how the owner's commands reach the service and who may use
