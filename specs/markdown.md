@@ -310,9 +310,9 @@ And these inline links are text whatever their destination:
 | String | Code span |
 |---|---|
 | `/home/owner/a.txt` | `` `/home/owner/a.txt` `` |
-| ``a`b`` (one backtick inside) | ` ``a`b`` ` |
-| ``a``b`` (two backticks inside) | ` ```a``b``` ` |
-| `` `a `` (begins with a backtick) | ` `` `a `` ` (a space after the opening delimiter and before the closing one) |
+| ``a`b`` (one backtick inside) | ``` ``a`b`` ``` |
+| `a``b` (two backticks inside) | ` ```a``b``` ` |
+| `` `a `` (begins with a backtick) | ``` `` `a `` ``` (a space after the opening delimiter and before the closing one) |
 | ` a` (begins with a space) | `` `  a ` `` |
 | `a(b)[c]` | `` `a(b)[c]` `` |
 | `a` + line ending + `b` | cannot be written |

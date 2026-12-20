@@ -77,6 +77,14 @@ export {
 
 export { ChatRegistry, type ChatList, type ChatSort } from "./chats";
 
+export {
+  MARKDOWN_VERSIONS,
+  parseAnswer,
+  webAddress,
+  type MarkdownBlock,
+  type MarkdownInline,
+} from "./markdown";
+
 export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 export {
