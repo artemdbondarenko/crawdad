@@ -171,6 +171,7 @@ function mount(): void {
   reloads = 0;
   mountPage(root, BUILTIN_LAYOUT, {
     connection,
+    buttonPauseMs: 0,
     fetch: pairing.fetch,
     reload: () => {
       reloads++;
@@ -696,6 +697,22 @@ describe("tool calls, requests and Stop", () => {
 
     optionButtons()[0]?.click();
 
+    expect(connection.answers).toEqual([["r1", "allow"]]);
+  });
+
+  it("UI-39: a request drawn again as its answer grows goes on with the time of its buttons", async () => {
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 50, reload: () => {} });
+    const show = (text: string) =>
+      connection.change({ state: "connected", entries: [answer([request()], { text })] });
+
+    show("a");
+    optionButtons()[0]?.click();
+    expect(connection.answers).toEqual([]);
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    show("ab");
+    optionButtons()[0]?.click();
     expect(connection.answers).toEqual([["r1", "allow"]]);
   });
 

@@ -1,5 +1,6 @@
 import type { Conversation } from "@crawdad/shared";
 import { declinedElements, questionElements } from "./trust-question";
+import type { ButtonGuard } from "./guard";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /**
@@ -14,16 +15,20 @@ export class ComposerWidget extends Widget {
 
   private readonly question = this.ownerDocument.createElement("section");
   private connection: ChatConnection | undefined;
+  private guard: ButtonGuard | undefined;
   /** The owner does not trust the folder; the question is folded until they ask for it (`UI-36`). */
   private declined = false;
   private drawn = "";
+  /** Counts the drawings of the question: what it asks has changed each time. */
+  private drawings = 0;
   /** The visit to a chat that the text in the field was typed in. */
   private visit: number | undefined;
   /** The last text that came back and is in the field again. */
   private returned = 0;
 
-  protected build({ connection }: WidgetContext): void {
+  protected build({ connection, guard }: WidgetContext): void {
     this.connection = connection;
+    this.guard = guard;
     this.question.dataset["role"] = "trust";
     this.question.setAttribute("aria-label", "Trust in the folder");
     const { form, input, send, stop } = this;
@@ -34,10 +39,12 @@ export class ComposerWidget extends Widget {
     input.setAttribute("aria-label", "Message");
     send.type = "submit";
     send.textContent = "Send";
+    guard.hold(send, "send");
     // UI-15: shown while an answer is under way and the agent can stop it.
     stop.type = "button";
     stop.dataset["role"] = "stop";
     stop.textContent = "Stop";
+    guard.hold(stop, "stop");
     stop.addEventListener("click", () => connection.stop());
     form.append(input, send, stop);
 
@@ -85,6 +92,7 @@ export class ComposerWidget extends Widget {
     const drawing = JSON.stringify([trust, this.declined]);
     if (drawing === this.drawn) return;
     this.drawn = drawing;
+    const key = `trust ${++this.drawings}`;
     const doc = this.ownerDocument;
     if (trust === undefined) {
       this.question.replaceChildren();
@@ -96,6 +104,7 @@ export class ComposerWidget extends Widget {
           trust: () => this.connection?.giveTrust(),
           decline: () => this.decline(true),
           askAgain: () => this.connection?.askAgain(),
+          hold: (trust) => this.guard?.hold(trust, key),
         }),
       );
     }

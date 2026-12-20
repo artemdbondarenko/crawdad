@@ -95,7 +95,7 @@ describe("scripts write no styles", () => {
     const root = document.createElement("div");
     document.body.replaceChildren(root);
     const connection = new FakeConnection();
-    mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+    mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 0, reload: () => {} });
     const request: RequestItem = {
       kind: "request",
       requestId: "r1",

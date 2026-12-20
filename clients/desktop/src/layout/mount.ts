@@ -1,4 +1,5 @@
 import { appTitle, type PairFetch } from "@crawdad/shared";
+import { ButtonGuard } from "../widgets/guard";
 import { defineWidgets, WIDGETS } from "../widgets/registry";
 import {
   PAIRING_STATES,
@@ -16,6 +17,8 @@ export interface PageOptions {
   readonly reload?: () => void;
   /** Evaluates the media of a variant (`LAYOUT-4`); `window.matchMedia` by default. */
   readonly matchMedia?: (query: string) => MediaQueryList;
+  /** How long a new or moved button does nothing (`UI-39`); half a second by default. */
+  readonly buttonPauseMs?: number;
 }
 
 /** The containers of one slot with sub-screens, and the widgets of each (`LAYOUT-5`). */
@@ -39,11 +42,19 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   doc.title = appTitle("desktop");
 
   const { connection } = options;
+  const guard = new ButtonGuard(view ?? window, options.buttonPauseMs);
   const context: WidgetContext = {
     connection,
     fetch: options.fetch,
+    guard,
     reload: options.reload ?? (() => view?.location.reload()),
   };
+
+  // Whatever moves a button changes the size of a widget or of the window.
+  const resized =
+    view && "ResizeObserver" in view ? new view.ResizeObserver(() => guard.changed()) : undefined;
+  resized?.observe(root);
+  view?.addEventListener("resize", () => guard.changed());
 
   const made = new Map<WidgetId, Widget>();
   const widget = (id: WidgetId): Widget => {
@@ -53,6 +64,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
       element.context = context;
       element.dataset["widget"] = id;
       made.set(id, element);
+      resized?.observe(element);
     }
     return element;
   };
@@ -131,6 +143,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   build();
   for (const query of queries) query?.addEventListener("change", build);
   connection.subscribe((conversation) => {
+    guard.changed();
     const shown = PAIRING_STATES.has(conversation.state);
     if (shown === pairingShown) return;
     pairingShown = shown;
