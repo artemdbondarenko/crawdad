@@ -14,9 +14,68 @@ li[data-kind] {
 /* UI-19: the label of the kind stands on its own line, and every kind has a border of its own. */
 [data-role="kind-label"] {
   display: block;
+  width: fit-content;
   color: var(--cd-color-muted);
   font-size: calc(var(--cd-font-size) * 0.8);
   font-weight: bold;
+  /* A plate no text of an answer can make: rendered content has no border or background of this kind. */
+  background: var(--cd-color-surface);
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: 0 calc(var(--cd-space) / 2);
+}
+
+/* STYLE-5: the rendered text of an answer. Blocks keep the line breaks of the entry (UI-17). */
+li[data-kind="agent"] :is(p, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+  margin: calc(var(--cd-space) / 2) 0;
+}
+
+/* Headings are restrained: bold and only a little larger than the text. */
+li[data-kind="agent"] :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--cd-font-size);
+  font-weight: bold;
+}
+
+li[data-kind="agent"] h1 {
+  font-size: calc(var(--cd-font-size) * 1.2);
+}
+
+li[data-kind="agent"] h2 {
+  font-size: calc(var(--cd-font-size) * 1.1);
+}
+
+li[data-kind="agent"] :is(ul, ol) {
+  padding-left: calc(var(--cd-space) * 3);
+}
+
+li[data-kind="agent"] li > p {
+  margin: 0;
+}
+
+li[data-kind="agent"] blockquote {
+  margin-left: 0;
+  padding-left: var(--cd-space);
+  border-left: calc(var(--cd-border-width) * 2) solid var(--cd-color-border);
+  color: var(--cd-color-muted);
+}
+
+li[data-kind="agent"] code {
+  font-family: var(--cd-font-mono);
+}
+
+/* UI-17: long lines of code wrap as well; nothing scrolls sideways. */
+li[data-kind="agent"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--cd-space);
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-surface);
+}
+
+/* MD-10: whatever the text of a link holds, the address after it reads as it is. */
+li[data-kind="agent"] a {
+  unicode-bidi: isolate;
+  color: var(--cd-color-accent);
 }
 
 li[data-kind="user"] {

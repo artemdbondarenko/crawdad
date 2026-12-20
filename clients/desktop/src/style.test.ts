@@ -234,6 +234,27 @@ describe("the page CSS", () => {
     expect(own.toString()).toMatch(/border-right:[^;]*var\(--cd-color-user\)/);
   });
 
+  it("UI-19: the label of a kind is a plate that no rendered text of an answer has", () => {
+    const label = ruleFor(sheets, '[data-role="kind-label"]').toString();
+    expect(label).toContain("background: var(--cd-color-surface)");
+    expect(label).toMatch(/border: var\(--cd-border-width\) solid/);
+    // Code in a line, the one inline element that could sit alone on a line, has no plate of its own.
+    const plates = allRules(sheets).filter(
+      (rule) =>
+        /(^|[\s>(,])code\b/.test(rule.selector) && /background|border:/.test(rule.toString()),
+    );
+    expect(plates.map((rule) => rule.selector)).toEqual([]);
+  });
+
+  it("UI-17, STYLE-5: code of an answer wraps, and a link keeps the direction of its address", () => {
+    const pre = ruleFor(sheets, 'li[data-kind="agent"] pre').toString();
+    expect(pre).toContain("white-space: pre-wrap");
+    expect(pre).toContain("overflow-wrap: anywhere");
+    expect(ruleFor(sheets, 'li[data-kind="agent"] a').toString()).toContain(
+      "unicode-bidi: isolate",
+    );
+  });
+
   it("UI-41: Trust and the confirmation of a free mode look different from what declines", () => {
     for (const [yes, no] of [
       ["trust-give", "trust-decline"],
