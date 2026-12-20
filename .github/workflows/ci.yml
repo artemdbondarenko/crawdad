@@ -32,3 +32,16 @@ jobs:
       # Builds and checks everything: tests, coverage, licenses, lint, client builds (ADR-0004).
       - name: Build and verify
         run: ./mvnw -B -ntp verify
+
+      # Ubuntu denies the sandbox of Chromium to programs without an AppArmor profile. This machine is
+      # thrown away after the job, so the limit is lifted for all of it; never do that elsewhere.
+      - name: Let the desktop app use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Pairs the test build of the desktop app with the service and the agent `fake` (ADR-0015).
+      - name: Try the desktop app
+        timeout-minutes: 5
+        run: |
+          export PATH="$PWD/clients/node:$PATH"
+          cd clients
+          node node/node_modules/pnpm/bin/pnpm.mjs --filter @crawdad/desktop-shell smoke
