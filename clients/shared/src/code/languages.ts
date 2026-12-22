@@ -122,9 +122,11 @@ export const CODE_LANGUAGES: readonly CodeLanguage[] = [
     names: ["python", "py", "python3"],
     grammar: python,
     signs: [
-      { line: /^\s*(async )?def \w+\(.*\).*:\s*$/ },
+      // These two are found in no other language here, while types in them look like TypeScript or YAML.
+      { line: /^\s*(async )?def \w+\(.*\).*:(\s|$)/, weight: 4 },
+      { line: /^\s*class \w+(\(.*\))?:(\s|$)/, weight: 4 },
       { line: /^\s*(from [\w.]+ )?import [\w., *]+$/ },
-      { line: /^\s*(if|for|while|with|elif|else|try|except|class)\b.*:\s*$/ },
+      { line: /^\s*(if|for|while|with|elif|else|try|except)\b.*:\s*$/ },
       { line: /\bself\.|\bprint\(|__\w+__|\bNone\b|\bTrue\b/ },
       { line: /\[.+ for \w+ in .+\]/ },
     ],
