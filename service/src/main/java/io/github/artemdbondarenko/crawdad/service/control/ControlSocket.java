@@ -436,7 +436,18 @@ public final class ControlSocket implements Closeable {
             }
             name = valid.get();
         }
-        Issued issued = codes.issue(name);
+        // A device list that held devices, none of them active, has nobody to confirm a new one (PAIRCMD-11).
+        if (devices.everHeld() && !devices.hasActive()) {
+            send(channel, error("no_confirmer"));
+            return;
+        }
+        Issued issued;
+        try {
+            issued = codes.issue(name);
+        } catch (PairingCodes.WaitOpenException e) {
+            send(channel, error("pairing_pending"));
+            return;
+        }
         ObjectNode first = JSON.createObjectNode();
         first.put("code", issued.code());
         first.put("expires_in", issued.expiresIn().toSeconds());
@@ -448,12 +459,21 @@ public final class ControlSocket implements Closeable {
 
         // The outcome is the waiter's own copy: cancelling it leaves the code and its other waiters alone.
         CompletableFuture<PairingOutcome> outcome = issued.outcome();
+        CompletableFuture<String> waitStarted = issued.waitStarted();
         Thread.ofVirtual().name("crawdad-control-hangup").start(() -> {
             awaitHangUp(channel);
             outcome.cancel(false);
+            waitStarted.cancel(false);
         });
         PairingOutcome ended;
         try {
+            // A wait for a confirmation always starts before it ends, so its line comes first.
+            CompletableFuture.anyOf(outcome, waitStarted).join();
+            if (waitStarted.isDone() && !waitStarted.isCancelled() && !outcome.isDone()) {
+                ObjectNode waiting = JSON.createObjectNode();
+                waiting.putObject("waiting").put("address", waitStarted.join());
+                send(channel, waiting);
+            }
             ended = outcome.join();
         } catch (CancellationException e) {
             return;

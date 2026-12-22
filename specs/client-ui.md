@@ -398,4 +398,3 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PAGE-2` | There is no waiting screen in `pairing` and no widget `pairing-request`, and the built-in layout does not place one. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

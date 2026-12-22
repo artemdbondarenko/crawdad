@@ -18,6 +18,7 @@ import { PAUSE_MS } from "./guard";
 import type { ChatConnection } from "./widget";
 
 class FakeConnection implements ChatConnection {
+  readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   readonly sent: string[] = [];
   conversation: Conversation = {

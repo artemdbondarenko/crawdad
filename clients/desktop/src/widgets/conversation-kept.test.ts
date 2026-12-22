@@ -14,6 +14,7 @@ const yes = (): boolean => true;
 
 /** Plays the connection: the page only listens to it, and its answers to requests are recorded. */
 class FakeConnection implements ChatConnection {
+  readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   readonly answers: string[] = [];
   conversation: Conversation = {

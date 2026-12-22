@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.service;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
@@ -219,12 +220,14 @@ public final class CrawdadServer {
     private final ConnectionRegistry connections;
     private final Chats chats;
     private final Heartbeat heartbeat;
+    private final PairingCodes codes;
     private final WarningAggregator refusals = new WarningAggregator(LOG);
 
     private CrawdadServer(Server server, ServerConnector loopback, Network network, AgentAdapter adapter,
             NewChatMode newChats, FolderTrust trust, ChatStores stores, DeviceRegistry devices,
-            ConnectionRegistry connections, Heartbeat heartbeat) {
+            ConnectionRegistry connections, Heartbeat heartbeat, PairingCodes codes) {
         this.server = server;
+        this.codes = codes;
         this.loopback = loopback;
         this.network = network;
         this.newChats = newChats;
@@ -394,7 +397,7 @@ public final class CrawdadServer {
             network = addNetwork(server, config, certificate.get());
         }
         CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, newChats, trust, stores,
-                devices, connections, heartbeat);
+                devices, connections, heartbeat, codes);
         ResourceHandler files = new ResourceHandler();
         Resource root = ResourceFactory.of(files).newClassLoaderResource(staticRoot);
         if (root == null || !root.exists()) {
@@ -418,7 +421,8 @@ public final class CrawdadServer {
         // Pairing answers carry the security headers of the page too. Every other GET passes the Host check
         // (HTTP-5) before it reaches the files and the UI packages.
         SpeechHandler recordings = new SpeechHandler(new PairingHandler(
-                new HostCheck(uiPackages, crawdad::siteFor), codes, devices, crawdad::siteFor),
+                new HostCheck(uiPackages, crawdad::siteFor), codes, devices, crawdad::siteFor,
+                crawdad::askToConfirm),
                 speech, devices, crawdad::siteFor);
         webSocket.setHandler(new SecurityHeaders(recordings));
         server.setHandler(webSocket);
@@ -717,7 +721,7 @@ public final class CrawdadServer {
                 device = found.get().device();
                 recordLogin(device, address, request.getHeaders().get(HttpHeader.USER_AGENT));
                 endpoint = new Endpoint(chats, newChats, this::setNewChatMode, folder, connections,
-                        device, server.getScheduler(), heartbeat);
+                        device, server.getScheduler(), heartbeat, this::answerToConfirm);
                 connections.register(device.id(), endpoint);
             }
         }
@@ -765,6 +769,54 @@ public final class CrawdadServer {
         endpoints().stream().filter(endpoint -> !devices.isActive(endpoint.device.id())).forEach(Endpoint::revoke);
         resetModes(revokedAt);
         folder.takeBackAll();
+        // A wait for a confirmation needs somebody to confirm (PAIR-18).
+        if (!devices.hasActive()) {
+            codes.noConfirmer();
+        }
+    }
+
+    /**
+     * Asks every connection of an active device open now to confirm the new device of {@code confirmation}, and tells
+     * them how the wait ended; tells every connection of an active device when the device is paired.
+     */
+    private void askToConfirm(PairingHandler.Confirmation confirmation) {
+        PairingCodes.Attempt.Waiting waiting = confirmation.waiting();
+        String userAgent = confirmation.userAgent() == null || confirmation.userAgent().isEmpty() ? null
+                : LogText.safe(confirmation.userAgent());
+        ProtocolMessage.PairingRequest request = new ProtocolMessage.PairingRequest(waiting.requestId(),
+                LogText.safe(confirmation.name()), LogText.safe(waiting.address()), userAgent, waiting.check(),
+                Math.toIntExact(Math.max(0, waiting.expiresIn().toSeconds())));
+        List<Endpoint> asked = activeEndpoints();
+        asked.forEach(endpoint -> endpoint.send(request));
+        confirmation.ended().thenAccept(ended -> {
+            String device = switch (waiting.decision().getNow(null)) {
+                case PairingCodes.Decision.Confirmed confirmed when ended.outcome().equals("confirmed") ->
+                        confirmed.device();
+                case PairingCodes.Decision.Declined declined -> declined.device();
+                case null, default -> null;
+            };
+            ProtocolMessage.PairingClosed closed =
+                    new ProtocolMessage.PairingClosed(waiting.requestId(), ended.outcome(), device);
+            asked.forEach(endpoint -> endpoint.send(closed));
+            if (ended.outcome().equals("confirmed")) {
+                ProtocolMessage.PairingNotice notice = new ProtocolMessage.PairingNotice(LogText.safe(ended.name()),
+                        LogText.safe(waiting.address()), Instant.now().toString());
+                activeEndpoints().forEach(endpoint -> endpoint.send(notice));
+            }
+        });
+    }
+
+    /** The answer of a connection of {@code device}; it counts only while the device is active. */
+    private boolean answerToConfirm(Device device, String requestId, boolean confirm) {
+        synchronized (devices) {
+            return devices.isActive(device.id()) && codes.answer(requestId, confirm, device.id(), device.name());
+        }
+    }
+
+    private List<Endpoint> activeEndpoints() {
+        synchronized (devices) {
+            return endpoints().stream().filter(endpoint -> devices.isActive(endpoint.device.id())).toList();
+        }
     }
 
     /** Everyone is told that the folder became trusted or untrusted; without the trust no session goes on. */
@@ -868,6 +920,7 @@ public final class CrawdadServer {
         private final Device device;
         private final Scheduler scheduler;
         private final Heartbeat heartbeat;
+        private final ClientConnection.PairingAnswers pairingAnswers;
         /** Null until open; guarded by {@code this}, like the fields up to {@link #idleCheck}. */
         private Session session;
         private PendingClose pendingClose;
@@ -889,7 +942,9 @@ public final class CrawdadServer {
 
         Endpoint(Chats chats, NewChatMode newChats,
                 BiFunction<Device, String, Optional<String>> setNewChatMode, FolderGate folder,
-                ConnectionRegistry connections, Device device, Scheduler scheduler, Heartbeat heartbeat) {
+                ConnectionRegistry connections, Device device, Scheduler scheduler, Heartbeat heartbeat,
+                ClientConnection.PairingAnswers pairingAnswers) {
+            this.pairingAnswers = pairingAnswers;
             this.chats = chats;
             this.newChats = newChats;
             this.setNewChatMode = setNewChatMode;
@@ -917,7 +972,8 @@ public final class CrawdadServer {
             }
             connection = new ClientConnection(chats, newChats, modeId -> setNewChatMode.apply(device, modeId),
                     folder, device, text -> session.sendText(text,
-                            org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)));
+                            org.eclipse.jetty.websocket.api.Callback.from(() -> {}, Endpoint::logSendFailure)),
+                    pairingAnswers);
             converse(connection::open);
         }
 
@@ -946,6 +1002,14 @@ public final class CrawdadServer {
             ClientConnection open = connection;
             if (open != null) {
                 open.trustChanged(trusted);
+            }
+        }
+
+        /** Nothing to tell before the connection opens: what is told before that is not for it. */
+        private void send(ProtocolMessage message) {
+            ClientConnection open = connection;
+            if (open != null) {
+                open.send(message);
             }
         }
 

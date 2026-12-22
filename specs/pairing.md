@@ -409,8 +409,3 @@ The `error` values are part of the contract. All bodies are JSON (`application/j
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PAIR-6`, `PAIR-16`–`PAIR-19`, `PAIR-22` | A valid code pairs a device at once, with no confirmation, and the answer of `POST /pair` never waits. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
-| `PAIR-8`, `PAIR-20` | The body is `{"code":"<code>"}` only; a body with `check` is a wrong attempt. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
-| `PAIR-13` | There is no wait to keep. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
-| `PAIR-21` | A pairing is written to the log as soon as the code is exchanged, with no outcome. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
-| `SCREEN-5`–`SCREEN-8` | The client sends no check value, shows no waiting screen, and says that the service refused the pairing on any `403`. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

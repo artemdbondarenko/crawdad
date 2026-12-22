@@ -151,6 +151,38 @@ service uses. Fix that before you go on. Then remove the old root from every dev
 and check the new one as above. The service never replaces an unusable root by itself: it stops
 with a message that names the directory to delete.
 
+## Pairing a second device
+
+Only the first device the service ever has is paired by the code alone. Every device after it, also one
+paired again after all the others were revoked, needs the code and a confirmation on a device that is
+paired already. A code read over your shoulder is then not enough to pair a stranger's phone.
+
+1. Open Crawdad on a paired device, such as the laptop, and keep it open.
+2. Run `$CRAWDAD pair` on the machine and enter the code on the new device. After a second the new
+   device shows a check value of four letters, such as `KXRT`, and waits.
+3. The open client on the paired device shows a request: the name of the new device, its browser, the
+   address it came from and the check value. Confirm only when the check value is the one on the screen
+   of the device in your hands. A page opened before the service was updated does not show the request;
+   reload it.
+4. The new device is paired once you confirm, and every open client shows that it was. If you decline,
+   or nobody answers before the five minutes of the code are over, the new device is not paired, and you
+   run `$CRAWDAD pair` again.
+
+While a new device waits, `$CRAWDAD pair` gives no new code. When every device is revoked, it gives no code
+at all: nobody is left to confirm. Then reset the device list by hand, as below.
+
+## Starting over with no device
+
+When no paired device is left, or you no longer trust any of them, make the next device the first one
+again:
+
+1. Stop the agents that run on the machine, then stop the service.
+2. Delete `devices.json` from the data directory of the service, `$XDG_DATA_HOME/crawdad/` (by default
+   `~/.local/share/crawdad/`).
+3. Start the service. It puts every chat and new chats back to a mode that asks before it acts, and
+   takes back the trust given to the working folder.
+4. Pair the device you have in your hands first: it is paired by the code alone.
+
 ## If a phone is lost
 
 1. Remove the phone from the tailnet: in the Tailscale admin console, on the **Machines** page, open
@@ -165,3 +197,6 @@ with a message that names the directory to delete.
 
    `revoke` closes the open connections of that device at once. The device then shows
    "This device was unpaired". `devices --all` also lists revoked devices with the date of revocation.
+
+   Revoke the lost device first, before anything else: until then it can confirm a new device. When it
+   was your last paired device, start over as [above](#starting-over-with-no-device).

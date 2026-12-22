@@ -49,6 +49,10 @@ class FakeConnection implements ChatConnection {
     return true;
   }
 
+  answerPairing(): boolean {
+    return true;
+  }
+
   setMode(): boolean {
     return true;
   }
@@ -87,20 +91,31 @@ class FakeConnection implements ChatConnection {
 /** Plays `POST /pair`: records each request and answers when the test says so. */
 class FakePairing {
   readonly codes: string[] = [];
+  readonly checks: string[] = [];
   private answer: ((response: PairResponse) => void) | undefined;
   private fail: ((error: Error) => void) | undefined;
 
   readonly fetch = (_url: string, init: RequestInit): Promise<PairResponse> => {
-    this.codes.push((JSON.parse(init.body as string) as { code: string }).code);
+    const body = JSON.parse(init.body as string) as { code: string; check: string };
+    this.codes.push(body.code);
+    this.checks.push(body.check);
     return new Promise((resolve, reject) => {
       this.answer = resolve;
       this.fail = reject;
     });
   };
 
-  async respond(status: number): Promise<void> {
-    this.answer?.({ status });
+  async respond(status: number, error?: string): Promise<void> {
+    this.answerNow(status, error);
     await settled();
+  }
+
+  /** Answers without waiting for the page, for tests whose clock stands still. */
+  answerNow(status: number, error?: string): void {
+    this.answer?.({
+      status,
+      json: () => Promise.resolve(error === undefined ? {} : { error }),
+    });
   }
 
   async goOffline(): Promise<void> {
@@ -130,6 +145,7 @@ const pairingForm = () => find<HTMLFormElement>("[data-role=pairing]");
 const codeField = () => find<HTMLInputElement>("[data-role=pairing] input[name=code]");
 const pairButton = () => find<HTMLButtonElement>("[data-role=pairing] button[type=submit]");
 const pairingError = () => find<HTMLElement>("[data-role=pairing-error]");
+const pairingWait = () => find<HTMLElement>("[data-role=pairing-wait]");
 const chatForm = () => find<HTMLFormElement>("[data-role=chat]");
 const newChat = () => find<HTMLButtonElement>("[data-role=new-chat]");
 
@@ -1157,7 +1173,7 @@ describe("tool calls, requests and Stop", () => {
     expect(input().placeholder).toBe("");
   });
 
-  it("UIPKG-9, UI-40: default has New chat with the list, the title with the state, and the field at the bottom", () => {
+  it("UIPKG-9, UI-40, UI-52: default has New chat with the list, the title with the state, a request to confirm above the conversation, and the field at the bottom", () => {
     connection.change({ state: "connected" });
     const shown = (slot: string) =>
       [...root.querySelectorAll<HTMLElement>(`[data-slot=${slot}] [data-widget]`)]
@@ -1166,7 +1182,7 @@ describe("tool calls, requests and Stop", () => {
     expect(["head", "side", "main", "foot"].map(shown)).toEqual([
       ["chat-name", "status"],
       ["new-chat", "chat-list"],
-      ["conversation"],
+      ["pairing-request", "conversation"],
       ["mode", "composer"],
     ]);
     connection.change({ state: "unpaired" });
@@ -1310,6 +1326,98 @@ describe("pairing screen", () => {
     expect(pairingError().textContent).toBe("Could not reach the service");
     expect(connection.started).toBe(0);
   });
+
+  it("SCREEN-6: sends a new check value of four capital letters with each press", async () => {
+    connection.change({ state: "unpaired" });
+    codeField().value = "123456";
+
+    pairButton().click();
+    await pairing.respond(401);
+    pairButton().click();
+    await pairing.respond(401);
+
+    expect(pairing.checks).toHaveLength(2);
+    expect(pairing.checks[0]).toMatch(/^[A-Z]{4}$/);
+    expect(pairing.checks[1]).toMatch(/^[A-Z]{4}$/);
+    expect(pairing.checks[1]).not.toBe(pairing.checks[0]);
+  });
+
+  it("SCREEN-7: shows the check value and what it waits for when no answer comes within a second", async () => {
+    vi.useFakeTimers();
+    try {
+      connection.change({ state: "unpaired" });
+      codeField().value = "123456";
+
+      pairButton().click();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(pairingWait().hidden).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+
+      const check = pairing.checks[0] ?? "";
+      expect(pairingWait().hidden).toBe(false);
+      expect(find("[data-role=pairing-wait] [data-role=pairing-check]").textContent).toBe(check);
+      expect(pairingWait().textContent).toContain("paired device");
+      expect(pairingWait().textContent).toContain("five minutes");
+      // No countdown: nothing on the screen changes as time goes by, and the code is not sent again.
+      const shown = pairingWait().textContent;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(pairingWait().textContent).toBe(shown);
+      expect(pairing.codes).toEqual(["123456"]);
+      expect(codeField().hidden).toBe(true);
+
+      pairing.answerNow(204);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reloads).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("SCREEN-7: shows no waiting screen when the answer comes within a second", async () => {
+    vi.useFakeTimers();
+    try {
+      connection.change({ state: "unpaired" });
+      codeField().value = "123456";
+
+      pairButton().click();
+      await vi.advanceTimersByTimeAsync(500);
+      pairing.answerNow(401);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(pairingWait().hidden).toBe(true);
+      expect(pairingError().textContent).toBe("Invalid or expired code");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["declined", "Pairing was declined on a paired device"],
+    ["not_confirmed", "Pairing was not confirmed in time"],
+  ])(
+    "SCREEN-8: after the wait says what 403 %s means and keeps the screen",
+    async (error, text) => {
+      vi.useFakeTimers();
+      try {
+        connection.change({ state: "unpaired" });
+        codeField().value = "123456";
+        pairButton().click();
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        pairing.answerNow(403, error);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(pairingWait().hidden).toBe(true);
+        expect(codeField().hidden).toBe(false);
+        expect(pairingError().textContent).toBe(text);
+        expect(pairButton().disabled).toBe(false);
+        expect(pairing.codes).toEqual(["123456"]);
+        expect(reloads).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("SCREEN-3: asks for the code instead of sending an empty one", () => {
     connection.change({ state: "unpaired" });

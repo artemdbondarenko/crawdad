@@ -23,7 +23,7 @@
     },
     "WidgetId": {
       "description": "A widget the client has (PAGE-2).",
-      "enum": ["title", "status", "new-chat", "pairing", "conversation", "mode", "composer", "chat-list", "chat-name"]
+      "enum": ["title", "status", "new-chat", "pairing", "conversation", "mode", "composer", "chat-list", "chat-name", "pairing-request"]
     },
     "Widgets": {
       "type": "array",

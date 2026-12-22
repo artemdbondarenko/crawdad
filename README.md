@@ -98,7 +98,9 @@ SHA-256 of that archive. The app is not published as a download.
 The app opens `http://127.0.0.1:8460/`. For another address start it with `--address <address>`, or put
 `{"address": "https://<name>:8460/"}` into `~/.config/crawdad-desktop/settings.json`
 (`%APPDATA%\crawdad-desktop\` on Windows, `~/Library/Application Support/crawdad-desktop/` on macOS).
-Pair it like a browser: it is a device of its own, named `Crawdad on <system>`.
+Pair it like a browser: it is a device of its own, named `Crawdad on <system>`. Every device but the first
+needs a confirmation on a device that is paired already
+([Pairing a second device](docs/remote-access.md#pairing-a-second-device)).
 
 - The app does not update itself. From 8 weeks after a build it reminds you to update Electron and build
   it again.

@@ -10,6 +10,7 @@ export type ChatConnection = Pick<
   | "send"
   | "start"
   | "answer"
+  | "answerPairing"
   | "stop"
   | "setMode"
   | "setNewChatMode"

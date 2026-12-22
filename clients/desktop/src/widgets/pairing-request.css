@@ -1,0 +1,62 @@
+/*
+ * The request to confirm a new device and the notice that one was paired. Like every widget it takes its values from
+ * the tokens of base (STYLE-3).
+ */
+
+/* UI-41: the request stands out from the page; nothing drawn in it may cover what is around it. */
+[data-role="pairing-request"] {
+  border: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
+  background: var(--cd-color-request-bg);
+  border-radius: var(--cd-radius);
+  margin: var(--cd-space) 0;
+  padding: var(--cd-space);
+  overflow-wrap: anywhere;
+  contain: paint;
+}
+
+[data-role="pairing-request"] p {
+  margin: calc(var(--cd-space) / 2) 0;
+}
+
+[data-role="pairing-request-title"] {
+  font-weight: bold;
+}
+
+[data-role="pairing-request-name"],
+[data-role="pairing-request-agent"] {
+  white-space: pre-wrap;
+}
+
+[data-role="pairing-request-check"] {
+  font-family: var(--cd-font-mono);
+  letter-spacing: 0.2em;
+}
+
+[data-role="pairing-request-buttons"] button {
+  margin-right: var(--cd-space);
+}
+
+/* UI-41: the button that allows looks different from the one that declines. */
+[data-role="pairing-confirm"] {
+  background: var(--cd-color-allow);
+  border: var(--cd-border-width) solid var(--cd-color-allow);
+  color: var(--cd-color-bg);
+}
+
+[data-role="pairing-decline"] {
+  background: transparent;
+  border: var(--cd-border-width) solid var(--cd-color-reject);
+  color: var(--cd-color-fg);
+}
+
+[data-role="pairing-request-buttons"] button:disabled {
+  opacity: 0.5;
+}
+
+[data-role="pairing-notice"] {
+  border: var(--cd-border-width) solid var(--cd-color-fg);
+  border-radius: var(--cd-radius);
+  margin: var(--cd-space) 0;
+  padding: var(--cd-space);
+  overflow-wrap: anywhere;
+}

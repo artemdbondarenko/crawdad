@@ -43,7 +43,7 @@ final class Endpoints {
         Chats chats = chats(adapter, newChats, folder, InstantSource.system(),
                 task -> Thread.ofVirtual().start(task), CHAT);
         return new Endpoint(chats, newChats, (from, modeId) -> Optional.empty(), folder,
-                connections, device(deviceId, "laptop"), scheduler, heartbeat);
+                connections, device(deviceId, "laptop"), scheduler, heartbeat, (answering, requestId, confirm) -> false);
     }
 
     /** The id of a chat that is in the registry from the start. */

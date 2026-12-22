@@ -276,7 +276,7 @@ class KeepAliveTest {
                 HttpRequest.newBuilder(server.address().resolve("/pair"))
                         .header("Origin", "http://" + authority)
                         .POST(HttpRequest.BodyPublishers.ofString(
-                                "{\"code\":\"" + codes.issue(null).code() + "\"}"))
+                                "{\"code\":\"" + codes.issue(null).code() + "\",\"check\":\"KXRT\"}"))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(paired.statusCode()).isEqualTo(204);
