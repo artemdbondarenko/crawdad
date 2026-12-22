@@ -1,5 +1,12 @@
-import type { CodeBlock } from "@crawdad/shared";
+import {
+  CODE_LANGUAGES,
+  namedLanguage,
+  PLAIN_TEXT,
+  type CodeBlock,
+  type CodeLanguage,
+} from "@crawdad/shared";
 import { ShownCode } from "./code-lines";
+import { BlockColours, HighlightQueue, type TextWork } from "./highlighter";
 import { examineCode, type ExaminedCode } from "./invisible";
 import { place, setText } from "./place";
 import { mark } from "./widgets/marks";
@@ -11,6 +18,8 @@ export interface CodeTools {
   /** Whether the device has a pointer that hovers. */
   hovers(): boolean;
   later(run: () => void, ms: number): void;
+  /** Colours the blocks of the page. */
+  readonly highlights: HighlightQueue;
   /** The owner folded or unfolded a block, which has moved what is after it. */
   folded(block: HTMLElement, folded: boolean): void;
 }
@@ -22,10 +31,12 @@ export type TextEnd = "growing" | "cut" | "whole";
 const COPIED_MS = 2000;
 
 export function browserTools(view: Window): Omit<CodeTools, "folded"> {
+  const later = (run: () => void, ms: number): void => void view.setTimeout(run, ms);
   return {
     copy: async (text) => view.navigator.clipboard.writeText(text),
     hovers: () => view.matchMedia("(any-hover: hover)").matches,
-    later: (run, ms) => view.setTimeout(run, ms),
+    later,
+    highlights: new HighlightQueue({ now: () => view.performance.now(), later }),
   };
 }
 
@@ -36,7 +47,7 @@ const SHORT_LINES = 25;
 let explained = 0;
 
 /**
- * A fenced block of code on the page (`UI-43`): a header with **Copy** and the code under it. It stays the same
+ * A fenced block of code on the page (`UI-43`): a header with its language and **Copy**, and the code under it. It stays the same
  * while its text grows, so that nothing of its state is lost (`UI-49`).
  */
 export class ShownCodeBlock {
@@ -49,19 +60,34 @@ export class ShownCodeBlock {
   private readonly strip: HTMLButtonElement;
   private readonly arrow: HTMLElement;
   private readonly more: HTMLButtonElement;
+  private readonly language: LanguageList;
+  private readonly colours: BlockColours;
+  /** The code as it is shown: without the blank lines at its end once it has ended. */
+  private text = "";
   private lines = 0;
   private unfolded = false;
 
   constructor(
     doc: Document,
     private readonly tools: CodeTools,
+    work: TextWork,
   ) {
     this.element = doc.createElement("div");
     this.element.dataset["role"] = "code-block";
+    this.colours = new BlockColours(
+      tools.highlights,
+      work,
+      () => this.element.isConnected,
+      () => this.showCode(),
+    );
+    this.language = new LanguageList(doc, (language) => {
+      this.colours.choose(language);
+      this.showCode();
+    });
     this.header = doc.createElement("div");
     this.header.dataset["role"] = "code-header";
     this.copy = new CopyButton(doc, tools);
-    this.header.append(this.copy.button, this.copy.explanation);
+    this.header.append(this.language.element, this.copy.button, this.copy.explanation);
     this.code = new ShownCode(doc);
     this.end = mark(doc, "code-end", "");
     this.arrow = mark(doc, "code-fold-arrow", "");
@@ -76,13 +102,20 @@ export class ShownCodeBlock {
     const { lines, blank } = linesOf(block.text);
     // UI-47: the blank lines at the end are a mark once no more code can follow them.
     const all = ended ? lines : [...lines, ...blank];
-    const code = this.code.update(all.join("\n"), all.length > SHORT_LINES);
+    this.text = all.join("\n");
+    this.lines = all.length;
+    this.language.name(block.language);
+    this.colours.want(this.text, this.language.current, !ended);
+    const code = this.showCode();
     this.end.hidden = !ended || blank.length === 0;
     setContent(this.end, this.end.hidden ? "" : `⏎ ×${blank.length}`);
     const incomplete = textEnd === "cut" && !block.closed && !block.ended;
     this.copy.update(code, ended ? copyWords(lines.length, incomplete) : undefined);
-    this.lines = all.length;
     this.showFold();
+  }
+
+  private showCode(): ExaminedCode {
+    return this.code.update(this.text, this.lines > SHORT_LINES, this.colours.pieces);
   }
 
   private showFold(): void {
@@ -115,6 +148,58 @@ export class ShownCodeBlock {
       this.tools.folded(this.element, !this.unfolded);
     });
     return button;
+  }
+}
+
+/** The list of languages in the header (`UI-44`). It stays the same element, open or not, as the block changes. */
+class LanguageList {
+  readonly element: HTMLSelectElement;
+  private readonly languages = [...CODE_LANGUAGES];
+  private chosen: CodeLanguage | undefined;
+  private named: CodeLanguage = PLAIN_TEXT;
+  /** The entry with the word of the agent that no language has. */
+  private word: HTMLOptionElement | undefined;
+
+  constructor(
+    private readonly doc: Document,
+    choose: (language: CodeLanguage) => void,
+  ) {
+    this.element = doc.createElement("select");
+    this.element.dataset["role"] = "code-language";
+    this.element.setAttribute("aria-label", "Language of the code");
+    this.element.append(...this.languages.map(({ title }) => this.option(title)));
+    this.element.addEventListener("change", () => {
+      this.chosen = this.languages[this.element.selectedIndex] ?? PLAIN_TEXT;
+      choose(this.chosen);
+    });
+  }
+
+  /** The language the owner chose, or else the one the agent named. */
+  get current(): CodeLanguage {
+    return this.chosen ?? this.named;
+  }
+
+  /** Takes the word of the info string, which may still grow. */
+  name(word: string | undefined): void {
+    const named = word === undefined ? PLAIN_TEXT : namedLanguage(word);
+    if (named.title === this.named.title) return;
+    this.named = named;
+    this.languages.length = CODE_LANGUAGES.length;
+    if (CODE_LANGUAGES.includes(named)) {
+      this.word?.remove();
+      this.word = undefined;
+    } else {
+      this.languages.push(named);
+      if (!this.word) this.element.append((this.word = this.option("")));
+      this.word.textContent = named.title;
+    }
+    this.element.selectedIndex = Math.max(0, this.languages.indexOf(this.current));
+  }
+
+  private option(title: string): HTMLOptionElement {
+    const option = this.doc.createElement("option");
+    option.textContent = title;
+    return option;
   }
 }
 

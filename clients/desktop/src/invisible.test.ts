@@ -65,3 +65,22 @@ describe("examineCode", () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });
+
+describe("highlighted code", () => {
+  it("UI-45, UI-46: a mark inside a piece stays a mark, a run of it is one, and nothing of the code is lost", () => {
+    const zero = "\u200b";
+    expect(
+      examineCode(`ab${zero}${zero}cd e`, [
+        { text: `ab${zero}`, kind: "string" },
+        { text: `${zero}c`, kind: "keyword" },
+        { text: "d" },
+      ]).pieces,
+    ).toEqual([
+      { kind: "text", text: "ab", token: "string" },
+      { kind: "invisible", label: "⟨U+200B ×2⟩" },
+      { kind: "text", text: "c", token: "keyword" },
+      { kind: "text", text: "d" },
+      { kind: "text", text: " e" },
+    ]);
+  });
+});

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAnswer } from "@crawdad/shared";
 import { browserTools, linesOf, type CodeTools, type TextEnd } from "./code-block";
+import { HighlightQueue } from "./highlighter";
 import { ShownBlocks } from "./markdown";
 
 /** Plays the browser: records what is copied, refuses when told to, and runs timers when told to. */
@@ -8,6 +9,9 @@ class FakeTools implements CodeTools {
   readonly copied: string[] = [];
   refuses = false;
   hovering = true;
+  readonly highlights = new HighlightQueue({ now: () => 0, later: (run) => this.tasks.push(run) });
+  /** What the highlighter does later. */
+  tasks: Array<() => void> = [];
   timers: Array<{ run: () => void; ms: number }> = [];
 
   copy(text: string): Promise<void> {
@@ -269,6 +273,112 @@ describe("the sign of invisible characters", () => {
 
 const lines = (count: number): string =>
   Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
+
+describe("the language", () => {
+  const list = (): HTMLSelectElement => one("code-language") as HTMLSelectElement;
+  const chosen = (): string | undefined => list().selectedOptions[0]?.text;
+  const titles = (): string[] => [...list().options].map(({ text }) => text);
+  const tokens = (): string[] =>
+    [...box.querySelectorAll<HTMLElement>("[data-token]")].map(
+      (piece) => `${piece.dataset["token"]} ${piece.textContent}`,
+    );
+  /** Lets the highlighter do all it wants. */
+  const highlight = (): void => {
+    for (let task = tools.tasks.shift(); task; task = tools.tasks.shift()) task();
+  };
+  const choose = (title: string): void => {
+    list().selectedIndex = titles().indexOf(title);
+    list().dispatchEvent(new Event("change"));
+  };
+  const KNOWN = [
+    "Plain text",
+    "Bash",
+    "Diff",
+    "Java",
+    "JavaScript",
+    "JSON",
+    "Python",
+    "TypeScript",
+    "YAML",
+  ];
+
+  for (const [word, title, added] of [
+    ["", "Plain text", []],
+    ["TS", "TypeScript", []],
+    ["java title=x", "Java", []],
+    ["rust", "rust", ["rust"]],
+    ["x".repeat(21), "Plain text", []],
+    ["a\u3164", "Plain text", []],
+    ["<b>", "Plain text", []],
+  ] as const) {
+    it(`UI-44: ${JSON.stringify(word)} after the fence is ${title}`, () => {
+      show(`\`\`\`${word}\nclass A {}\n\`\`\`\n`);
+      expect(chosen()).toBe(title);
+      expect(titles()).toEqual([...KNOWN, ...added]);
+      expect(list().getAttribute("aria-label")).toBe("Language of the code");
+    });
+  }
+
+  it("UI-45, STYLE-8: the code is shown first and gets its colours after, in every block with a language", () => {
+    show("```java\nclass A {}\n```\n\n```rust\nstruct A\n```\n\n> ```json\n> 1\n> ```\n");
+    expect(tokens()).toEqual([]);
+    highlight();
+    expect(tokens()).toEqual(["keyword class", "name A", "number 1"]);
+    expect(code()).toBe("class A {}");
+  });
+
+  it("UI-44, UI-47: a choice changes only the colours, and Plain text takes them away", async () => {
+    show("```java\nclass A {}\n```\n");
+    highlight();
+    choose("Plain text");
+    expect(tokens()).toEqual([]);
+    choose("JavaScript");
+    highlight();
+    expect(tokens()).toEqual(["keyword class", "name A"]);
+    expect(code()).toBe("class A {}");
+    await press();
+    expect(tools.copied).toEqual(["class A {}"]);
+  });
+
+  it("UI-44, UI-49: the choice holds while the text grows, in the same list, and not for another block", () => {
+    show("```java\nclass A", "growing");
+    const before = list();
+    choose("Plain text");
+    show("```java\nclass A {}\n```\n\n```java\nclass B\n```\n", "growing");
+    highlight();
+    const [first, second] = all("code-language") as HTMLSelectElement[];
+    expect(first).toBe(before);
+    expect(first?.selectedOptions[0]?.text).toBe("Plain text");
+    expect(second?.selectedOptions[0]?.text).toBe("Java");
+    expect(tokens()).toEqual(["keyword class", "name B"]);
+  });
+
+  it("UI-44: a word that is still arriving names its language once it is whole", () => {
+    show("```ja", "growing");
+    expect(titles().slice(KNOWN.length)).toEqual(["ja"]);
+    show("```jav", "growing");
+    expect(titles().slice(KNOWN.length)).toEqual(["jav"]);
+    expect(chosen()).toBe("jav");
+    show("```java\n", "growing");
+    expect(titles()).toEqual(KNOWN);
+    expect(chosen()).toBe("Java");
+  });
+
+  it("UI-45, UI-46: a mark inside a string stays a mark", () => {
+    show('```json\n"a\u200bb"\n```\n');
+    highlight();
+    expect(tokens()).toEqual(['string "a', 'string b"']);
+    expect(all("invisible")).toHaveLength(1);
+  });
+
+  it("UI-45: a block that has left the page is not coloured", () => {
+    show("```java\nclass A\n```\n");
+    box.replaceChildren();
+    highlight();
+    box.replaceChildren(...blocks.nodes);
+    expect(tokens()).toEqual([]);
+  });
+});
 
 describe("a long block", () => {
   const fenced = (count: number): string => `\`\`\`\n${lines(count)}\n\`\`\`\n`;

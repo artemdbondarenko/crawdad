@@ -88,7 +88,13 @@ export {
 
 export { highlightCode, type CodeKind, type HighlightedPiece } from "./code/highlight";
 
-export { CODE_LANGUAGES, PLAIN_TEXT, codeLanguage, type CodeLanguage } from "./code/languages";
+export {
+  CODE_LANGUAGES,
+  PLAIN_TEXT,
+  codeLanguage,
+  namedLanguage,
+  type CodeLanguage,
+} from "./code/languages";
 
 export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 

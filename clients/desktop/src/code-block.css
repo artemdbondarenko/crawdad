@@ -93,6 +93,43 @@ li[data-kind="user"] [data-role="code-block"] > pre {
   user-select: none;
 }
 
+/* STYLE-8: the kinds of pieces have colours only: a size or a weight would move the text (UI-45). */
+[data-token="comment"] {
+  color: var(--cd-color-code-comment);
+}
+
+[data-token="keyword"] {
+  color: var(--cd-color-code-keyword);
+}
+
+[data-token="string"] {
+  color: var(--cd-color-code-string);
+}
+
+[data-token="number"] {
+  color: var(--cd-color-code-number);
+}
+
+[data-token="name"] {
+  color: var(--cd-color-code-name);
+}
+
+[data-token="property"] {
+  color: var(--cd-color-code-property);
+}
+
+[data-token="meta"] {
+  color: var(--cd-color-code-meta);
+}
+
+[data-token="added"] {
+  background: var(--cd-color-code-added-bg);
+}
+
+[data-token="removed"] {
+  background: var(--cd-color-code-removed-bg);
+}
+
 /* UI-47: the blank lines at the end, which are not copied. */
 [data-role="code-end"] {
   grid-column: 2;

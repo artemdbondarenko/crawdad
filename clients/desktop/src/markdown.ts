@@ -1,6 +1,7 @@
 import type { CodeBlock, MarkdownBlock, MarkdownInline } from "@crawdad/shared";
 import { ShownCodeBlock, type CodeTools, type TextEnd } from "./code-block";
 import { ShownCode } from "./code-lines";
+import { TextWork } from "./highlighter";
 import { place, same } from "./place";
 
 /** Blocks of code after this many of one text have no header (`UI-43`). */
@@ -25,6 +26,7 @@ interface Around {
   readonly end: TextEnd;
   /** The blocks of code that come after the last one with a header. */
   readonly bare: ReadonlySet<CodeBlock>;
+  readonly work: TextWork;
 }
 
 /**
@@ -38,6 +40,7 @@ interface Around {
 export class ShownBlocks {
   private shown: ShownBlock[] = [];
   private end: TextEnd | undefined;
+  private readonly work = new TextWork();
 
   constructor(
     private readonly doc: Document,
@@ -51,7 +54,8 @@ export class ShownBlocks {
 
   /** Shows the tree of a text that was shown before and only grew. */
   update(blocks: readonly MarkdownBlock[], end: TextEnd): void {
-    this.show(blocks, { end, bare: new Set(codeBlocks(blocks).slice(MAX_HEADERS)) });
+    const bare = new Set(codeBlocks(blocks).slice(MAX_HEADERS));
+    this.show(blocks, { end, bare, work: this.work });
   }
 
   private show(blocks: readonly MarkdownBlock[], around: Around): void {
@@ -95,7 +99,7 @@ export class ShownBlocks {
         code.update(block.text, false);
         return { block, element: code.element, inside: [] };
       }
-      const code = new ShownCodeBlock(doc, this.tools);
+      const code = new ShownCodeBlock(doc, this.tools, around.work);
       code.update(block, around.end);
       return { block, element: code.element, inside: [], code };
     }

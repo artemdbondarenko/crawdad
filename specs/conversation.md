@@ -1022,5 +1022,5 @@ an entry in the client's table of languages.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `UI-39` | There are no buttons of a recording. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
-| `UI-44`, `UI-45` | A block of code has no language and no colours. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `UI-44` | The language of a block that the agent did not name is not guessed: it is **Plain text**. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `MSG-8`, `MSG-22`–`MSG-25`, `UI-52`–`UI-54` | There are no messages and no requests about a new device; a valid code pairs it at once. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
