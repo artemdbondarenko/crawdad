@@ -19,6 +19,10 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGe
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Mode;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingAnswer;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingClosed;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingNotice;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingRequest;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
@@ -135,7 +139,18 @@ class ProtocolMessageTest {
                 field("fingerprint", v -> new FolderTrustGive("fake", "/src", v)),
                 field("path", v -> item(v, "hook", "new", null)),
                 field("kind", v -> item("a", v, "new", null), "hook"),
-                field("change", v -> item("a", "hook", v, null), "new"));
+                field("change", v -> item("a", "hook", v, null), "new"),
+                field("request_id", v -> new PairingRequest(v, "phone", "127.0.0.1", null, "KXRT", 281)),
+                field("name", v -> new PairingRequest("p1", v, "127.0.0.1", null, "KXRT", 281)),
+                field("address", v -> new PairingRequest("p1", "phone", v, null, "KXRT", 281)),
+                field("check", v -> new PairingRequest("p1", "phone", "127.0.0.1", null, v, 281), "KXRT"),
+                field("request_id", v -> new PairingAnswer(v, true)),
+                field("request_id", v -> new PairingClosed(v, "expired", null)),
+                field("outcome", v -> new PairingClosed("p1", v, null), "expired"),
+                field("device", v -> new PairingClosed("p1", "confirmed", v)),
+                field("name", v -> new PairingNotice(v, "127.0.0.1", AT)),
+                field("address", v -> new PairingNotice("phone", v, AT)),
+                field("at", v -> new PairingNotice("phone", "127.0.0.1", v), AT));
     }
 
     private static final ApprovalOption ALLOW = new ApprovalOption("allow", "Allow", "allow_once");
@@ -559,6 +574,47 @@ class ProtocolMessageTest {
         assertThatThrownBy(() -> new TimelineEntry.Mode("ask", "service", "Phone", AT))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unknown value of field: by");
+    }
+
+    @Test
+    @Tag("MSG-22")
+    void aRequestToConfirmTakesFourCapitalLettersAndTimeLeftThatIsNotNegative() {
+        assertThat(new PairingRequest("p1", "phone", "127.0.0.1", null, "KXRT", 0).userAgent()).isNull();
+        for (String check : List.of("kxrt", "KXR", "KXRTA", "K1RT")) {
+            assertThatThrownBy(() -> new PairingRequest("p1", "phone", "127.0.0.1", null, check, 281))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Wrong format of field: check");
+        }
+        assertThatThrownBy(() -> new PairingRequest("p1", "phone", "127.0.0.1", null, "KXRT", -1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Negative field: expires_in");
+        assertThatThrownBy(() -> new PairingRequest("p1", "phone", "127.0.0.1", null, "KXRT", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: expires_in");
+        assertThatThrownBy(() -> new PairingRequest("p1", "phone", "127.0.0.1", "", "KXRT", 281))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Empty field: user_agent");
+    }
+
+    @Test
+    @Tag("MSG-23")
+    void anAnswerConfirmsOrDeclines() {
+        assertThat(new PairingAnswer("p1", false).confirm()).isFalse();
+        assertThatThrownBy(() -> new PairingAnswer("p1", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: confirm");
+    }
+
+    @Test
+    @Tag("MSG-24")
+    void onlyAnOutcomeThatADeviceDecidedNamesTheDevice() {
+        assertThat(new PairingClosed("p1", "declined", "laptop").device()).isEqualTo("laptop");
+        assertThatThrownBy(() -> new PairingClosed("p1", "expired", "laptop"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Only an outcome a device decided has a device");
+        assertThatThrownBy(() -> new PairingClosed("p1", "cancelled", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Unknown value of field: outcome");
     }
 
     @Test

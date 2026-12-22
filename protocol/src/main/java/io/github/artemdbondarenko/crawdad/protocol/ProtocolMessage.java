@@ -43,6 +43,10 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.AgentTool.class, name = "agent.tool"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentApprovalRequest.class, name = "agent.approval.request"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentApprovalClosed.class, name = "agent.approval.closed"),
+    @JsonSubTypes.Type(value = ProtocolMessage.PairingRequest.class, name = "pairing.request"),
+    @JsonSubTypes.Type(value = ProtocolMessage.PairingAnswer.class, name = "pairing.answer"),
+    @JsonSubTypes.Type(value = ProtocolMessage.PairingClosed.class, name = "pairing.closed"),
+    @JsonSubTypes.Type(value = ProtocolMessage.PairingNotice.class, name = "pairing.notice"),
     @JsonSubTypes.Type(value = ProtocolMessage.Error.class, name = "error")
 })
 public sealed interface ProtocolMessage {
@@ -78,6 +82,12 @@ public sealed interface ProtocolMessage {
 
     /** Why a mode is not available. */
     Set<String> UNAVAILABLE_REASONS = Set.of("data_directory", "home_folder", "pairing_unconfirmed");
+
+    /** How a wait for the confirmation of a new device ended. */
+    Set<String> PAIRING_OUTCOMES = Set.of("confirmed", "declined", "expired", "left", "no_confirmer", "failed");
+
+    /** The outcomes of a wait that a device decided, and that name it. */
+    Set<String> PAIRING_ANSWERED = Set.of("confirmed", "declined");
 
     /** Who changed the mode of a chat. */
     Set<String> MODE_CHANGERS = Set.of("owner", "agent", "reset");
@@ -602,6 +612,63 @@ public sealed interface ProtocolMessage {
     }
 
     /**
+     * Service to client: a new device waits for a confirmation. {@code name} and {@code userAgent} come from the new
+     * device, escaped and cut by the service; {@code userAgent} is null when it sent none; {@code expiresIn} is the
+     * seconds left of the term of the code.
+     */
+    record PairingRequest(
+            String requestId,
+            String name,
+            String address,
+            @JsonProperty(required = true) String userAgent,
+            String check,
+            Integer expiresIn)
+            implements ProtocolMessage {
+        public PairingRequest {
+            requireNotEmpty(requestId, "request_id");
+            requireNotEmpty(name, "name");
+            requireNotEmpty(address, "address");
+            requireNotEmptyIfPresent(userAgent, "user_agent");
+            requireMatching(check, "check", CHECK);
+            requirePresent(expiresIn, "expires_in");
+            if (expiresIn < 0) {
+                throw new IllegalArgumentException("Negative field: expires_in");
+            }
+        }
+    }
+
+    /** Client to service: the owner confirms ({@code true}) or declines the new device of a request. */
+    record PairingAnswer(String requestId, Boolean confirm) implements ProtocolMessage {
+        public PairingAnswer {
+            requireNotEmpty(requestId, "request_id");
+            requirePresent(confirm, "confirm");
+        }
+    }
+
+    /** Service to client: the wait ended; {@code device} names the device that answered, and only when one did. */
+    record PairingClosed(String requestId, String outcome, @JsonInclude(JsonInclude.Include.NON_NULL) String device)
+            implements ProtocolMessage {
+        public PairingClosed {
+            requireNotEmpty(requestId, "request_id");
+            requireOneOf(outcome, "outcome", PAIRING_OUTCOMES);
+            if (PAIRING_ANSWERED.contains(outcome)) {
+                requireNotEmpty(device, "device");
+            } else if (device != null) {
+                throw new IllegalArgumentException("Only an outcome a device decided has a device");
+            }
+        }
+    }
+
+    /** Service to client: a device was paired. */
+    record PairingNotice(String name, String address, String at) implements ProtocolMessage {
+        public PairingNotice {
+            requireNotEmpty(name, "name");
+            requireNotEmpty(address, "address");
+            requireMatching(at, "at", TIME);
+        }
+    }
+
+    /**
      * Service to client: the last message from the client was rejected; the connection stays open. It names the chat
      * or the new chat of that message, when it named one: at most one of {@code sessionId} and {@code draftId}.
      */
@@ -630,6 +697,9 @@ public sealed interface ProtocolMessage {
 
     /** The id of a mode, as the schema has it. */
     Pattern MODE_ID = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+
+    /** The check value of a new device: four capital letters, as the schema has it. */
+    Pattern CHECK = Pattern.compile("[A-Z]{4}");
 
     /** A time in UTC as RFC 3339 with {@code Z}, as the schema has it. */
     Pattern TIME = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z");

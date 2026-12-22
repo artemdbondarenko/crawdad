@@ -195,6 +195,27 @@ class ProtocolCodecTest {
     }
 
     @Test
+    @Tag("MSG-7")
+    @Tag("MSG-22")
+    void aRequestToConfirmWritesAMissingUserAgentAsNullAndNeedsTheField() {
+        String json = ProtocolCodec.write(new ProtocolMessage.PairingRequest("p1", "Browser", "127.0.0.1", null, "KXRT", 281));
+
+        assertThat(json).isEqualTo("{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"Browser\","
+                + "\"address\":\"127.0.0.1\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":281}");
+        assertThat(ProtocolCodec.read(json)).isEqualTo(
+                new ProtocolMessage.PairingRequest("p1", "Browser", "127.0.0.1", null, "KXRT", 281));
+        assertThatThrownBy(() -> ProtocolCodec.read(json.replace("\"user_agent\":null,", "")))
+                .isInstanceOf(ProtocolException.class);
+    }
+
+    @Test
+    @Tag("MSG-24")
+    void writesAnOutcomeNobodyDecidedWithoutADevice() {
+        assertThat(ProtocolCodec.write(new ProtocolMessage.PairingClosed("p1", "left", null)))
+                .isEqualTo("{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"left\"}");
+    }
+
+    @Test
     @Tag("TRUST-11")
     void anItemOfTrustHasNoFingerprint() {
         String json = ProtocolCodec.write(new ProtocolMessage.FolderTrustPage("fake", "/src", "9c1e", 0, List.of(
