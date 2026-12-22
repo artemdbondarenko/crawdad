@@ -50,6 +50,15 @@ only run during the build, and are neither modified nor shipped, are not distrib
    names the licenses and keeps their texts next to the files. The automated check does not see them; the
    pull request that changes a model or an engine names its license.
 
+   The engine of voice input ([ADR-0017](0017-voice-input.md)) contains onnxruntime, which is under MIT but
+   lists the library Eigen, under the MPL-2.0, among its third-party components. The MPL-2.0 covers the files of
+   Eigen only and puts no terms on Crawdad's code. Code under the MPL-2.0 inside an engine is allowed as an
+   exception, on three conditions: the engine is an official build, unmodified; the text of the license stays
+   next to the installed files; and if Crawdad ever distributes the engine itself, instead of downloading it
+   from its authors at the owner's command, it says where the sources of that code are. The exception covers
+   no other copyleft license. A pull request that changes the version of an engine checks its list of
+   third-party components again.
+
 ## Consequences
 
 - JUnit, JaCoCo and similar tools can be used as build and test dependencies.
@@ -58,6 +67,8 @@ only run during the build, and are neither modified nor shipped, are not distrib
 - Copyleft source code is never copied into the repository, whatever it is used for.
 - The npm package `electron` declares only MIT, so the check cannot see the LGPL code inside the
   runtime. The exception is written down here instead.
+- A new version of an engine that brings in code under another copyleft license, such as the LGPL, needs a
+  new decision before Crawdad installs it.
 
 ## Sources
 
@@ -70,3 +81,7 @@ Checked on 2026-10-27:
 - [OpenJDK: GPLv2 with the Classpath Exception](https://openjdk.org/legal/gplv2+ce.html).
 - [Electron 45.8.2](https://github.com/electron/electron/releases/tag/v45.8.2): `LICENSE` and
   `LICENSES.chromium.html` in the archive of the runtime (checked on 2026-12-20).
+- [Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/): sections 3.1 to 3.3, what
+  distributing the covered files requires, and that a larger work may have other terms (checked on 2026-12-22).
+- [onnxruntime 1.28.2](https://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt):
+  `ThirdPartyNotices.txt` lists Eigen under the MPL-2.0 (checked on 2026-12-22).
