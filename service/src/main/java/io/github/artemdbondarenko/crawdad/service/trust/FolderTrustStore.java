@@ -40,12 +40,13 @@ public final class FolderTrustStore {
     }
 
     /**
-     * Reads the trusted folders of the data directory, without those trusted before {@code latestRevocation} of a
-     * device ({@code TRUST-10}). A file that cannot be used counts as missing, with a warning.
+     * Reads the trusted folders of the data directory, without those trusted before {@code takeBackBefore}: the
+     * latest revocation of a device, or a device list found empty ({@code TRUST-10}). A file that cannot be used
+     * counts as missing, with a warning.
      */
-    public static FolderTrustStore in(DataDirectory directory, Optional<Instant> latestRevocation) throws IOException {
+    public static FolderTrustStore in(DataDirectory directory, Optional<Instant> takeBackBefore) throws IOException {
         FolderTrustStore store = new FolderTrustStore(SettingsFile.in(directory, FILE_NAME, Content.class));
-        latestRevocation.ifPresent(store::dropUntil);
+        takeBackBefore.ifPresent(store::dropUntil);
         return store;
     }
 
@@ -104,10 +105,11 @@ public final class FolderTrustStore {
         }
     }
 
-    private synchronized void dropUntil(Instant revocation) {
-        List<TrustedFolder> later = folders.stream().filter(entry -> entry.at().isAfter(revocation)).toList();
+    private synchronized void dropUntil(Instant moment) {
+        List<TrustedFolder> later = folders.stream().filter(entry -> entry.at().isAfter(moment)).toList();
         if (later.size() < folders.size()) {
-            LOG.log(Level.INFO, "Trust given before a device was revoked was taken back at start: {0} folders",
+            LOG.log(Level.INFO, "Trust given before a device was revoked or the device list was emptied was taken back"
+                    + " at start: {0} folders",
                     String.valueOf(folders.size() - later.size()));
             replace(later);
             saveWhatIsLeft();

@@ -181,4 +181,3 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `TRUST-10` | A service that starts with no device registry keeps the trust given before. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

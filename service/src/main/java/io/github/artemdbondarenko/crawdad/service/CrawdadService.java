@@ -184,7 +184,7 @@ public final class CrawdadService {
             DeviceRegistry devices) throws IOException {
         NewChatMode newChats = new NewChatMode(modes, NewChatModeStore.in(data), agent.name(),
                 agent.workingDirectory(), InstantSource.system());
-        int reset = devices.lastRevocation().map(newChats::reset).orElse(0);
+        int reset = devices.takeBackBefore().map(newChats::reset).orElse(0);
         if (reset > 0) {
             LOG.log(Level.INFO, "Free modes were reset at start: {0} settings", String.valueOf(reset));
         }
@@ -280,7 +280,7 @@ public final class CrawdadService {
                     .collect(Collectors.joining(", ")));
             NewChatMode newChats = newChatMode(modes, agent, data, devices);
             FolderTrust trust = new FolderTrust(agent.name(), agent.adapter(), agent.workingDirectory(),
-                    FolderTrustStore.in(data, devices.lastRevocation()), Clock.systemUTC());
+                    FolderTrustStore.in(data, devices.takeBackBefore()), Clock.systemUTC());
             Optional<OwnPackage> ui = UiPackages.choose(data.ui());
             ConnectionRegistry connections = new ConnectionRegistry();
             PairingCodes codes = new PairingCodes();
