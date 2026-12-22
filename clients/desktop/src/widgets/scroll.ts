@@ -38,6 +38,11 @@ export class EndOfScroll {
     return this.place !== undefined && scrollTop >= this.place - 1;
   }
 
+  /** The owner no longer follows the end, until they are there again. */
+  forget(): void {
+    this.place = undefined;
+  }
+
   /** Remembers the place once the content is drawn; `kept` is what `isKept` said before. */
   remember(scroller: Element, kept: boolean): void {
     this.place = kept ? scroller.scrollTop : undefined;

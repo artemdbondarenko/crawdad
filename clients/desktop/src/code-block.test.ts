@@ -20,6 +20,10 @@ class FakeTools implements CodeTools {
   later(run: () => void, ms: number): void {
     this.timers.push({ run, ms });
   }
+  readonly folds: Array<[Element, boolean]> = [];
+  folded(block: HTMLElement, folded: boolean): void {
+    this.folds.push([block, folded]);
+  }
   runTimer(): number | undefined {
     const timer = this.timers.shift();
     timer?.run();
@@ -263,10 +267,89 @@ describe("the sign of invisible characters", () => {
   }
 });
 
-describe("the numbers of lines", () => {
-  const lines = (count: number): string =>
-    Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
+const lines = (count: number): string =>
+  Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
 
+describe("a long block", () => {
+  const fenced = (count: number): string => `\`\`\`\n${lines(count)}\n\`\`\`\n`;
+  const folded = (): boolean => one("code-block").hasAttribute("data-folded");
+
+  it("UI-48: a block of 25 lines cannot be folded", () => {
+    show(fenced(25));
+    expect(folded()).toBe(false);
+    for (const role of ["code-fold", "code-more", "code-rest"]) expect(all(role)).toHaveLength(0);
+  });
+
+  it("UI-48: a block of 26 lines is folded at first; either button unfolds and folds it", () => {
+    show(fenced(26));
+    const state = () => [
+      folded(),
+      one("code-rest").hidden,
+      one("code-more").textContent,
+      one("code-fold").getAttribute("aria-label"),
+      one("code-more").getAttribute("aria-expanded"),
+      one("code-fold").getAttribute("aria-expanded"),
+      one("code-fold-arrow").textContent,
+    ];
+    const all26 = "Show all 26 lines";
+    const closed = [true, true, all26, all26, "false", "false", "▸"];
+    const open = [false, false, "Show less", "Show less", "true", "true", "▾"];
+    expect(state()).toEqual(closed);
+
+    one("code-more").click();
+    expect(state()).toEqual(open);
+    one("code-fold").click();
+    expect(state()).toEqual(closed);
+    one("code-fold").click();
+    expect(state()).toEqual(open);
+    one("code-more").click();
+    expect(state()).toEqual(closed);
+
+    const block = one("code-block");
+    expect(tools.folds).toEqual([
+      [block, false],
+      [block, true],
+      [block, false],
+      [block, true],
+    ]);
+  });
+
+  it("UI-48: a growing block folds with its 26th line, unless the owner unfolded it", () => {
+    const growing = (count: number) => show(`\`\`\`\n${lines(count)}`, "growing");
+    growing(25);
+    expect(folded()).toBe(false);
+    growing(26);
+    expect(folded()).toBe(true);
+    growing(27);
+    expect(one("code-more").textContent).toBe("Show all 27 lines");
+
+    const more = one("code-more");
+    more.focus();
+    more.click();
+    growing(40);
+    expect(folded()).toBe(false);
+    expect(one("code-more")).toBe(more);
+    show(fenced(40));
+    expect(folded()).toBe(false);
+  });
+
+  it("UI-48: the blank lines at the end count until the block has ended", () => {
+    show(`\`\`\`\n${lines(25)}\n\n\n`, "growing");
+    expect(one("code-more").textContent).toBe("Show all 27 lines");
+    show(`\`\`\`\n${lines(25)}\n\n\n\`\`\`\n`);
+    expect(folded()).toBe(false);
+    expect(all("code-more")).toHaveLength(0);
+  });
+
+  it("UI-47, UI-48: Copy takes the lines that are folded as well", async () => {
+    show(fenced(134));
+    expect(words()).toBe("Copy 134 lines");
+    await press();
+    expect(tools.copied).toEqual([lines(134)]);
+  });
+});
+
+describe("the numbers of lines", () => {
   it("UI-51: only a block of more than 25 lines has them", () => {
     show(`\`\`\`\n${lines(25)}\n\`\`\`\n`);
     expect(all("code-line")).toHaveLength(0);

@@ -60,7 +60,10 @@ export class ConversationWidget extends Widget {
   private confirming: Choices["confirming"];
   /** The first entry is an answer whose beginning is not here yet (`UI-50`). */
   private loading = false;
-  private readonly tools = browserTools(this.ownerDocument.defaultView ?? window);
+  private readonly tools: CodeTools = {
+    ...browserTools(this.ownerDocument.defaultView ?? window),
+    folded: (block, folded) => this.folded(block, folded),
+  };
   /** The entries on the page, in order. */
   private entries: Array<{ key: string; view: EntryView }> = [];
 
@@ -152,6 +155,21 @@ export class ConversationWidget extends Widget {
     if (!scroller || this.open.size > 0 || !this.end.isKept(scroller)) return;
     scroller.scrollTop = scroller.scrollHeight;
     this.end.remember(scroller, true);
+  }
+
+  /** UI-48: unfolding ends the following of the end; after folding, the beginning of the block is in sight. */
+  private folded(block: HTMLElement, folded: boolean): void {
+    const scroller = scrollerOf(block);
+    if (!folded) {
+      this.end.forget();
+    } else {
+      const page = scroller === this.ownerDocument.scrollingElement;
+      const edge = page ? 0 : scroller.getBoundingClientRect().top;
+      const above = edge - block.getBoundingClientRect().top;
+      if (above > 0) scroller.scrollTop -= above;
+    }
+    // UI-39: the buttons of a request after the block have moved.
+    this.guard?.changed();
   }
 
   /** UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end. */

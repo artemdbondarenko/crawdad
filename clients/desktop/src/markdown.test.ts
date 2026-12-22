@@ -5,7 +5,12 @@ import { parseAnswer } from "@crawdad/shared";
 import type { CodeTools } from "./code-block";
 import { ShownBlocks } from "./markdown";
 
-const tools: CodeTools = { copy: () => Promise.resolve(), hovers: () => true, later: () => {} };
+const tools: CodeTools = {
+  copy: () => Promise.resolve(),
+  hovers: () => true,
+  later: () => {},
+  folded: () => {},
+};
 
 /** The answer as the page builds it, in a container of its own. */
 function render(answer: string): HTMLElement {

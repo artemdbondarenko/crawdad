@@ -2,6 +2,9 @@ import { examineCode, type CodePiece, type ExaminedCode } from "./invisible";
 import { place, same, setText } from "./place";
 import { mark } from "./widgets/marks";
 
+/** How many lines of a folded block are in sight (`UI-48`). */
+const FOLDED_LINES = 20;
+
 /** The pieces of a code as nodes in an element; pieces that did not change stay on the page (`UI-49`). */
 class ShownPieces {
   private shown: Array<{ piece: CodePiece; node: Node }> = [];
@@ -35,17 +38,20 @@ class ShownPieces {
 /**
  * The code itself: its text, with marks in place of what cannot be seen (`UI-46`). In a long block each line is an
  * element of its own, which the CSS numbers (`UI-51`): the numbers are no part of the page, so nobody copies them.
+ * The lines that a folded block hides are together in an element of their own (`UI-48`).
  */
 export class ShownCode {
   readonly element: HTMLElement;
   private readonly code: HTMLElement;
   private whole: ShownPieces | undefined;
   private lines: ShownPieces[] = [];
+  private readonly rest: HTMLElement;
 
   constructor(private readonly doc: Document) {
     this.element = doc.createElement("pre");
     this.code = doc.createElement("code");
     this.element.append(this.code);
+    this.rest = mark(doc, "code-rest", "");
   }
 
   update(text: string, numbered: boolean): ExaminedCode {
@@ -57,16 +63,20 @@ export class ShownCode {
         line.update(pieces);
         return line;
       });
-      place(
-        this.code,
-        this.lines.map(({ element }) => element),
-      );
+      const elements = this.lines.map(({ element }) => element);
+      place(this.rest, elements.slice(FOLDED_LINES));
+      place(this.code, [...elements.slice(0, FOLDED_LINES), this.rest]);
     } else {
       this.lines = [];
       this.whole ??= new ShownPieces(this.code);
       this.whole.update(examined.pieces);
     }
     return examined;
+  }
+
+  /** Hides all lines but the first ones, or shows them again. */
+  fold(folded: boolean): void {
+    this.rest.hidden = folded;
   }
 }
 

@@ -285,6 +285,15 @@ describe("the page CSS", () => {
     expect(number).toContain("user-select: none");
   });
 
+  it("UI-48: the arrow of the strip stays in sight, and nothing around the code keeps it from that", () => {
+    expect(ruleFor(sheets, '[data-role="code-fold-arrow"]').toString()).toContain(
+      "position: sticky",
+    );
+    for (const selector of ['[data-role="code-block"]', '[data-role="code-fold"]']) {
+      expect(ruleFor(sheets, selector).toString()).not.toMatch(/overflow|contain:/);
+    }
+  });
+
   it("the contrast is counted as WCAG does", () => {
     expect(contrast("#000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrast("#93a1a1", "#002b36")).toBeCloseTo(5.61, 2);

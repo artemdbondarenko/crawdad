@@ -1,7 +1,7 @@
 import type { CodeBlock } from "@crawdad/shared";
 import { ShownCode } from "./code-lines";
 import { examineCode, type ExaminedCode } from "./invisible";
-import { setText } from "./place";
+import { place, setText } from "./place";
 import { mark } from "./widgets/marks";
 
 /** What a block of code takes from the browser. */
@@ -11,6 +11,8 @@ export interface CodeTools {
   /** Whether the device has a pointer that hovers. */
   hovers(): boolean;
   later(run: () => void, ms: number): void;
+  /** The owner folded or unfolded a block, which has moved what is after it. */
+  folded(block: HTMLElement, folded: boolean): void;
 }
 
 /** The end of the text a block is in: it may still grow, it was stopped or interrupted, or it is all here. */
@@ -19,7 +21,7 @@ export type TextEnd = "growing" | "cut" | "whole";
 /** How long **Copy** says what came of a press (`UI-47`). */
 const COPIED_MS = 2000;
 
-export function browserTools(view: Window): CodeTools {
+export function browserTools(view: Window): Omit<CodeTools, "folded"> {
   return {
     copy: async (text) => view.navigator.clipboard.writeText(text),
     hovers: () => view.matchMedia("(any-hover: hover)").matches,
@@ -27,7 +29,7 @@ export function browserTools(view: Window): CodeTools {
   };
 }
 
-/** A block of more lines than this is long: its lines are numbered (`UI-51`). */
+/** A block of more lines than this is long: it can be folded (`UI-48`), and its lines are numbered (`UI-51`). */
 const SHORT_LINES = 25;
 
 /** Of how many blocks this page has explained the invisible characters: each explanation needs an id. */
@@ -42,17 +44,31 @@ export class ShownCodeBlock {
   private readonly code: ShownCode;
   private readonly end: HTMLElement;
   private readonly copy: CopyButton;
+  private readonly header: HTMLElement;
+  /** The strip along the left edge and the button under the code: both fold and unfold a long block. */
+  private readonly strip: HTMLButtonElement;
+  private readonly arrow: HTMLElement;
+  private readonly more: HTMLButtonElement;
+  private lines = 0;
+  private unfolded = false;
 
-  constructor(doc: Document, tools: CodeTools) {
+  constructor(
+    doc: Document,
+    private readonly tools: CodeTools,
+  ) {
     this.element = doc.createElement("div");
     this.element.dataset["role"] = "code-block";
-    const header = doc.createElement("div");
-    header.dataset["role"] = "code-header";
+    this.header = doc.createElement("div");
+    this.header.dataset["role"] = "code-header";
     this.copy = new CopyButton(doc, tools);
-    header.append(this.copy.button, this.copy.explanation);
+    this.header.append(this.copy.button, this.copy.explanation);
     this.code = new ShownCode(doc);
     this.end = mark(doc, "code-end", "");
-    this.element.append(header, this.code.element, this.end);
+    this.arrow = mark(doc, "code-fold-arrow", "");
+    this.arrow.setAttribute("aria-hidden", "true");
+    this.strip = this.foldButton(doc, "code-fold");
+    this.strip.append(this.arrow);
+    this.more = this.foldButton(doc, "code-more");
   }
 
   update(block: CodeBlock, textEnd: TextEnd): void {
@@ -65,6 +81,40 @@ export class ShownCodeBlock {
     setContent(this.end, this.end.hidden ? "" : `⏎ ×${blank.length}`);
     const incomplete = textEnd === "cut" && !block.closed && !block.ended;
     this.copy.update(code, ended ? copyWords(lines.length, incomplete) : undefined);
+    this.lines = all.length;
+    this.showFold();
+  }
+
+  private showFold(): void {
+    const long = this.lines > SHORT_LINES;
+    const folded = long && !this.unfolded;
+    this.element.toggleAttribute("data-folded", folded);
+    this.code.fold(folded);
+    const words = folded ? `Show all ${this.lines} lines` : "Show less";
+    setContent(this.more, words);
+    setContent(this.arrow, folded ? "▸" : "▾");
+    this.strip.setAttribute("aria-label", words);
+    for (const button of [this.strip, this.more]) {
+      button.setAttribute("aria-expanded", String(!folded));
+    }
+    place(
+      this.element,
+      long
+        ? [this.header, this.strip, this.code.element, this.end, this.more]
+        : [this.header, this.code.element, this.end],
+    );
+  }
+
+  private foldButton(doc: Document, role: string): HTMLButtonElement {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.dataset["role"] = role;
+    button.addEventListener("click", () => {
+      this.unfolded = !this.unfolded;
+      this.showFold();
+      this.tools.folded(this.element, !this.unfolded);
+    });
+    return button;
   }
 }
 
