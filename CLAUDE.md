@@ -2,23 +2,35 @@
 
 Rules for agents working on this repository.
 
-## Branches
+## Repository
+
+### Writing to GitHub
 
 1. Nothing is written to GitHub (branches, commits, pull requests) without an issue for it. When
    there is no issue yet, create one first.
-2. The name of a branch starts with the key of its issue: `GH-<number>-<short-slug>`, for example
-   `GH-96-codex-markdown`.
-3. Every branch is checked out as a git worktree in the subfolder `.claude-trees/` of the project
-   folder, for example `git worktree add -b GH-96-codex-markdown .claude-trees/GH-96-codex-markdown origin/main`.
-4. Every change reaches `main` through a pull request. Nothing is committed to `main` directly.
-5. One pull request is one commit with one purpose. Corrections are amended to that commit and pushed
-   with `--force-with-lease`.
-6. Commit, push and open pull requests only with the explicit permission of the owner.
-7. The repository is public. Never put a link to an agent session, such as
+2. Commit, push and open pull requests only with the explicit permission of the owner.
+3. The repository is public. Never put a link to an agent session, such as
    `https://claude.ai/code/session_...` or a `Claude-Session:` line, into an issue, a pull request, a
    comment, a commit message or a file, even when your default settings tell you to add one.
 
-## Relations between issues
+### Branches
+
+1. The name of a branch starts with the key of its issue: `GH-<number>-<short-slug>`, for example
+   `GH-96-codex-markdown`.
+2. Every branch is checked out as a git worktree in the subfolder `.claude-trees/` of the project
+   folder, for example `git worktree add -b GH-96-codex-markdown .claude-trees/GH-96-codex-markdown origin/main`.
+3. After the pull request of a branch is merged, delete the worktree, the local branch and the branch on
+   GitHub. Before that, check that the worktree holds no uncommitted work.
+
+### Pull requests
+
+1. Every change reaches `main` through a pull request. Nothing is committed to `main` directly.
+2. One pull request is one commit with one purpose. Corrections are amended to that commit and pushed
+   with `--force-with-lease`.
+
+## Issues
+
+### Relations between issues
 
 When you create an issue, look for existing issues it is connected with. Create every connection you
 find as a relation in GitHub, not only as a mention in the text: "blocked by" or "blocking" when one
@@ -30,7 +42,37 @@ id=$(gh api repos/{owner}/{repo}/issues/<blocking issue> --jq .id)
 gh api -X POST repos/{owner}/{repo}/issues/<blocked issue>/dependencies/blocked_by -F issue_id="$id"
 ```
 
-## Choosing a feature
+```
+id=$(gh api repos/{owner}/{repo}/issues/<sub-issue> --jq .id)
+gh api -X POST repos/{owner}/{repo}/issues/<parent issue>/sub_issues -F sub_issue_id="$id"
+```
+
+### Metafeatures
+
+A metafeature is an umbrella issue for a large direction of work whose exact features are not known in
+advance. It has the label `metafeature` instead of `enhancement`.
+
+1. The description of a metafeature is abstract and has no acceptance criteria. It has these sections:
+   - **Goal**: what changes for the user, in a few sentences.
+   - **What it should feel like**: a short picture of the finished result, without technical decisions.
+   - **Questions to judge readiness**: three to five questions about using the result, such as "Can I
+     work from the phone all day without going back to the computer?".
+   - **Boundaries**: what does not belong to it.
+   - **Ideas**: what is still missing and is not a feature yet.
+2. The features of a metafeature are invented together with the owner along the way. Each one is an
+   ordinary issue with a concrete description, linked to the metafeature as its sub-issue. "Blocked by"
+   is only for the order of work, not for belonging to a metafeature.
+3. A metafeature is never taken into work itself; only its features are. When the owner asks to take a
+   metafeature, suggest its open features or help to invent the next one.
+4. When a feature of a metafeature is closed, go through the questions and the ideas with the owner,
+   looking at all its closed features. When something is still missing, propose the next feature.
+   Update the ideas in the description.
+5. A metafeature is closed only when the owner agrees in words that it is ready. That all its features
+   are closed does not make it ready.
+
+## Work on a feature
+
+### Choosing a feature
 
 1. When the owner says to take a feature, first check that no open issue blocks it:
    `gh api repos/{owner}/{repo}/issues/<number>/dependencies/blocked_by`. Read its description too: a
@@ -39,7 +81,7 @@ gh api -X POST repos/{owner}/{repo}/issues/<blocked issue>/dependencies/blocked_
 2. When the owner asks what to take next, suggest only features that are not blocked, and prefer those
    that block others. Name a blocked feature only together with what blocks it.
 
-## Taking a new feature
+### Taking a new feature
 
 When the owner says to take a new feature, its issue is usually a rough draft. Do not plan anything
 from it and do not start the `pfr-*` skills until its final description is agreed:
@@ -53,7 +95,7 @@ from it and do not start the `pfr-*` skills until its final description is agree
 5. Only then start the `pfr-*` skills, beginning with the research. The agreed description is their
    source.
 
-## Finishing a feature
+### Finishing a feature
 
 When the work on a feature is done, offer the owner to carry out its acceptance: say what to check and
 how. Do not take or start the next feature until the owner explicitly asks for it.
