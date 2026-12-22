@@ -24,6 +24,12 @@ describe("the guess of the language of a code", () => {
       "def multiply(a, b):\n    return a * b",
       'with open("a.txt") as f:\n    data = f.read()',
       "squares = [n * n for n in range(10) if n % 2]",
+      // The parameters look like TypeScript, and the fields like YAML.
+      'def greet(name: str, times: int = 1) -> str:\n    return f"Hello, {name}"',
+      "@dataclass\nclass Point:\n    x: int\n    y: int",
+      "class Child(Parent):\n    name: str",
+      "def f(x): return x",
+      "def f(x: int):  # comment\n    return x",
     ],
     Bash: [
       "npm install\nnpm test",
@@ -74,8 +80,8 @@ describe("the guess of the language of a code", () => {
   });
 
   it("UI-44: is nothing when two languages have as many signs, or when there are only weak ones", () => {
-    // The class is a sign of Python, its fields are one of YAML.
-    expect(guess("class Point:\n    x: int")).toBeUndefined();
+    // The import is a sign of Python, the other line is one of JavaScript.
+    expect(guess("import os\nconsole.log(1)")).toBeUndefined();
     expect(guess("a | b")).toBeUndefined();
     expect(guess('a | b "$c"')).toBe("Bash");
   });
