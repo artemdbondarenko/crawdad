@@ -178,5 +178,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-9` | There are no recordings, and none of their events is written. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `PAIR-21` | There is no wait for a confirmation; a pairing is written at once, without who confirmed it. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

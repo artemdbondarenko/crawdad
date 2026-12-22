@@ -257,4 +257,5 @@ Covers: `SPEECH-16`–`SPEECH-19`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `VOICE-1`–`VOICE-13`, `SPEECH-1`–`SPEECH-19` | nothing of this is built | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
+| `VOICE-1`–`VOICE-13` | There is no microphone button; the page does not record. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
+| `SPEECH-16`, `SPEECH-17`, `SPEECH-19` | There is no command `crawdad speech install`, so the service always answers `not_installed`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

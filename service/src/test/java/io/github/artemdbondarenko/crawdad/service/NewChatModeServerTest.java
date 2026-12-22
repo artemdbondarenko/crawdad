@@ -20,6 +20,7 @@ import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
+import io.github.artemdbondarenko.crawdad.service.speech.Speech;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import java.net.HttpCookie;
 import java.net.URI;
@@ -90,7 +91,7 @@ class NewChatModeServerTest {
                 "fake", work, InstantSource.system());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", adapter, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats, CrawdadServer.trustedFolder(), CrawdadServer.ChatStores.in(data));
+                newChats, CrawdadServer.trustedFolder(), CrawdadServer.ChatStores.in(data), Speech.in(data.data()));
         webSocketClient.start();
         serverLog.addHandler(collect);
     }

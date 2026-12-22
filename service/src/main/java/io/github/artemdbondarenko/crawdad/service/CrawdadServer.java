@@ -24,6 +24,8 @@ import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore;
+import io.github.artemdbondarenko.crawdad.service.speech.Speech;
+import io.github.artemdbondarenko.crawdad.service.speech.SpeechHandler;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa.ServerCertificate;
@@ -329,9 +331,10 @@ public final class CrawdadServer {
             FolderTrust trust) throws Exception {
         Path temporary = Files.createTempDirectory("crawdad-chats-");
         try {
+            DataDirectory data = new DataDirectory(temporary.resolve("data"), temporary.resolve("run"));
+            // Nothing is installed there, so /speech says so.
             CrawdadServer started = start(config, staticRoot, adapter, certificate, devices, connections, codes,
-                    heartbeat, ui, newChats, trust, ChatStores.in(
-                            new DataDirectory(temporary.resolve("data"), temporary.resolve("run"))));
+                    heartbeat, ui, newChats, trust, ChatStores.in(data), Speech.in(data.data()));
             started.whenStopped(() -> deleteQuietly(temporary));
             return started;
         } catch (Exception e) {
@@ -365,13 +368,14 @@ public final class CrawdadServer {
     /**
      * As the others, with {@code newChats}: the modes of {@code adapter} the owner can choose ({@code SES-31}) and the
      * one of a new chat; with {@code trust} in the working folder, without which the agent gets no text; and with the
-     * chats of {@code stores}. From now on a revocation in {@code devices} resets the free modes and takes the trust back ({@code SES-35},
-     * {@code TRUST-10}).
+     * chats of {@code stores}; and with {@code speech}, which is stopped with the server. From now on a revocation in
+     * {@code devices} resets the free modes, takes the trust back and drops the recordings of the device
+     * ({@code SES-35}, {@code TRUST-10}, {@code SPEECH-8}).
      */
     static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
             PairingCodes codes, Heartbeat heartbeat, Optional<OwnPackage> ui, NewChatMode newChats,
-            FolderTrust trust, ChatStores stores) throws Exception {
+            FolderTrust trust, ChatStores stores, Speech speech) throws Exception {
         boolean hasNetworkAddress = !config.host().equals(ServiceConfig.DEFAULT_HOST);
         if (hasNetworkAddress != certificate.isPresent()) {
             throw new IllegalArgumentException(hasNetworkAddress
@@ -391,15 +395,6 @@ public final class CrawdadServer {
         }
         CrawdadServer crawdad = new CrawdadServer(server, loopback, network, adapter, newChats, trust, stores,
                 devices, connections, heartbeat);
-        devices.whenRevoked(crawdad::takeBack);
-        server.addEventListener(new LifeCycle.Listener() {
-            /** Before the connections close: an answer cut now is interrupted, not left by its client. */
-            @Override
-            public void lifeCycleStopping(LifeCycle event) {
-                crawdad.chats.shutDown();
-            }
-        });
-
         ResourceHandler files = new ResourceHandler();
         Resource root = ResourceFactory.of(files).newClassLoaderResource(staticRoot);
         if (root == null || !root.exists()) {
@@ -422,9 +417,23 @@ public final class CrawdadServer {
                         crawdad.siteFor(request.getConnectionMetaData().getConnector()), devices).isPresent());
         // Pairing answers carry the security headers of the page too. Every other GET passes the Host check
         // (HTTP-5) before it reaches the files and the UI packages.
-        webSocket.setHandler(new SecurityHeaders(new PairingHandler(
-                new HostCheck(uiPackages, crawdad::siteFor), codes, devices, crawdad::siteFor)));
+        SpeechHandler recordings = new SpeechHandler(new PairingHandler(
+                new HostCheck(uiPackages, crawdad::siteFor), codes, devices, crawdad::siteFor),
+                speech, devices, crawdad::siteFor);
+        webSocket.setHandler(new SecurityHeaders(recordings));
         server.setHandler(webSocket);
+        devices.whenRevoked(revokedAt -> {
+            crawdad.takeBack(revokedAt);
+            recordings.dropRevoked();
+        });
+        server.addEventListener(new LifeCycle.Listener() {
+            /** Before the connections close: an answer cut now is interrupted, not left by its client. */
+            @Override
+            public void lifeCycleStopping(LifeCycle event) {
+                crawdad.chats.shutDown();
+                recordings.close();
+            }
+        });
 
         // Ctrl+C or a stop signal closes the port and open connections cleanly.
         server.setStopAtShutdown(true);

@@ -1021,7 +1021,6 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `HTTP-1` | There are no requests to `/speech`; they are answered with `404`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `UI-39` | There are no buttons of a recording. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `UI-44`, `UI-45` | A block of code has no language and no colours. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `UI-48` | A long block of code is shown whole; it cannot be folded. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
