@@ -86,6 +86,11 @@ const marked = new Marked({
   },
 });
 
+/** Whether an answer is too long to be rendered (`MD-15`). */
+export function isTooLong(text: string): boolean {
+  return new TextEncoder().encode(text).length > MAX_BYTES;
+}
+
 /**
  * The tree of an answer, or `undefined` when it is shown as text: a version this client does not render
  * (`MD-20`) or a text longer than `MD-15` allows.
@@ -95,7 +100,7 @@ export function parseAnswer(
   version: string | undefined,
 ): MarkdownBlock[] | undefined {
   if (version === undefined || !MARKDOWN_VERSIONS.includes(version)) return undefined;
-  if (new TextEncoder().encode(text).length > MAX_BYTES) return undefined;
+  if (isTooLong(text)) return undefined;
   try {
     const tree = blocks(marked.lexer(text), 0);
     const last = lastBlock(tree);

@@ -224,6 +224,30 @@ describe("what stays on the page while an answer grows", () => {
   });
 });
 
+describe("an answer whose beginning is not here", () => {
+  const LOADING = "Loading the beginning of this answer…";
+
+  it("UI-50: a line is in place of its text, and its tool calls and requests are shown", () => {
+    const items = [tool("t1"), request("r1")];
+    show(agent("m1", "```\nhalf", { items, beginningMissing: true }));
+    expect(one("[data-role=answer-loading]").textContent).toBe(LOADING);
+    expect(all("li pre code")).toHaveLength(0);
+    expect(one("li").textContent).not.toContain("half");
+    expect(all("[data-role=tool], [data-role=request]")).toHaveLength(2);
+
+    show(user("q"), agent("m1", "a\n\n```\nhalf\n```\n", { items }));
+    expect(all("[data-role=answer-loading]")).toHaveLength(0);
+    expect(one("li pre code").textContent).toBe("half");
+  });
+
+  it("UI-50: the whole text has the end of the answer after it", () => {
+    show(agent("m1", "b", { beginningMissing: true, stopped: true, complete: true }));
+    expect(one("li").textContent).toBe(`Agent${LOADING} Stopped`);
+    show(agent("m1", "ab", { stopped: true, complete: true }));
+    expect(one("li").textContent).toBe("Agentab Stopped");
+  });
+});
+
 describe("what is drawn again", () => {
   it("UI-25, UI-49: a page before puts only its entries on the page, above the others", () => {
     show(user("yes"), agent("m1", "```\na\n```\n"));

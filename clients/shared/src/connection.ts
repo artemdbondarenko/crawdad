@@ -1,4 +1,5 @@
 import { ChatRegistry } from "./chats";
+import { isTooLong } from "./markdown";
 import type {
   AgentApprovalRequest,
   AgentTool,
@@ -144,6 +145,8 @@ export type ConversationEntry =
       complete: boolean;
       interrupted?: true;
       stopped?: true;
+      /** `text` may begin in the middle: the pages with its beginning are asked for and not here yet (`UI-50`). */
+      beginningMissing?: true;
     }
   | { kind: "error"; text: string }
   | { kind: "notice"; text: string };
@@ -368,6 +371,8 @@ export class ServiceConnection {
         this.question === undefined,
       canStop: this.state === "connected" && this.chat.waitingForAnswer && this.agentCanStop,
     };
+    const [first] = conversation.entries;
+    if (first?.kind === "agent" && this.beginningMissing) first.beginningMissing = true;
     if (this.question) {
       conversation.trust = {
         ...this.question,
@@ -895,6 +900,22 @@ export class ServiceConnection {
     this.chat.opening = false;
     if (this.chat.unanswered !== undefined)
       this.chat.entries.push({ kind: "user", text: this.chat.unanswered });
+    if (this.beginningMissing) this.askForPage(this.chat.before ?? undefined);
+  }
+
+  /**
+   * Whether the timeline that is here may begin in the middle of the text of an answer (`UI-50`). A page does not say
+   * so: the text comes after the tool calls and requests of its answer, so only a text with nothing of the chat
+   * before it may be a part. One too long to be rendered is shown as it is (`MD-15`).
+   */
+  private get beginningMissing(): boolean {
+    const [first] = this.chat.entries;
+    return (
+      this.chat.before !== null &&
+      this.chat.timeline[0]?.entry === "agent" &&
+      first?.kind === "agent" &&
+      !isTooLong(first.text)
+    );
   }
 
   /** Puts the last page, read anew, under the older entries that are shown already; without a gap only. */

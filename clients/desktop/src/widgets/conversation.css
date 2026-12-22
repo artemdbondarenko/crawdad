@@ -115,6 +115,11 @@ li[data-kind="error"] {
   text-decoration: line-through;
 }
 
+/* UI-50: a line in place of the text of an answer. */
+[data-role="answer-loading"] {
+  color: var(--cd-color-muted);
+}
+
 /* UI-12: nothing drawn in a request may cover what is around it. UI-41: it stands out from the page. */
 [data-role="request"] {
   border: var(--cd-border-width) solid var(--cd-color-warning);

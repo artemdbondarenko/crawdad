@@ -151,6 +151,40 @@ describe("following the answer", () => {
     expect(main.scrollTop).toBe(500);
   });
 
+  const half = (entry: ConversationEntry): ConversationEntry =>
+    entry.kind === "agent" ? { ...entry, beginningMissing: true } : entry;
+
+  it("UI-25, UI-50: the text that comes in place of the loading line moves nothing below it", () => {
+    show(1200, half(agent("b")), user("c"));
+    expect(main.scrollTop).toBe(700);
+    main.scrollTop = 600;
+    // The first entry stays the same one: the timeline begins with this answer.
+    show(3000, agent("a b"), user("c"));
+    expect(main.scrollTop).toBe(2400);
+    // It only grows from now on.
+    show(3100, agent("a b"), user("c"), user("d"));
+    expect(main.scrollTop).toBe(2600);
+  });
+
+  it("UI-38, UI-50: at the end, the end stays in sight when the text has come", () => {
+    show(600, half(agent("b")));
+    show(3000, user("q"), agent("a b"));
+    expect(main.scrollTop).toBe(2500);
+    show(3100, user("q"), agent("a b c"));
+    expect(main.scrollTop).toBe(2600);
+  });
+
+  it("UI-38, UI-50: an open request stays where it is when the text under it has come", () => {
+    show(1200, half(agent("b", ["r1", "open"])));
+    main.scrollTop = 100;
+    const box = main.querySelector('[data-role="request"]') as HTMLElement;
+    // An older entry 80 high comes above it, and much text under it.
+    const older = (): number => (main.querySelectorAll("li").length > 1 ? 80 : 0);
+    box.getBoundingClientRect = () => ({ top: 150 + older() - top, left: 0 }) as DOMRect;
+    show(4000, user("q"), agent("a b", ["r1", "open"]));
+    expect(main.scrollTop).toBe(180);
+  });
+
   it("UI-38: a window that got lower does not end the following", () => {
     show(900, user("a"), agent("1"));
     room = 300;

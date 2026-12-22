@@ -57,6 +57,8 @@ export class ConversationWidget extends Widget {
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private confirming: Choices["confirming"];
+  /** The first entry is an answer whose beginning is not here yet (`UI-50`). */
+  private loading = false;
   /** The entries on the page, in order. */
   private entries: Array<{ key: string; view: EntryView }> = [];
 
@@ -92,9 +94,14 @@ export class ConversationWidget extends Widget {
     this.visit = conversation.visit;
 
     const first = firstKey(conversation.entries);
-    const above = this.first !== undefined && first !== undefined && first !== this.first;
-    this.first = first;
     const { entries } = conversation;
+    // UI-50: the text of the first answer comes in place of the line that says it is loading.
+    const wasLoading = this.loading;
+    this.loading = entries[0]?.kind === "agent" && entries[0].beginningMissing === true;
+    const begun = wasLoading && !this.loading;
+    const above =
+      this.first !== undefined && first !== undefined && (first !== this.first || begun);
+    this.first = first;
     const open = openRequests(entries);
     const waiting = [...open].some((id) => this.open.has(id));
     const sent = !above && entries.length > this.shown && entries.at(-1)?.kind === "user";
@@ -107,6 +114,9 @@ export class ConversationWidget extends Widget {
       this.room?.observe(scroller);
       this.watched = scroller;
     }
+    // An open request is above the text of its answer, so the text that comes would push it away from the owner.
+    const request = begun ? this.openRequest() : null;
+    const requestTop = request?.getBoundingClientRect().top ?? 0;
     const below = scroller.scrollHeight - scroller.scrollTop;
     let kept = this.end.isKept(scroller);
     this.draw(conversation);
@@ -116,7 +126,8 @@ export class ConversationWidget extends Widget {
       kept = this.end.isKept(scroller) && open.size === 0;
     } else if (above) {
       // UI-25: what came above moves nothing the owner sees.
-      scroller.scrollTop = scroller.scrollHeight - below;
+      if (request) scroller.scrollTop += request.getBoundingClientRect().top - requestTop;
+      else scroller.scrollTop = scroller.scrollHeight - below;
     } else if ((kept || sent) && !waiting) {
       // UI-38: the buttons of a request the owner is reading stay where they are.
       scroller.scrollTop = scroller.scrollHeight;
@@ -143,12 +154,16 @@ export class ConversationWidget extends Widget {
 
   /** UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end. */
   private arrive(scroller: Element): void {
-    const request = this.list.querySelector('[data-role="request"][data-state="open"]');
+    const request = this.openRequest();
     if (request) {
       request.scrollIntoView({ block: "start" });
     } else {
       scroller.scrollTop = scroller.scrollHeight;
     }
+  }
+
+  private openRequest(): Element | null {
+    return this.list.querySelector('[data-role="request"][data-state="open"]');
   }
 
   private draw(conversation: Conversation): void {
@@ -263,6 +278,8 @@ interface ShownItem {
   readonly element: HTMLElement;
 }
 
+const LOADING_LINE = "Loading the beginning of this answer…";
+
 /**
  * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
  * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection, as
@@ -273,6 +290,7 @@ class EntryView {
   readonly element: HTMLLIElement;
   private readonly label: HTMLElement;
   private readonly text: ShownText;
+  private readonly loading: HTMLElement;
   private items: ShownItem[] = [];
   /** How the answer ended, as its mark says, and the nodes of the mark. */
   private ending: "interrupted" | "stopped" | undefined;
@@ -286,11 +304,14 @@ class EntryView {
     this.element.dataset["kind"] = kind;
     this.label = mark(doc, "kind-label", KIND_LABELS[kind]);
     this.text = new ShownText(doc);
+    this.loading = mark(doc, "answer-loading", LOADING_LINE);
   }
 
   update(entry: ConversationEntry, version: string | undefined, choices: Choices): void {
     const rendered = entry.kind === "user" || entry.kind === "agent";
-    this.text.update(entry.text, rendered ? version : undefined);
+    const loading = entry.kind === "agent" && entry.beginningMissing === true;
+    // UI-50: a part of a text may read quite unlike the whole, so it is not shown.
+    if (!loading) this.text.update(entry.text, rendered ? version : undefined);
     if (entry.kind === "agent") {
       this.showItems(entry.items, choices);
       // UI-9: cut off by a lost connection, it is no longer shown as still arriving. UI-15: the owner stopped it.
@@ -300,7 +321,7 @@ class EntryView {
     place(this.element, [
       this.label,
       ...this.items.map(({ element }) => element),
-      ...this.text.nodes,
+      ...(loading ? [this.loading] : this.text.nodes),
       ...this.endingNodes,
     ]);
   }
