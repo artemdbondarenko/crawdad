@@ -70,6 +70,17 @@ advance. It has the label `metafeature` instead of `enhancement`.
 5. A metafeature is closed only when the owner agrees in words that it is ready. That all its features
    are closed does not make it ready.
 
+### Issues in progress
+
+An issue that is being worked on has the label `in progress`. This is for every kind of issue (a
+feature, a bug, a task) except metafeatures.
+
+1. When the owner says to take an issue and nothing blocks it, set the label before any other work:
+   `gh issue edit <number> --add-label "in progress"`. When the issue already has the label, somebody
+   may be working on it: say so and wait for the owner's decision.
+2. The label stays until the issue is closed. When the work is dropped before that, remove it with
+   `--remove-label "in progress"`.
+
 ## Work on a feature
 
 ### Choosing a feature
@@ -79,7 +90,8 @@ advance. It has the label `metafeature` instead of `enhancement`.
    dependency may be named only there. When the feature is blocked, say by what and wait for the
    owner's decision; do not start it.
 2. When the owner asks what to take next, suggest only features that are not blocked, and prefer those
-   that block others. Name a blocked feature only together with what blocks it.
+   that block others. Name a blocked feature only together with what blocks it. Skip the issues with
+   the label `in progress`: `gh issue list --search '-label:"in progress"'`.
 
 ### Taking a new feature
 
