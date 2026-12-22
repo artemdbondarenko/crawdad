@@ -1,4 +1,7 @@
 import type { Conversation } from "@crawdad/shared";
+import { DictatedText } from "../voice/dictated-text";
+import type { Dictation, DictationEnd, DictationState } from "../voice/dictation";
+import { VoiceLine } from "../voice/voice-line";
 import { declinedElements, questionElements } from "./trust-question";
 import type { ButtonGuard } from "./guard";
 import { iconButton } from "./icons";
@@ -6,7 +9,8 @@ import { MoreBelow } from "./more-below";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /**
- * `composer`: the text field, Send and Stop (`UI-2`, `UI-15`, `UI-18`); while the folder is not trusted, the
+ * `composer`: the text field, Send and Stop (`UI-2`, `UI-15`, `UI-18`), the microphone button and the line about the
+ * dictation (`VOICE-1`, `VOICE-7`); while the folder is not trusted, the
  * question about it above the field (`UI-34`), which is disabled and keeps its text.
  */
 export class ComposerWidget extends Widget {
@@ -14,6 +18,12 @@ export class ComposerWidget extends Widget {
   private readonly input = this.ownerDocument.createElement("textarea");
   private readonly send = this.ownerDocument.createElement("button");
   private readonly stop = this.ownerDocument.createElement("button");
+  private readonly voice = this.ownerDocument.createElement("button");
+  private readonly dictated = new DictatedText(this.input, () => this.marksChanged());
+  private line: VoiceLine | undefined;
+  private dictation: Dictation | undefined;
+  /** How the last dictation ended, while the line says it, and the visit it ended in. */
+  private end: { readonly how: DictationEnd; readonly visit: number } | undefined;
 
   private readonly question = this.ownerDocument.createElement("section");
   private readonly scrolled = new MoreBelow(this.question);
@@ -29,12 +39,13 @@ export class ComposerWidget extends Widget {
   /** The last text that came back and is in the field again. */
   private returned = 0;
 
-  protected build({ connection, guard }: WidgetContext): void {
+  protected build({ connection, dictation, guard }: WidgetContext): void {
     this.connection = connection;
     this.guard = guard;
+    this.dictation = dictation;
     this.question.dataset["role"] = "trust";
     this.question.setAttribute("aria-label", "Trust in the folder");
-    const { form, input, send, stop } = this;
+    const { form, input, send, stop, voice, dictated } = this;
     form.dataset["role"] = "chat";
     // UI-18: several lines; autocomplete off keeps the browser from restoring the text after a reload.
     input.name = "text";
@@ -49,13 +60,28 @@ export class ComposerWidget extends Widget {
     iconButton(stop, "stop", "Stop");
     guard.hold(stop, "stop");
     stop.addEventListener("click", () => connection.stop());
-    form.append(input, send, stop);
+    voice.type = "button";
+    voice.dataset["role"] = "voice";
+    guard.hold(voice, "voice");
+    voice.addEventListener("click", () => {
+      // One button for both; while the microphone goes on or the speech is recognized it does nothing.
+      if (dictation.state.phase === "off") void dictation.start();
+      else void dictation.finish();
+    });
+    const line = new VoiceLine(this.ownerDocument, guard, () => dictation.cancel());
+    this.line = line;
+    this.showButton(dictation.state);
+    dictation.subscribe((state) => this.follow(state));
+    form.append(dictated.layer, input, voice, send, stop);
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = input.value.trim();
-      if (text !== "" && connection.send(text)) input.value = "";
+      // VOICE-11: nothing is sent during a dictation.
+      if (text === "" || dictation.state.phase !== "off" || !connection.send(text)) return;
+      this.empty();
     });
+    input.addEventListener("input", () => this.forget());
 
     // UI-18: a plain Enter stays a line break; Ctrl+Enter or Cmd+Enter sends, not while composing.
     input.addEventListener("keydown", (event) => {
@@ -65,27 +91,96 @@ export class ComposerWidget extends Widget {
       form.requestSubmit();
     });
 
-    this.append(this.question, form);
+    this.append(this.question, line.element, form);
   }
 
   protected override show(conversation: Conversation): void {
     this.input.disabled = !conversation.canSend;
-    this.send.disabled = !conversation.canSend;
+    this.allow(conversation);
     this.stop.hidden = !conversation.canStop;
     this.form.hidden = PAIRING_STATES.has(conversation.state);
     // Stop is there without the trust too: an answer under way goes on.
     this.send.hidden = conversation.canStop;
     this.input.placeholder = whyDisabled(conversation);
     // UI-18: New chat and choosing another chat leave the field empty.
-    if (this.visit !== undefined && this.visit !== conversation.visit) this.input.value = "";
+    if (this.visit !== undefined && this.visit !== conversation.visit) {
+      this.input.value = "";
+      this.dictated.clear();
+      // That the recording was deleted because of this visit is still to be read.
+      if (this.end?.visit !== conversation.visit) this.forget();
+    }
     this.visit = conversation.visit;
     const { returned } = conversation;
     if (returned && returned.id !== this.returned) {
       this.returned = returned.id;
       // What was typed meanwhile stays, after the text that was sent first.
-      this.input.value = [returned.text, this.input.value].filter((text) => text !== "").join("\n");
+      if (returned.text !== "") this.dictated.prepend(returned.text);
     }
+    this.showLine();
     this.showQuestion(conversation);
+  }
+
+  /** Which of the buttons in the field can be pressed; the one that ends a recording always can (`VOICE-3`). */
+  private allow({ canSend }: Conversation): void {
+    const off = this.dictation?.state.phase === "off";
+    this.send.disabled = !canSend || !off;
+    this.voice.disabled = !canSend && off;
+  }
+
+  private follow(state: DictationState): void {
+    const { connection, input } = this;
+    if (!connection) return;
+    if (this.voice.dataset["voiceState"] !== state.phase) this.showButton(state);
+    this.end = undefined;
+    if (state.phase === "off") {
+      // The button that was pressed is another one now or gone, so the owner goes on in the field.
+      const { activeElement } = this.ownerDocument;
+      if (activeElement === this.voice || this.line?.element.contains(activeElement)) {
+        input.focus({ preventScroll: true });
+      }
+      if (state.end) this.end = { how: state.end, visit: connection.conversation.visit };
+      if (state.end?.kind === "text") this.dictated.insert(state.end.text);
+    }
+    this.allow(connection.conversation);
+    this.showLine();
+  }
+
+  private showButton({ phase }: DictationState): void {
+    const { voice } = this;
+    voice.dataset["voiceState"] = phase;
+    iconButton(voice, "microphone", phase === "recording" ? "Finish the recording" : "Dictate");
+    // Not disabled, which would take the focus from it.
+    const idle = phase === "starting" || phase === "recognizing";
+    voice.setAttribute("aria-disabled", String(idle));
+    // Another action in the same place (UI-39).
+    this.guard?.renew("voice");
+  }
+
+  private showLine(): void {
+    if (!this.line || !this.dictation || !this.connection) return;
+    this.line.show(this.dictation.state, this.end?.how);
+    if (PAIRING_STATES.has(this.connection.conversation.state)) this.line.element.hidden = true;
+    this.guard?.changed();
+  }
+
+  /** The line no longer asks to check a text that the owner has changed or sent. */
+  private marksChanged(): void {
+    if (this.dictated.marked || this.end?.how.kind !== "text") return;
+    this.end = undefined;
+    this.showLine();
+  }
+
+  /** The owner goes on: how the last dictation ended does not matter any more. */
+  private forget(): void {
+    if (!this.end) return;
+    this.end = undefined;
+    this.showLine();
+  }
+
+  private empty(): void {
+    this.input.value = "";
+    this.dictated.clear();
+    this.forget();
   }
 
   /** Draws the question only when it has changed, so the parts of an answer do not take the focus from it. */

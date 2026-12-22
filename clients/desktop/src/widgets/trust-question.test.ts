@@ -135,7 +135,10 @@ describe("the question about trust in the folder", () => {
     expect(field().disabled).toBe(true);
     expect(field().value).toBe("half a thought");
     expect(field().placeholder).toBe("Answer the question above first");
-    expect(role("trust").nextElementSibling).toBe(role("chat"));
+    // Between them is only the line about a dictation, which has nothing to say.
+    expect(role("trust").nextElementSibling).toBe(role("voice-status"));
+    expect(role("voice-status").hidden).toBe(true);
+    expect(role("voice-status").nextElementSibling).toBe(role("chat"));
 
     connection.trusted();
     expect(field().disabled).toBe(false);

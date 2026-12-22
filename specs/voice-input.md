@@ -172,9 +172,10 @@ Covers: `SPEECH-16`–`SPEECH-19`.
   and its beginning MUST be in sight. The highlight MUST NOT be a selection, so that typing does not replace the text.
   The line at the field MUST ask the owner to check the text.
 - **VOICE-13.** The client MUST say what is wrong at the message field, each case in its own words, and leave the
-  typed text as it is: there is no microphone; the browser or the app does not allow it; the page has no access
-  to microphones at this address; the recognizer is not installed, with the command to run; another recording of
-  this device is not finished, or the service is busy; the recognition failed; no speech was heard.
+  typed text as it is: there is no microphone; the browser or the app does not allow it; the microphone is there but
+  cannot be used, and another program may be using it; the page has no access to microphones at this address; the
+  recognizer is not installed, with the command to run; another recording of this device is not finished, or the
+  service is busy; the recognition failed; no speech was heard.
 
 ### Requests with sound
 
@@ -257,4 +258,3 @@ Covers: `SPEECH-16`–`SPEECH-19`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `VOICE-1`–`VOICE-13` | There is no microphone button; the page does not record. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

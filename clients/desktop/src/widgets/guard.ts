@@ -62,6 +62,13 @@ export class ButtonGuard {
     this.changed();
   }
 
+  /** The button of `key` does something else from now on, so its time starts anew. */
+  renew(key: string): void {
+    const action = this.actions.get(key);
+    if (action) action.since = undefined;
+    this.changed();
+  }
+
   /** Something on the page may have changed: looks at the buttons before the next paint. */
   changed(): void {
     this.frame ??= this.view.requestAnimationFrame(() => {

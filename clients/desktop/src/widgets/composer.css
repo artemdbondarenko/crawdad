@@ -1,12 +1,12 @@
 /*
- * The message field with its button inside, at the lower right. Like every widget it takes its values from the
+ * The message field with its buttons inside, at the lower right. Like every widget it takes its values from the
  * tokens of base (STYLE-3). Where the field stands on the page is the layout's.
  */
 [data-role="chat"] {
   display: grid;
 }
 
-/* The field and the button share one cell, so that neither needs to know where the other is. */
+/* The field and the buttons share one cell, so that neither needs to know where the other is. */
 [data-role="chat"] > * {
   grid-area: 1 / 1;
 }
@@ -26,7 +26,7 @@
   border: var(--cd-border-width) solid var(--cd-color-border);
   border-radius: var(--cd-radius);
   padding: var(--cd-space);
-  padding-right: calc(var(--cd-space) * 6);
+  padding-right: calc(var(--cd-space) * 10);
   background: var(--cd-color-surface);
   color: var(--cd-color-fg);
 }
@@ -57,4 +57,46 @@
 [data-role="chat"] button svg {
   width: 1lh;
   height: 1lh;
+}
+
+/* The microphone is left of Send, which stays where it is whatever the microphone does. */
+[data-role="chat"] [data-role="voice"] {
+  margin-right: calc(var(--cd-space) * 5);
+  background: transparent;
+  color: var(--cd-color-fg);
+}
+
+[data-role="chat"] [data-role="voice"][data-voice-state="recording"] {
+  background: var(--cd-color-recording);
+  color: var(--cd-color-bg);
+}
+
+[data-role="chat"] [data-role="voice"][aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+/* Cancel is at the far end, so that it does not move when the words change. */
+[data-role="voice-status"] {
+  display: flex;
+  align-items: center;
+  gap: var(--cd-space);
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-muted);
+  padding-left: var(--cd-space);
+}
+
+[data-role="voice-status"]:is([data-voice-kind="recording"], [data-voice-kind="warning"]) {
+  border-color: var(--cd-color-recording);
+  font-weight: bold;
+}
+
+[data-role="voice-status"][data-voice-kind="check"] {
+  border-color: var(--cd-color-warning);
+}
+
+[data-role="voice-status"][data-voice-kind="error"] {
+  border-color: var(--cd-color-error);
+}
+
+[data-role="voice-cancel"] {
+  margin-left: auto;
 }
