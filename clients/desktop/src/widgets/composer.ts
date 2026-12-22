@@ -196,9 +196,12 @@ export class ComposerWidget extends Widget {
     const key = `trust ${++this.drawings}`;
     const doc = this.ownerDocument;
     if (trust === undefined) {
-      this.scrolled.fill([]);
+      this.scrolled.fill([], this.texts.say("more-below"));
     } else if (this.declined) {
-      this.scrolled.fill(declinedElements(doc, () => this.decline(false)));
+      this.scrolled.fill(
+        declinedElements(doc, () => this.decline(false)),
+        this.texts.say("more-below"),
+      );
     } else {
       this.scrolled.fill(
         questionElements(doc, trust, {
@@ -207,6 +210,7 @@ export class ComposerWidget extends Widget {
           askAgain: () => this.connection?.askAgain(),
           hold: (trust) => this.guard?.hold(trust, key),
         }),
+        this.texts.say("more-below"),
       );
     }
   }

@@ -1,4 +1,10 @@
-import type { ConnectionState, Conversation, PairFetch, ServiceConnection } from "@crawdad/shared";
+import type {
+  ConnectionState,
+  Conversation,
+  PairFetch,
+  ServiceConnection,
+  Texts,
+} from "@crawdad/shared";
 import type { Dictation } from "../voice/dictation";
 import type { ButtonGuard } from "./guard";
 
@@ -32,6 +38,8 @@ export interface WidgetContext {
   readonly guard: ButtonGuard;
   /** Loads the page again once the device is paired (`SCREEN-4`). */
   readonly reload: () => void;
+  /** Everything the page says, in its language (`LANG-1`). */
+  readonly texts: Texts;
 }
 
 /** States in which the page shows the pairing screen instead of the chat. */
@@ -47,6 +55,12 @@ export abstract class Widget extends HTMLElement {
   context: WidgetContext | undefined;
   private built = false;
   private unsubscribe: (() => void) | undefined;
+
+  /** Everything the widget says, in the language of the page (`LANG-1`). */
+  protected get texts(): Texts {
+    if (!this.context) throw new Error("A widget says nothing before the page gives it a context");
+    return this.context.texts;
+  }
 
   connectedCallback(): void {
     const context = this.context;

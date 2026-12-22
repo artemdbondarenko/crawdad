@@ -30,7 +30,7 @@ const sign = (): HTMLElement | null => box.querySelector('[data-role="more-below
 describe("the sign that there is more below", () => {
   it("STYLE-7: is shown until the end of the box is in sight", () => {
     const part = document.createElement("p");
-    new MoreBelow(box).fill([part]);
+    new MoreBelow(box).fill([part], "More below ↓");
     expect([...box.children]).toEqual([part, watched[0], sign()]);
     expect(sign()?.hidden).toBe(true);
     tell([{ isIntersecting: false }]);
@@ -41,13 +41,13 @@ describe("the sign that there is more below", () => {
 
   it("STYLE-7: stays the same when the box is filled anew, and goes with the last part", () => {
     const more = new MoreBelow(box);
-    more.fill([document.createElement("p")]);
+    more.fill([document.createElement("p")], "More below ↓");
     tell([{ isIntersecting: false }]);
     const before = sign();
-    more.fill([document.createElement("p"), document.createElement("p")]);
+    more.fill([document.createElement("p"), document.createElement("p")], "More below ↓");
     expect(sign()).toBe(before);
     expect(sign()?.hidden).toBe(false);
-    more.fill([]);
+    more.fill([], "More below ↓");
     expect(box.childElementCount).toBe(0);
   });
 

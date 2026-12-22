@@ -1,0 +1,71 @@
+import {
+  fillPlaces,
+  type Counted,
+  type EnglishTable,
+  type Phrase,
+  type Translation,
+  type Value,
+  type ValuesArgument,
+} from "./phrase";
+
+/** The texts of the interface in one language. Everything a widget says comes from here. */
+export interface TextsOf<Table extends EnglishTable> {
+  /** The language, as in the attribute `lang`. */
+  readonly language: string;
+  /** The phrase of `key` with its values. A value stays text and is never read as a part of the phrase. */
+  say<Key extends keyof Table & string>(key: Key, ...values: ValuesArgument<Table[Key]>): string;
+  /** A date with its time, short, as the locale writes it (`LANG-6`). */
+  dateTime(at: Date): string;
+  /** A time of the day with its seconds, as the locale writes it (`LANG-6`). */
+  time(at: Date): string;
+}
+
+/** How to write numbers and dates; the browser's own way when it is not given. */
+type Locale = string | undefined;
+
+/** The texts of `table`, in the words of `translation` when there is one. */
+export function createTexts<Table extends EnglishTable>(
+  table: Table,
+  language: string,
+  translation?: Translation,
+  locale?: Locale,
+): TextsOf<Table> {
+  const numbers = new Intl.NumberFormat(locale);
+  const plural = new Intl.PluralRules(language);
+  const dateTimes = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+  const times = new Intl.DateTimeFormat(locale, { timeStyle: "medium" });
+
+  const textOf = (phrase: Phrase, values: Readonly<Record<string, Value>>): string => {
+    let at = phrase;
+    while (typeof at !== "string") at = form(at, plural.select(Number(values[at.by])));
+    return at;
+  };
+
+  return {
+    language,
+    say(key, ...[given]) {
+      const values: Readonly<Record<string, Value>> = given ?? {};
+      return fillPlaces(textOf(phraseOf(table, key, translation), values), (name) => {
+        if (!Object.hasOwn(values, name)) return undefined;
+        const value = values[name];
+        return typeof value === "number" ? numbers.format(value) : value;
+      });
+    },
+    dateTime: (at) => dateTimes.format(at),
+    time: (at) => times.format(at),
+  };
+}
+
+function phraseOf(table: EnglishTable, key: string, translation: Translation | undefined): Phrase {
+  const translated = translation?.[key];
+  if (translated !== undefined) {
+    return typeof translated === "object" && "of" in translated ? translated.text : translated;
+  }
+  const english = table[key] ?? "";
+  return typeof english === "object" && "decides" in english ? english.decides : english;
+}
+
+/** The form for a number; the build makes sure that a language has every form its whole numbers need. */
+function form(phrase: Counted, category: Intl.LDMLPluralRule): Phrase {
+  return phrase[category] ?? phrase.other ?? "";
+}

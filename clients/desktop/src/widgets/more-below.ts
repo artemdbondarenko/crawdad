@@ -15,7 +15,6 @@ export class MoreBelow {
     this.end.dataset["role"] = "end";
     this.sign = doc.createElement("div");
     this.sign.dataset["role"] = "more-below";
-    this.sign.textContent = "More below ↓";
     // A screen reader goes through the box to its end anyway.
     this.sign.setAttribute("aria-hidden", "true");
     this.sign.hidden = true;
@@ -28,8 +27,9 @@ export class MoreBelow {
     }
   }
 
-  /** Replaces what is in the box, and keeps the sign after it. */
-  fill(parts: readonly HTMLElement[]): void {
+  /** Replaces what is in the box, and keeps the sign after it, which says `more`. */
+  fill(parts: readonly HTMLElement[], more: string): void {
+    this.sign.textContent = more;
     if (parts.length === 0) this.box.replaceChildren();
     else this.box.replaceChildren(...parts, this.end, this.sign);
   }

@@ -113,7 +113,8 @@ Covers: `LANG-6`, `LANG-14`.
   the page is in English and its dates are British. When it asks for no region, the rules of the language itself
   apply. The client MUST leave the writing of them to the platform and MUST NOT put separators, the order of day
   and month, or names of months together itself. What is a name or a code and not an amount stays as it is: a
-  port, a version, a pairing code, the number of a line of code.
+  port, a version, a pairing code, the number of a line of code. A running counter of minutes and seconds, such as
+  `0:12`, is written the same in every language.
 
 ### What a translation keeps
 
@@ -155,6 +156,6 @@ The codes are in [Codes of errors](conversation.md#codes-of-errors).
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LANG-1`, `LANG-3`–`LANG-5` | Every text is in English, whatever the browser and the system prefer. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
-| `LANG-6`, `LANG-14` | Dates follow the browser, whatever the language of the text. Numbers are written without separators. Phrases are put together in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
-| `LANG-7`–`LANG-11` | There are no translations. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
+| `LANG-6`, `LANG-14` | Dates follow the browser, whatever the language of the text. Most numbers are written without separators. Most phrases are put together in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
+| `LANG-7`–`LANG-11` | Only the state of the connection and a few labels are in the table of texts and have a translation, which is not shown yet. The rest is written in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
 | `LANG-12`, `LANG-13` | An `error` has no code; its `message` is shown, also that of an adapter without saying so. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
