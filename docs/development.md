@@ -224,8 +224,9 @@ followed to its tests and back:
   `it("SCREEN-2, SCREEN-3: fills the code from a pairing link", …)`.
 
 The tests of the adapter `codex` run against a stand-in that speaks the protocol of Codex CLI. One
-test asks the real Codex CLI on `PATH` a question; it runs only with `CRAWDAD_REAL_CODEX=1`, needs
-Codex CLI signed in, and costs a few cents of tokens.
+test asks the real Codex CLI on `PATH` a question, and others check what only the real one can, such as
+that a script of the working folder cannot read a place of device keys; they run only with
+`CRAWDAD_REAL_CODEX=1`, need Codex CLI signed in, and cost a few cents of tokens.
 
 To find the tests of a requirement, search for its identifier:
 

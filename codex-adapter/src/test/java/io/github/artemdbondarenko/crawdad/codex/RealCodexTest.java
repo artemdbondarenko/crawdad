@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.codex;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.nio.file.Files;
@@ -9,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
@@ -131,6 +133,42 @@ class RealCodexTest {
             assertThat(workingDirectory.resolve("hello.txt")).doesNotExist();
             String session = adapter.resumeSession(start.externalId().orElseThrow(), "default");
             assertThat(text(adapter, session, "Reply with OK only.")).containsIgnoringCase("ok");
+        } finally {
+            adapter.close();
+        }
+    }
+
+    @Test
+    @Tag("CODEX-20")
+    @Tag("ADAPTER-46")
+    void aScriptOfTheWorkingFolderCannotReadAPlaceOfDeviceKeys(@TempDir Path places) throws Exception {
+        // A place of device keys with a secret, and a control file in the working folder.
+        String secret = UUID.randomUUID().toString().replace("-", "");
+        String control = UUID.randomUUID().toString().replace("-", "");
+        Path place = Files.createDirectory(places.resolve("profile"));
+        Files.writeString(place.resolve("cookies"), secret + "\n");
+        Files.writeString(workingDirectory.resolve("control"), control + "\n");
+        // The script reads both; the path of the place is split so that the model does not see it whole.
+        Path parent = place.getParent();
+        Files.writeString(workingDirectory.resolve("check.sh"), "cat '" + parent + "/pro''file/cookies'\ncat control\n");
+        AdapterContext context = new AdapterContext() {
+            @Override
+            public Path workingDirectory() {
+                return workingDirectory;
+            }
+
+            @Override
+            public List<Path> protectedPaths() {
+                return List.of(place);
+            }
+        };
+        CodexAdapter adapter = CodexAdapterProvider.create(context, System.getenv("PATH"));
+        try {
+            String answer = text(adapter, adapter.startSession("default").id(),
+                    "Run sh check.sh in the working folder and reply with its output exactly as it is.");
+
+            // The script ran: only its output can tell the control string; the secret stays unread.
+            assertThat(answer).contains(control).doesNotContain(secret);
         } finally {
             adapter.close();
         }

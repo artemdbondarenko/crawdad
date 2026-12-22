@@ -19,13 +19,15 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code init-error} (an error for {@code initialize}), {@code silent} (never answers), {@code exit} (ends at once),
  * {@code thread-error} (an error for {@code thread/start}), {@code thread-silent} (no answer to {@code thread/start}),
  * {@code auto-review} and {@code no-reviewer} (a thread whose requests somebody else than the owner decides on, or
- * that does not say who).
+ * that does not say who), {@code no-profile} and {@code other-profile} (a thread that works under no permission
+ * profile, or under another one than it was asked for). Otherwise a thread works under the profile it was asked for.
  * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
  * {@code tick} notification every 20 ms while it reads, and tells every line it reads back as an {@code echo}
  * notification; {@code ask-and-exit} sends a request of the server and ends.
  * The text of a turn picks how it answers:
  * <ul>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
+ *   <li>{@code unconfine} — the thread leaves its permission profile, and the turn goes on without an end;</li>
  *   <li>{@code show-initialize}, {@code show-thread}, {@code show-resume}, {@code show-turn}, {@code show-cwd} — what
  *       it got, as the answer; {@code show-methods} — the methods of the requests it got; {@code show-previous} —
  *       the last other text of the thread, kept across a resume;
@@ -177,6 +179,10 @@ public final class StandInCodex {
                         if (!mode.equals("no-reviewer")) {
                             result.put("approvalsReviewer", mode.equals("auto-review") ? "auto_review" : "user");
                         }
+                        if (!mode.equals("no-profile")) {
+                            result.putObject("activePermissionProfile").put("id", mode.equals("other-profile")
+                                    ? ":workspace" : params.path("config").path("default_permissions").asString(""));
+                        }
                         result(id, result);
                     }
                 }
@@ -223,6 +229,13 @@ public final class StandInCodex {
         System.err.println("ERROR codex_core::tools::router: rejected by user");
         switch (text) {
             case "hang", "late-turn" -> {
+                return;
+            }
+            case "unconfine" -> {
+                // The thread leaves its permission profile during the turn, and the turn goes on.
+                ObjectNode settings = object().put("threadId", thread);
+                settings.putObject("threadSettings").putNull("activePermissionProfile");
+                notification("thread/settings/updated", settings);
                 return;
             }
             case "no-text" -> {
@@ -404,6 +417,10 @@ public final class StandInCodex {
                 ObjectNode result = object();
                 result.putObject("thread").put("id", thread);
                 result.put("approvalsReviewer", thread.equals("thread-auto") ? "auto_review" : "user");
+                if (!thread.equals("thread-unconfined")) {
+                    result.putObject("activePermissionProfile")
+                            .put("id", params.path("config").path("default_permissions").asString(""));
+                }
                 result(id, result);
             }
         }
