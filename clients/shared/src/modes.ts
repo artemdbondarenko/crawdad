@@ -50,7 +50,6 @@ export function modeProperties(mode: Mode): string[] {
 const UNAVAILABLE: Record<NonNullable<Mode["unavailable_because"]>, string> = {
   data_directory: "Not available: the working folder holds the data of Crawdad.",
   home_folder: "Not available: the working folder is or holds your home folder.",
-  pairing_unconfirmed: "Not available while a new device is paired without your confirmation.",
 };
 
 /** Why the owner cannot choose the mode (`UI-28`); undefined when they can. */

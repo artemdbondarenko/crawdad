@@ -11,6 +11,7 @@ import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy.Reason;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -106,20 +107,22 @@ class ModePolicyTest {
 
     @Test
     @Tag("SES-31")
-    void whileAPairingIsNotConfirmedOnlyTheseFreeModesAreAvailable() {
-        for (Set<Unasked> unasked : List.of(Set.<Unasked>of(), EnumSet.of(Unasked.READ_COMMAND),
-                EnumSet.of(Unasked.EDIT),
-                EnumSet.of(Unasked.CHANGE_COMMAND), EnumSet.of(Unasked.OUTSIDE), EnumSet.allOf(Unasked.class))) {
-            for (Decider decides : Decider.values()) {
-                for (Bound bound : Bound.values()) {
+    void outsideTheDataDirectoryAndTheHomeFolderEveryFreeModeIsAvailable() {
+        List<Set<Unasked>> unaskedSets = new ArrayList<>(List.of(Set.<Unasked>of(), EnumSet.of(Unasked.READ_COMMAND),
+                EnumSet.of(Unasked.EDIT), EnumSet.of(Unasked.CHANGE_COMMAND), EnumSet.of(Unasked.OUTSIDE),
+                EnumSet.allOf(Unasked.class)));
+        unaskedSets.add(null);
+        List<Decider> deciders = new ArrayList<>(List.of(Decider.values()));
+        deciders.add(null);
+        List<Bound> bounds = new ArrayList<>(List.of(Bound.values()));
+        bounds.add(null);
+        for (Set<Unasked> unasked : unaskedSets) {
+            for (Decider decides : deciders) {
+                for (Bound bound : bounds) {
                     Mode mode = mode("free", unasked, decides, bound, false);
-                    boolean refused = mode.free() && (unasked.contains(Unasked.EDIT) || bound != Bound.OS_SANDBOX
-                            && (unasked.contains(Unasked.CHANGE_COMMAND) || decides == Decider.MODEL));
 
-                    assertThat(policy(project, SAFE, mode).unavailable(mode).orElse(null)).as(mode.toString())
-                            .isEqualTo(refused ? Reason.PAIRING_UNCONFIRMED : null);
-                    assertThat(new ModePolicy(List.of(SAFE, mode), project, data, home, true).unavailable(mode))
-                            .isEmpty();
+                    assertThat(policy(project, SAFE, mode).unavailable(mode)).as(String.valueOf(mode)).isEmpty();
+                    assertThat(policy(project, SAFE, mode).inForce("free")).isEqualTo(mode);
                 }
             }
         }
@@ -127,15 +130,13 @@ class ModePolicyTest {
 
     @Test
     @Tag("SES-31")
-    void aPropertyThatIsNotKnownCountsAsTheWorst() {
-        Set<Unasked> reads = Set.of(Unasked.READ_COMMAND);
-        Mode unasked = mode("free", null, Decider.OWNER, Bound.OS_SANDBOX, false);
-        Mode decides = mode("free", reads, null, Bound.AGENT_RULES, false);
-        Mode bound = mode("free", Set.of(Unasked.CHANGE_COMMAND), Decider.OWNER, null, false);
+    void aModeThatEditsUnaskedIsStillClosedByTheDataDirectoryAndTheHomeFolder() {
+        Mode edits = mode("free", EnumSet.allOf(Unasked.class), Decider.MODEL, Bound.AGENT_RULES, false);
 
-        for (Mode mode : List.of(unasked, decides, bound)) {
-            assertThat(policy(project, SAFE, mode).unavailable(mode)).contains(Reason.PAIRING_UNCONFIRMED);
-        }
+        assertThat(new ModePolicy(List.of(SAFE, edits), project, project.resolve("data"), home).unavailable(edits))
+                .contains(Reason.DATA_DIRECTORY);
+        assertThat(new ModePolicy(List.of(SAFE, edits), home, temp.resolve("elsewhere"), home).unavailable(edits))
+                .contains(Reason.HOME_FOLDER);
     }
 
     @Test

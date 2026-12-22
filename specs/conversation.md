@@ -1008,7 +1008,7 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `safe` | boolean |
 | `hides_paths` | boolean ([`ADAPTER-46`](agent-adapters.md)) |
 | `available` | boolean ([`SES-31`](sessions.md)) |
-| `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder`, `pairing_unconfirmed` or `keys_unprotected` |
+| `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder` or `keys_unprotected` |
 
 ### Languages of code
 
