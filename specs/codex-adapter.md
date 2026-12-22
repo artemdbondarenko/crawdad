@@ -447,4 +447,3 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-4`, `CODEX-5`, `CODEX-17`, `CODEX-20`, `CODEX-21` | Threads start and resume with `sandbox` `read-only`, every turn carries `sandboxPolicy` `{type: "readOnly"}`, and Codex can read every file of the OS user; the adapter does not check the profile. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |

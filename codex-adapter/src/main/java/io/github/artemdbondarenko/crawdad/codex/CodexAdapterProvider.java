@@ -29,7 +29,7 @@ public final class CodexAdapterProvider implements AgentAdapterProvider {
     static CodexAdapter create(AdapterContext context, String path) throws AdapterStartException {
         Path codex = find(path).orElseThrow(() -> new AdapterStartException(NOT_INSTALLED));
         return CodexAdapter.start(List.of(codex.toString(), "app-server"), context.workingDirectory(),
-                CodexAdapter.TIMEOUTS);
+                context.protectedPaths(), CodexAdapter.TIMEOUTS);
     }
 
     /**

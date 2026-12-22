@@ -56,10 +56,19 @@ class CodexAdapterTest {
     }
 
     private CodexAdapter start(String mode, CodexAdapter.Timeouts timeouts) throws AdapterStartException {
-        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, timeouts);
+        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, PLACES, timeouts);
         started.add(adapter);
         return adapter;
     }
+
+    /** The places of device keys the service gives, one of them with a space in its name. */
+    private static final List<Path> PLACES = List.of(Path.of("/home/owner/.mozilla/firefox"),
+            Path.of("/home/owner/Desktop/Old Firefox Data"));
+
+    /** The configuration of a thread that works under the profile of CODEX-20 with {@link #PLACES}. */
+    private static final String PROFILE_CONFIG = "{\"default_permissions\":\"crawdad-default\",\"permissions\":"
+            + "{\"crawdad-default\":{\"extends\":\":read-only\",\"filesystem\":{\"/home/owner/.mozilla/firefox\":"
+            + "\"deny\",\"/home/owner/Desktop/Old Firefox Data\":\"deny\"}}}}";
 
     private static List<AgentEvent> ask(CodexAdapter adapter, String session, String text) {
         List<AgentEvent> events = new ArrayList<>();
@@ -243,13 +252,15 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-4")
     @Tag("CODEX-5")
+    @Tag("CODEX-20")
     void aSessionIsAReadOnlyThreadThatAsksInTheWorkingFolder() throws Exception {
         CodexAdapter adapter = start("ok");
 
         JsonNode thread = AppServer.JSON.readTree(answer(adapter, "show-thread"));
 
         assertThat(thread.path("cwd").asString()).isEqualTo(workingDirectory.toString());
-        assertThat(thread.path("sandbox").asString()).isEqualTo("read-only");
+        assertThat(thread.has("sandbox")).isFalse();
+        assertThat(thread.path("config")).isEqualTo(AppServer.JSON.readTree(PROFILE_CONFIG));
         assertThat(thread.path("approvalPolicy").asString()).isEqualTo("on-request");
         assertThat(thread.path("approvalsReviewer").asString()).isEqualTo("user");
         assertThat(thread.path("threadSource").asString()).isEqualTo("crawdad");
@@ -280,7 +291,7 @@ class CodexAdapterTest {
             JsonNode params = AppServer.JSON.readTree(answer(ask(adapter, session, "show-turn")));
 
             assertThat(params.path("cwd").asString()).isEqualTo(workingDirectory.toString());
-            assertThat(params.path("sandboxPolicy")).isEqualTo(AppServer.JSON.readTree("{\"type\":\"readOnly\"}"));
+            assertThat(params.has("sandboxPolicy")).isFalse();
             assertThat(params.path("approvalPolicy").asString()).isEqualTo("on-request");
             assertThat(params.path("approvalsReviewer").asString()).isEqualTo("user");
         }
@@ -350,13 +361,14 @@ class CodexAdapterTest {
         JsonNode resume = AppServer.JSON.readTree(answer(ask(adapter, resumed, "show-resume")));
         assertThat(resume.path("threadId").asString()).isEqualTo("thread-1");
         assertThat(resume.path("cwd").asString()).isEqualTo(workingDirectory.toString());
-        assertThat(resume.path("sandbox").asString()).isEqualTo("read-only");
+        assertThat(resume.has("sandbox")).isFalse();
+        assertThat(resume.path("config")).isEqualTo(AppServer.JSON.readTree(PROFILE_CONFIG));
         assertThat(resume.path("approvalPolicy").asString()).isEqualTo("on-request");
         assertThat(resume.path("approvalsReviewer").asString()).isEqualTo("user");
         JsonNode turn = AppServer.JSON.readTree(answer(ask(adapter, resumed, "show-turn")));
         assertThat(turn.path("threadId").asString()).isEqualTo("thread-1");
         assertThat(turn.path("cwd").asString()).isEqualTo(workingDirectory.toString());
-        assertThat(turn.path("sandboxPolicy").path("type").asString()).isEqualTo("readOnly");
+        assertThat(turn.has("sandboxPolicy")).isFalse();
         assertThat(turn.path("approvalPolicy").asString()).isEqualTo("on-request");
     }
 
@@ -399,6 +411,58 @@ class CodexAdapterTest {
         assertThatThrownBy(() -> ask(adapter, session, "hello"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Codex could not resume the thread of this session");
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-21")
+    @Tag("MSG-9")
+    @ValueSource(strings = {"no-profile", "other-profile"})
+    void aThreadThatDoesNotWorkUnderTheProfileIsNotUsed(String mode) throws Exception {
+        CodexAdapter adapter = start(mode);
+        String session = adapter.startSession("default").id();
+        List<AgentEvent> events = new ArrayList<>();
+
+        assertThatThrownBy(() -> adapter.sendMessage(session, "hello", "default", events::add))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Codex does not work under the permission profile that hides the device keys; check the"
+                        + " configuration and the requirements of Codex CLI");
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    @Tag("CODEX-21")
+    void aResumedThreadWithoutTheProfileIsLetGo() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        String session = adapter.resumeSession("thread-unconfined", "default");
+
+        assertThatThrownBy(() -> ask(adapter, session, "hello"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Codex does not work under the permission profile");
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-unconfined");
+    }
+
+    @Test
+    @Tag("CODEX-21")
+    @Tag("ADAPTER-47")
+    void aThreadThatLeavesTheProfileDuringATurnStopsTheAnswerAndTakesNoMoreTexts() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession("default").id();
+
+        assertThatThrownBy(() -> ask(adapter, session, "unconfine"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageEndingWith("; the turn is stopped");
+        assertThatThrownBy(() -> ask(adapter, session, "hello"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Codex does not work under the permission profile");
+        assertThat(answer(adapter, "show-methods")).contains("turn/interrupt");
+    }
+
+    @Test
+    @Tag("CODEX-20")
+    @Tag("ADAPTER-46")
+    void theAgentHidesThePlacesOfDeviceKeys() throws Exception {
+        assertThat(start("ok").hidesPaths()).isTrue();
     }
 
     @Test

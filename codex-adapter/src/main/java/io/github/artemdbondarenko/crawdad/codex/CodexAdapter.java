@@ -67,6 +67,10 @@ final class CodexAdapter implements AgentAdapter {
      * says ({@code CODEX-5}). With {@code auto_review} Codex would approve by itself and not ask.
      */
     private static final String REVIEWER = "user";
+    /** The permission profile every thread works under: it forbids the places of device keys ({@code CODEX-20}). */
+    static final String PROFILE = "crawdad-default";
+    private static final String UNCONFINED = "Codex does not work under the permission profile that hides the device"
+            + " keys; check the configuration and the requirements of Codex CLI";
 
     static final String SIGN_IN = "printenv OPENAI_API_KEY | codex login --with-api-key";
 
@@ -101,6 +105,15 @@ final class CodexAdapter implements AgentAdapter {
 
         /** Codex closed a request without the owner's answer ({@code serverRequest/resolved}). */
         record Closed(String turnId, String requestId) implements TurnEvent {}
+
+        /** Codex no longer works under the profile of {@code CODEX-20} ({@code CODEX-21}). */
+        record Unconfined() implements TurnEvent {
+
+            @Override
+            public String turnId() {
+                return "";
+            }
+        }
 
         record Ended() implements TurnEvent {
 
@@ -153,13 +166,17 @@ final class CodexAdapter implements AgentAdapter {
 
     /** The turn under way in each thread, by thread id. */
     private final Map<String, BlockingQueue<TurnEvent>> turns = new ConcurrentHashMap<>();
+    /** Threads whose settings no longer name the profile of {@code CODEX-20}: no turn starts in them. */
+    private final Set<String> unconfined = ConcurrentHashMap.newKeySet();
     private final Path workingDirectory;
+    private final List<Path> protectedPaths;
     private final Timeouts timeouts;
     private AppServer server;
     private Thread stopOnExit;
 
-    private CodexAdapter(Path workingDirectory, Timeouts timeouts) {
+    private CodexAdapter(Path workingDirectory, List<Path> protectedPaths, Timeouts timeouts) {
         this.workingDirectory = workingDirectory;
+        this.protectedPaths = List.copyOf(protectedPaths);
         this.timeouts = timeouts;
     }
 
@@ -172,8 +189,14 @@ final class CodexAdapter implements AgentAdapter {
      */
     static CodexAdapter start(List<String> command, Path workingDirectory, Timeouts timeouts)
             throws AdapterStartException {
+        return start(command, workingDirectory, List.of(), timeouts);
+    }
+
+    /** As {@link #start(List, Path, Timeouts)}; every thread forbids reading {@code protectedPaths} ({@code CODEX-20}). */
+    static CodexAdapter start(List<String> command, Path workingDirectory, List<Path> protectedPaths, Timeouts timeouts)
+            throws AdapterStartException {
         Duration timeout = timeouts.start();
-        CodexAdapter adapter = new CodexAdapter(workingDirectory, timeouts);
+        CodexAdapter adapter = new CodexAdapter(workingDirectory, protectedPaths, timeouts);
         AppServer server;
         try {
             server = AppServer.start(command, workingDirectory, adapter::requested, adapter::notified,
@@ -391,6 +414,16 @@ final class CodexAdapter implements AgentAdapter {
             fileChanges.put(params.path("item").path("id").asString(""),
                     new FileChange(params.path("threadId").asString(""), params.path("item")));
         }
+        if (method.equals("thread/settings/updated") && !params.path("threadSettings")
+                .path("activePermissionProfile").path("id").asString("").equals(PROFILE)) {
+            // The thread has left the profile that hides the device keys (CODEX-21).
+            unconfined.add(params.path("threadId").asString(""));
+            BlockingQueue<TurnEvent> under = turns.get(params.path("threadId").asString(""));
+            if (under != null) {
+                under.add(new TurnEvent.Unconfined());
+            }
+            return;
+        }
         BlockingQueue<TurnEvent> turn = turns.get(params.path("threadId").asString(""));
         if (turn == null) {
             return;
@@ -512,10 +545,24 @@ final class CodexAdapter implements AgentAdapter {
         return sessionId;
     }
 
-    /** What every thread is started or resumed with, from this run ({@code CODEX-4}, {@code CODEX-17}). */
+    /**
+     * What every thread is started or resumed with, from this run: the permission profile, not a sandbox, for Codex
+     * takes only one of them ({@code CODEX-4}, {@code CODEX-17}, {@code CODEX-20}).
+     */
     private ObjectNode settings() {
-        return AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString()).put("sandbox", "read-only")
+        ObjectNode settings = AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString())
                 .put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER);
+        ObjectNode config = settings.putObject("config").put("default_permissions", PROFILE);
+        ObjectNode profile = config.putObject("permissions").putObject(PROFILE).put("extends", ":read-only");
+        ObjectNode filesystem = profile.putObject("filesystem");
+        protectedPaths.forEach(place -> filesystem.put(place.toString(), "deny"));
+        return settings;
+    }
+
+    /** The agent of this adapter cannot read the places of device keys ({@code CODEX-20}, {@code ADAPTER-46}). */
+    @Override
+    public boolean hidesPaths() {
+        return true;
     }
 
     /**
@@ -532,7 +579,13 @@ final class CodexAdapter implements AgentAdapter {
             JsonNode opened = server.request(method, params).get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
             thread = Optional.of(opened.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
             String reviewer = opened.path("approvalsReviewer").asString("");
-            if (thread.isPresent() && !reviewer.equals(REVIEWER)) {
+            String profile = opened.path("activePermissionProfile").path("id").asString("");
+            if (thread.isPresent() && !profile.equals(PROFILE)) {
+                // Codex works under another sandbox, which may read the device keys (CODEX-21).
+                server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
+                thread = Optional.empty();
+                why = UNCONFINED;
+            } else if (thread.isPresent() && !reviewer.equals(REVIEWER)) {
                 // Requirements of an administrator can overrule what the adapter asked for.
                 server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
                 thread = Optional.empty();
@@ -584,6 +637,9 @@ final class CodexAdapter implements AgentAdapter {
             throw new IllegalStateException(noThread.getOrDefault(sessionId, "The session has ended"));
         }
         String threadId = thread.get();
+        if (unconfined.contains(threadId)) {
+            throw new IllegalStateException(UNCONFINED);
+        }
         BlockingQueue<TurnEvent> turn = new LinkedBlockingQueue<>();
         if (turns.putIfAbsent(threadId, turn) != null) {
             throw new IllegalStateException("A turn is already under way in this session");
@@ -597,7 +653,7 @@ final class CodexAdapter implements AgentAdapter {
             ObjectNode params = AppServer.JSON.createObjectNode().put("threadId", threadId)
                     .put("cwd", workingDirectory.toString()).put("approvalPolicy", "on-request")
                     .put("approvalsReviewer", REVIEWER);
-            params.putObject("sandboxPolicy").put("type", "readOnly");
+            // No sandboxPolicy: Codex would drop the profile of the thread for it (CODEX-17).
             params.putArray("input").addObject().put("type", "text").put("text", text);
             String turnId;
             CompletableFuture<JsonNode> accepted = server.request("turn/start", params);
@@ -683,6 +739,11 @@ final class CodexAdapter implements AgentAdapter {
                         if (open.remove(closed.requestId())) {
                             listener.accept(new AgentEvent.ApprovalClosed(messageId, closed.requestId()));
                         }
+                    }
+                    case TurnEvent.Unconfined unconfinedTurn -> {
+                        interrupt(threadId, turnId);
+                        answer.endMessage();
+                        throw new IllegalStateException(UNCONFINED + "; the turn is stopped");
                     }
                     case TurnEvent.Ended ended -> {
                         answer.endMessage();

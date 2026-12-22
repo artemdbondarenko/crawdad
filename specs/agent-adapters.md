@@ -605,5 +605,4 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
-| `ADAPTER-46`, `ADAPTER-47` in the adapter `codex` | Codex works in a sandbox that reads everything the OS user can. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |
