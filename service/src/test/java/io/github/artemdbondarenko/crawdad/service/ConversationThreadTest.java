@@ -211,6 +211,15 @@ class ConversationThreadTest {
         }
     }
 
+    private static void awaitWaiting(List<ProtocolMessage> sent) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (sent.stream().noneMatch(message -> message instanceof ProtocolMessage.SessionChanged changed
+                && changed.summary().state().equals("waiting"))) {
+            assertThat(System.nanoTime()).as("waiting for the state waiting").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+    }
+
     private static long count(List<ProtocolMessage> sent, Class<? extends ProtocolMessage> type) {
         return sent.stream().filter(type::isInstance).count();
     }
@@ -277,6 +286,8 @@ class ConversationThreadTest {
         await(sent, SessionOpened.class);
         endpoint.onWebSocketText(ProtocolCodec.write(new UserMessage(Endpoints.CHAT, "approve: hello", "default")));
         await(sent, AgentApprovalRequest.class);
+        // The last message before the agent waits: the summary that says that the chat waits for the owner.
+        awaitWaiting(sent);
         int before = sent.size();
 
         // Jetty's thread is not held: the session ends while the answer still waits for the owner.

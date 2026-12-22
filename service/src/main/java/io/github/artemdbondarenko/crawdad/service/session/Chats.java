@@ -364,6 +364,10 @@ public final class Chats {
                 new ChosenMode(modeId, client.device().id(), at));
         Chat chat = new Chat(this, entry, true);
         synchronized (chats) {
+            if (stopped) {
+                // Since the check above; shutDown() may not see this chat.
+                return;
+            }
             try {
                 registry.add(entry);
             } catch (IOException e) {

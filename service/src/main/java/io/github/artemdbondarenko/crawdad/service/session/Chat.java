@@ -723,8 +723,22 @@ final class Chat {
         }
     }
 
-    /** The service stops: the answer is kept as far as it has come ({@code SES-10}). */
+    /**
+     * The service stops: the answer is kept as far as it has come ({@code SES-10}). The chat writes nothing about it
+     * afterwards: the files may belong to the next run by then.
+     */
     synchronized void interrupt() {
+        if (starting) {
+            // The first text has not got to the agent, and will not any more.
+            starting = false;
+            try {
+                chats.timelines().append(id, new TimelineEntry.Note(NoteKind.INTERRUPTED, chats.clock().instant()));
+            } catch (IOException e) {
+                unwritten(e);
+            }
+            entry = entry.withState(SessionState.INTERRUPTED);
+            stateChanged();
+        }
         cut(End.INTERRUPTED, CLOSED, NoteKind.INTERRUPTED, SessionState.INTERRUPTED, false, Why.SERVICE_STOPS);
     }
 

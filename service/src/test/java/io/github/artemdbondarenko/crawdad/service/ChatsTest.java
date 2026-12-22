@@ -51,6 +51,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -95,6 +96,8 @@ class ChatsTest {
     private Chats chats;
     /** The time for the chats, or null for the real one. */
     private volatile Instant now;
+    /** Every thread the chats have started. */
+    private final List<Thread> threads = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void start() throws Exception {
@@ -111,7 +114,8 @@ class ChatsTest {
         newChats = new NewChatMode(new ModePolicy(agent.modes(), Path.of(workdir), data.data(), Path.of("/no/home")),
                 NewChatModeStore.inMemory(), "fake", Path.of(workdir), InstantSource.system());
         chats = new Chats(agent, SessionRegistry.open(JsonSessionStore.in(data)), JsonlTimelineStore.in(data),
-                newChats, folder, lastRevocation, () -> now != null ? now : Instant.now(), task -> Thread.ofVirtual().start(task));
+                newChats, folder, lastRevocation, () -> now != null ? now : Instant.now(),
+                task -> threads.add(Thread.ofVirtual().start(task)));
     }
 
     /** The owner stops the service and starts it again. */
@@ -916,7 +920,8 @@ class ChatsTest {
         List<String> logged = logged(() -> {
             Client laptop = connect("laptop");
             for (int i = 0; i < 30; i++) {
-                laptop.newChat("chat " + i);
+                // One after another, so that they do not reach the limit of live sessions.
+                laptop.idle(laptop.newChat("chat " + i));
             }
             now = now.plusSeconds(59);
             // Another connection of the device does not help, another device is not held up.
@@ -1184,6 +1189,39 @@ class ChatsTest {
     }
 
     @Test
+    @Tag("SES-10")
+    void aNewChatWhoseFirstTextIsOnItsWayWhenTheServiceStopsIsInterruptedAndWritesNothingLater() throws Exception {
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileStarting = () -> {
+            starting.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        String one = connect("laptop").newChat("hello");
+        assertThat(starting.await(5, TimeUnit.SECONDS)).isTrue();
+
+        chats.shutDown();
+        Path registry = data.data().resolve(JsonSessionStore.FILE_NAME);
+        String left = Files.readString(registry);
+        // The agent has started its session only now, and the chat finds out that the service has stopped.
+        release.countDown();
+        for (Thread thread : threads) {
+            assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+        }
+
+        assertThat(Files.readString(registry)).isEqualTo(left);
+        start(A, Optional.empty());
+        Client laptop = connect("laptop");
+        assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("interrupted");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("Note interrupted");
+    }
+
+    @Test
     @Tag("LOG-2")
     @Tag("SES-32")
     void theLogSaysWhyAnAgentForgotAndWhichModeIsNotTaken() throws Exception {
@@ -1378,6 +1416,7 @@ class ChatsTest {
         private volatile boolean busy;
         private volatile boolean gone;
         private volatile Consumer<Consumer<AgentEvent>> script;
+        private volatile Runnable whileStarting = () -> {};
 
         void waitForAWord() {
             try {
@@ -1395,6 +1434,7 @@ class ChatsTest {
         @Override
         public SessionStart startSession(String modeId) {
             int number = started.incrementAndGet();
+            whileStarting.run();
             SessionStart start = fake.startSession(modeId);
             return resumes ? SessionStart.resumable(start.id(), "external-" + number) : start;
         }
