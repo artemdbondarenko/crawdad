@@ -17,6 +17,7 @@ import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
+import java.lang.reflect.Proxy;
 import java.net.HttpCookie;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -26,6 +27,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
@@ -34,6 +36,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.eclipse.jetty.util.component.AbstractLifeCycle;
+import org.eclipse.jetty.util.thread.Scheduler;
 import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
@@ -112,7 +116,8 @@ class KeepAliveTest {
         assertThat(client.closed.get(5, TimeUnit.SECONDS)).isEqualTo("1001 idle");
 
         Duration open = Duration.ofNanos(System.nanoTime() - connected);
-        assertThat(open).isGreaterThanOrEqualTo(SHORT.idleTimeout()).isLessThan(SHORT.jettyIdleTimeout());
+        // That it is not closed later than that is checked in theIdleCheckIsDueRightAtTheIdleTimeout.
+        assertThat(open).isGreaterThanOrEqualTo(SHORT.idleTimeout());
         assertThat(client.pings.get()).isGreaterThanOrEqualTo(3);
         // The closed connection leaves the registry: revoking the device later has nothing to close.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -120,6 +125,48 @@ class KeepAliveTest {
             Thread.sleep(20);
         }
         assertThat(connections.connectionsOf(onlyDevice())).isEmpty();
+    }
+
+    /** A scheduler that runs nothing by itself and remembers what it was given. */
+    private static final class ByHand extends AbstractLifeCycle implements Scheduler {
+
+        private record Due(Runnable task, Duration delay) {}
+
+        private final List<Due> given = new ArrayList<>();
+
+        @Override
+        public Task schedule(Runnable task, long delay, TimeUnit units) {
+            given.add(new Due(task, Duration.of(delay, units.toChronoUnit())));
+            return () -> true;
+        }
+    }
+
+    /** Looks at when the check is due, not at when it ran: that depends on how busy the computer is. */
+    @Test
+    @Tag("MSG-13")
+    void theIdleCheckIsDueRightAtTheIdleTimeout() throws Exception {
+        ByHand scheduler = new ByHand();
+        List<String> closed = new ArrayList<>();
+        Session session = (Session) Proxy.newProxyInstance(Session.class.getClassLoader(),
+                new Class<?>[] {Session.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("close") && args != null) {
+                        closed.add(args[0] + " " + args[1]);
+                    }
+                    return method.getReturnType() == boolean.class ? false : null;
+                });
+        CrawdadServer.Endpoint endpoint = Endpoints.of(new FakeAgentAdapter(), connections, "id", scheduler, SHORT);
+
+        endpoint.onWebSocketOpen(session);
+
+        assertThat(scheduler.given).extracting(ByHand.Due::delay)
+                .containsExactly(SHORT.pingInterval(), SHORT.idleTimeout());
+        assertThat(SHORT.idleTimeout()).isLessThan(SHORT.jettyIdleTimeout());
+        // After a silence of that long the first check closes the connection and does not ask for another one.
+        Thread.sleep(SHORT.idleTimeout().plusMillis(1));
+        scheduler.given.getLast().task().run();
+        assertThat(closed).containsExactly("1001 idle");
+        assertThat(scheduler.given).hasSize(2);
+        endpoint.onWebSocketClose(1001, "idle", Callback.NOOP);
     }
 
     @Test

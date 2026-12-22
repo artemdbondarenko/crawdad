@@ -197,6 +197,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   history.replaceState(null, "", "/");
 });
 
@@ -863,7 +864,8 @@ describe("tool calls, requests and Stop", () => {
     expect(connection.answers).toEqual([["r1", "allow"]]);
   });
 
-  it("UI-39: a request drawn again as its answer grows goes on with the time of its buttons", async () => {
+  it("UI-39: a request drawn again as its answer grows goes on with the time of its buttons", () => {
+    vi.useFakeTimers();
     root.replaceChildren();
     mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 50, reload: () => {} });
     const show = (text: string) =>
@@ -873,8 +875,13 @@ describe("tool calls, requests and Stop", () => {
     optionButtons()[0]?.click();
     expect(connection.answers).toEqual([]);
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    vi.advanceTimersByTime(49);
     show("ab");
+    optionButtons()[0]?.click();
+    expect(connection.answers).toEqual([]);
+
+    // The new button does not start anew: it works as soon as the pause of the first one is over.
+    vi.advanceTimersByTime(1);
     optionButtons()[0]?.click();
     expect(connection.answers).toEqual([["r1", "allow"]]);
   });
