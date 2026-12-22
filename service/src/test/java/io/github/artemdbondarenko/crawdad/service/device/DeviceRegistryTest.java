@@ -498,6 +498,44 @@ class DeviceRegistryTest {
         }
     }
 
+    @Test
+    @Tag("FILE-6")
+    @Tag("SES-35")
+    @Tag("TRUST-10")
+    void aRegistryOpenedWithNoDeviceTakesBackWhatCameBeforeItsOpening() throws IOException {
+        // No file: the registry of the setup, opened at START.
+        assertThat(registry.takeBackBefore()).contains(START);
+
+        // A file that lists no device is the same: the owner may have emptied it by hand.
+        Files.writeString(directory.data().resolve("devices.json"), "{\"version\":1,\"devices\":[]}");
+        clock.advance(Duration.ofHours(1));
+        assertThat(DeviceRegistry.open(directory, clock).takeBackBefore()).contains(START.plus(Duration.ofHours(1)));
+    }
+
+    @Test
+    @Tag("SES-35")
+    @Tag("TRUST-10")
+    void aRegistryThatHoldsDevicesTakesBackOnlyWhatCameBeforeTheLatestRevocation() throws IOException {
+        registry.add("laptop", Listener.LOOPBACK);
+        registry.add("phone", Listener.NETWORK);
+        clock.advance(Duration.ofHours(1));
+        assertThat(DeviceRegistry.open(directory, clock).takeBackBefore()).isEmpty();
+
+        registry.revoke("phone", connections);
+        clock.advance(Duration.ofHours(1));
+        assertThat(DeviceRegistry.open(directory, clock).takeBackBefore()).contains(START.plus(Duration.ofHours(1)));
+    }
+
+    @Test
+    @Tag("SES-35")
+    void aRevocationAfterAnEmptyOpeningIsTheLaterMoment() throws IOException {
+        registry.add("laptop", Listener.LOOPBACK);
+        clock.advance(Duration.ofMinutes(5));
+        registry.revoke("laptop", connections);
+
+        assertThat(registry.takeBackBefore()).contains(START.plus(Duration.ofMinutes(5)));
+    }
+
     /** A clock the test moves by hand. */
     private static final class MutableClock extends Clock {
 

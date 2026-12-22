@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
@@ -80,11 +81,14 @@ public final class DeviceRegistry {
     private final Clock clock;
     private List<Device> devices;
     private Consumer<Instant> whenRevoked = at -> {};
+    /** When the registry was opened holding no device, active or revoked; null when it held one. */
+    private final Instant openedEmptyAt;
 
     private DeviceRegistry(Path file, Clock clock, List<Device> devices) {
         this.file = file;
         this.clock = clock;
         this.devices = devices;
+        this.openedEmptyAt = devices.isEmpty() ? clock.instant() : null;
     }
 
     /**
@@ -240,6 +244,15 @@ public final class DeviceRegistry {
     /** When a device was last revoked, if ever. */
     public synchronized Optional<Instant> lastRevocation() {
         return devices.stream().map(Device::revokedAt).filter(Objects::nonNull).max(Instant::compareTo);
+    }
+
+    /**
+     * What came before this moment the start takes back — free modes and trust ({@code SES-35}, {@code TRUST-10}):
+     * the latest revocation, or the opening of a registry with no device, which the owner may have emptied by hand
+     * ({@code FILE-6}), whichever is later.
+     */
+    public synchronized Optional<Instant> takeBackBefore() {
+        return Stream.concat(lastRevocation().stream(), Stream.ofNullable(openedEmptyAt)).max(Instant::compareTo);
     }
 
     public synchronized boolean isActive(String id) {

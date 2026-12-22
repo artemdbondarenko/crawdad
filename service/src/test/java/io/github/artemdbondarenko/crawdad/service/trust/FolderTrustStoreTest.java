@@ -140,7 +140,8 @@ class FolderTrustStoreTest {
         open(AT);
 
         assertThat(records).extracting(new SimpleFormatter()::formatMessage)
-                .containsExactly("Trust given before a device was revoked was taken back at start: 2 folders");
+                .containsExactly("Trust given before a device was revoked or the device list was emptied was taken back"
+                        + " at start: 2 folders");
         FolderTrustStore later = open(null);
         assertThat(later.find("fake", "/src/before")).isEmpty();
         assertThat(later.find("fake", "/src/same")).isEmpty();

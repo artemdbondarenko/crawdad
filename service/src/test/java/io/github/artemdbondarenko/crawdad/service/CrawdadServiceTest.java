@@ -123,6 +123,50 @@ class CrawdadServiceTest {
         }
     }
 
+    /** {@code S-FILE-2}: the owner deleted the device list by hand. */
+    @Test
+    @Tag("FILE-6")
+    @Tag("SES-35")
+    @Tag("TRUST-10")
+    void aStartWithNoDeviceRegistryTakesBackFreeModesAndTrust() throws Exception {
+        Path modes = data().data().resolve("new-chat-modes.json");
+        Path trust = data().data().resolve("folder-trust.json");
+        writeFreeModeAndTrust(modes, trust);
+
+        server = run("--port", "0");
+
+        assertThat(Files.readString(modes)).doesNotContain("sandbox");
+        assertThat(trust).hasContent("{\"version\":1,\"folders\":[]}");
+    }
+
+    @Test
+    @Tag("SES-35")
+    @Tag("TRUST-10")
+    void aStartWithAPairedDeviceAndNoRevocationKeepsFreeModesAndTrust() throws Exception {
+        DeviceRegistry.open(data(), Clock.systemUTC()).add("laptop", Listener.LOOPBACK);
+        Path modes = data().data().resolve("new-chat-modes.json");
+        Path trust = data().data().resolve("folder-trust.json");
+        writeFreeModeAndTrust(modes, trust);
+        String modesBefore = Files.readString(modes);
+        String trustBefore = Files.readString(trust);
+
+        server = run("--port", "0");
+
+        assertThat(modes).hasContent(modesBefore);
+        assertThat(trust).hasContent(trustBefore);
+    }
+
+    /** A free mode of new chats and a trusted folder, both set by a device a day before the start. */
+    private static void writeFreeModeAndTrust(Path modes, Path trust) throws IOException {
+        Files.createDirectories(modes.getParent());
+        String dayBefore = Instant.now().minus(Duration.ofDays(1)).toString();
+        Files.writeString(modes, "{\"version\":1,\"modes\":[{\"adapter\":\"fake\",\"workdir\":\"/src/a\","
+                + "\"mode\":{\"id\":\"sandbox\",\"device\":\"d1\",\"at\":\"" + dayBefore + "\"}}]}");
+        Files.writeString(trust, "{\"version\":1,\"folders\":[{\"adapter\":\"fake\",\"folder\":\"/src/a\","
+                + "\"identity\":{\"file_system\":7,\"inode\":8},\"trusted\":true,\"items\":[],"
+                + "\"device\":\"d1\",\"at\":\"" + dayBefore + "\"}]}");
+    }
+
     @Test
     @Tag("UIPKG-2")
     @Tag("UIPKG-4")

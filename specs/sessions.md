@@ -469,5 +469,4 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-35` | A service that starts with no device registry resets no mode. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |

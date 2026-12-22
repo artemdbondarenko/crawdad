@@ -230,7 +230,7 @@ public final class CrawdadServer {
         this.devices = devices;
         this.connections = connections;
         this.chats = new Chats(adapter, stores.registry(), stores.timelines(), newChats, folder,
-                devices.lastRevocation(), InstantSource.system(),
+                devices.takeBackBefore(), InstantSource.system(),
                 task -> Thread.ofVirtual().name("crawdad-chat").start(task));
         this.heartbeat = heartbeat;
     }
