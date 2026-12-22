@@ -74,6 +74,14 @@ function describeMessage(message: ProtocolMessage): string {
       return `trust ${message.adapter} in ${message.folder} at ${message.fingerprint}`;
     case "folder.trust.changed":
       return `trusted ${message.trusted}`;
+    case "pairing.request":
+      return `confirm ${message.name} from ${message.address} (${message.user_agent ?? "no browser"}) ${message.check}, ${message.expires_in}s`;
+    case "pairing.answer":
+      return `answer ${message.request_id}: ${message.confirm}`;
+    case "pairing.closed":
+      return `pairing ${message.request_id} ${message.outcome}${message.device === undefined ? "" : ` on ${message.device}`}`;
+    case "pairing.notice":
+      return `paired ${message.name} from ${message.address} at ${message.at}`;
     default: {
       const unknown: never = message;
       return unknown;
@@ -252,6 +260,19 @@ describe("protocol types generated from the schema", () => {
         entries: [{ entry: "mode", mode_id: "ask", by: "reset", at: "2026-12-12T10:00:00Z" }],
         before: null,
       },
+      {
+        type: "pairing.request",
+        request_id: "p1",
+        name: "phone",
+        address: "100.64.0.7",
+        user_agent: null,
+        check: "KXRT",
+        expires_in: 281,
+      },
+      { type: "pairing.answer", request_id: "p1", confirm: true },
+      { type: "pairing.closed", request_id: "p1", outcome: "declined", device: "laptop" },
+      { type: "pairing.closed", request_id: "p1", outcome: "expired" },
+      { type: "pairing.notice", name: "phone", address: "100.64.0.7", at: "2026-12-22T10:15:30Z" },
     ];
 
     expect(messages.map(describeMessage)).toEqual([
@@ -286,6 +307,11 @@ describe("protocol types generated from the schema", () => {
       "trusted true",
       "ready 1.1",
       "history page: mode ask by reset (no device)",
+      "confirm phone from 100.64.0.7 (no browser) KXRT, 281s",
+      "answer p1: true",
+      "pairing p1 declined on laptop",
+      "pairing p1 expired",
+      "paired phone from 100.64.0.7 at 2026-12-22T10:15:30Z",
     ]);
   });
 
@@ -319,6 +345,10 @@ describe("protocol types generated from the schema", () => {
       | "folder.trust.page"
       | "folder.trust.give"
       | "folder.trust.changed"
+      | "pairing.request"
+      | "pairing.answer"
+      | "pairing.closed"
+      | "pairing.notice"
     >();
     expectTypeOf<
       Extract<ProtocolMessage, { type: "agent.message.delta" }>

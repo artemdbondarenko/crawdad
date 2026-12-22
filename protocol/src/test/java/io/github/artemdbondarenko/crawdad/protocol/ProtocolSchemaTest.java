@@ -56,6 +56,10 @@ class ProtocolSchemaTest {
             Map.entry("AgentTool", "agent.tool"),
             Map.entry("AgentApprovalRequest", "agent.approval.request"),
             Map.entry("AgentApprovalClosed", "agent.approval.closed"),
+            Map.entry("PairingRequest", "pairing.request"),
+            Map.entry("PairingAnswer", "pairing.answer"),
+            Map.entry("PairingClosed", "pairing.closed"),
+            Map.entry("PairingNotice", "pairing.notice"),
             Map.entry("Error", "error"));
 
     /** The field {@code modes} of a valid {@code service.ready}. */
@@ -350,6 +354,68 @@ class ProtocolSchemaTest {
     @Tag("TRUST-7")
     @Tag("TRUST-8")
     void acceptsTheMessagesOfTrustOfTheContract(String message) {
+        assertThat(validate(message)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // a request without its id, name, address, check value or time left; a user agent that is left out, not null
+        "{\"type\":\"pairing.request\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"check\":\"KXRT\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRT\"}",
+        // a check value that is not four capital letters; a time left below zero or not a whole number
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"kxrt\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRTA\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"1234\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":-1}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":2.5}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null,\"check\":\"KXRT\",\"expires_in\":281}",
+        // an answer that is not true or false, or names no request
+        "{\"type\":\"pairing.answer\",\"request_id\":\"p1\"}",
+        "{\"type\":\"pairing.answer\",\"request_id\":\"p1\",\"confirm\":\"yes\"}",
+        "{\"type\":\"pairing.answer\",\"confirm\":true}",
+        // an outcome outside the list; a device for an outcome nobody answered, or none for one somebody did
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"cancelled\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"expired\",\"device\":\"laptop\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"confirmed\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"declined\",\"device\":\"\"}",
+        // a notice without its name, address or time, or with a time in another form
+        "{\"type\":\"pairing.notice\",\"address\":\"100.64.0.7\",\"at\":\"2026-12-22T10:15:30Z\"}",
+        "{\"type\":\"pairing.notice\",\"name\":\"phone\",\"at\":\"2026-12-22T10:15:30Z\"}",
+        "{\"type\":\"pairing.notice\",\"name\":\"phone\",\"address\":\"100.64.0.7\"}",
+        "{\"type\":\"pairing.notice\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"at\":\"2026-12-22 10:15\"}"
+    })
+    @Tag("MSG-7")
+    @Tag("MSG-22")
+    @Tag("MSG-23")
+    @Tag("MSG-24")
+    @Tag("MSG-25")
+    void rejectsMessagesOfPairingOutsideTheContract(String message) {
+        assertThat(validate(message)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":\"Mozilla/5.0\",\"check\":\"KXRT\",\"expires_in\":281}",
+        "{\"type\":\"pairing.request\",\"request_id\":\"p1\",\"name\":\"Browser\",\"address\":\"127.0.0.1\",\"user_agent\":null,\"check\":\"AAAA\",\"expires_in\":0}",
+        "{\"type\":\"pairing.answer\",\"request_id\":\"p1\",\"confirm\":true}",
+        "{\"type\":\"pairing.answer\",\"request_id\":\"p1\",\"confirm\":false}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"confirmed\",\"device\":\"laptop\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"declined\",\"device\":\"laptop\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"expired\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"left\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"no_confirmer\"}",
+        "{\"type\":\"pairing.closed\",\"request_id\":\"p1\",\"outcome\":\"failed\"}",
+        "{\"type\":\"pairing.notice\",\"name\":\"phone\",\"address\":\"100.64.0.7\",\"at\":\"2026-12-22T10:15:30Z\"}"
+    })
+    @Tag("MSG-22")
+    @Tag("MSG-23")
+    @Tag("MSG-24")
+    @Tag("MSG-25")
+    void acceptsTheMessagesOfPairingOfTheContract(String message) {
         assertThat(validate(message)).isEmpty();
     }
 

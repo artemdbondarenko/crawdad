@@ -21,6 +21,10 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGe
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Mode;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingAnswer;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingClosed;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingNotice;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingRequest;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
@@ -129,7 +133,18 @@ class ProtocolConformanceTest {
             new FolderTrustPage("fake", "/src", "9c1e", 0, List.of(), null),
             new FolderTrustGive("fake", "/src", "9c1e"),
             new FolderTrustChanged(true),
-            new FolderTrustChanged(false));
+            new FolderTrustChanged(false),
+            new PairingRequest("p1", "phone", "100.64.0.7", "Mozilla/5.0", "KXRT", 281),
+            new PairingRequest("p2", "Browser", "127.0.0.1", null, "AAAA", 0),
+            new PairingAnswer("p1", true),
+            new PairingAnswer("p1", false),
+            new PairingClosed("p1", "confirmed", "laptop"),
+            new PairingClosed("p1", "declined", "laptop"),
+            new PairingClosed("p1", "expired", null),
+            new PairingClosed("p1", "left", null),
+            new PairingClosed("p1", "no_confirmer", null),
+            new PairingClosed("p1", "failed", null),
+            new PairingNotice("phone", "100.64.0.7", AT));
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

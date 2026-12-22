@@ -32,6 +32,10 @@
     { "$ref": "#/$defs/AgentTool" },
     { "$ref": "#/$defs/AgentApprovalRequest" },
     { "$ref": "#/$defs/AgentApprovalClosed" },
+    { "$ref": "#/$defs/PairingRequest" },
+    { "$ref": "#/$defs/PairingAnswer" },
+    { "$ref": "#/$defs/PairingClosed" },
+    { "$ref": "#/$defs/PairingNotice" },
     { "$ref": "#/$defs/Error" }
   ],
   "$defs": {
@@ -774,6 +778,81 @@
       "required": ["type", "session_id", "message_id", "request_id"],
       "additionalProperties": false,
       "examples": [{ "type": "agent.approval.closed", "session_id": "3f2b9c1e", "message_id": "m2", "request_id": "r1" }]
+    },
+    "PairingRequestId": {
+      "description": "Identifier of a wait for the confirmation of a new device, random and given by the service.",
+      "type": "string",
+      "minLength": 1
+    },
+    "PairingRequest": {
+      "description": "Service to client, on every connection of an active device open when the wait started: a new device entered a valid code and waits for a confirmation. name is the name the device will get; name and user_agent come from the new device, escaped and cut by the service; address is where the service saw it come from; check is the value the new device shows; expires_in is the seconds left until the term of the code ends.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pairing.request" },
+        "request_id": { "$ref": "#/$defs/PairingRequestId" },
+        "name": { "type": "string", "minLength": 1 },
+        "address": { "type": "string", "minLength": 1 },
+        "user_agent": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+        "check": { "type": "string", "pattern": "^[A-Z]{4}$" },
+        "expires_in": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["type", "request_id", "name", "address", "user_agent", "check", "expires_in"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "pairing.request",
+          "request_id": "p7Hk2",
+          "name": "phone",
+          "address": "100.101.102.104",
+          "user_agent": "Mozilla/5.0 (Linux; Android 15)",
+          "check": "KXRT",
+          "expires_in": 281
+        }
+      ]
+    },
+    "PairingAnswer": {
+      "description": "Client to service: the owner confirms (true) or declines (false) the new device of a request this connection was sent.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pairing.answer" },
+        "request_id": { "$ref": "#/$defs/PairingRequestId" },
+        "confirm": { "type": "boolean" }
+      },
+      "required": ["type", "request_id", "confirm"],
+      "additionalProperties": false,
+      "examples": [{ "type": "pairing.answer", "request_id": "p7Hk2", "confirm": true }]
+    },
+    "PairingClosed": {
+      "description": "Service to client, on every open connection the request was sent to: the wait ended. device names the device that answered, and is there only when one did.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pairing.closed" },
+        "request_id": { "$ref": "#/$defs/PairingRequestId" },
+        "outcome": { "enum": ["confirmed", "declined", "expired", "left", "no_confirmer", "failed"] },
+        "device": { "type": "string", "minLength": 1 }
+      },
+      "required": ["type", "request_id", "outcome"],
+      "if": { "properties": { "outcome": { "enum": ["confirmed", "declined"] } } },
+      "then": { "required": ["device"] },
+      "else": { "not": { "required": ["device"] } },
+      "additionalProperties": false,
+      "examples": [
+        { "type": "pairing.closed", "request_id": "p7Hk2", "outcome": "confirmed", "device": "laptop" },
+        { "type": "pairing.closed", "request_id": "p7Hk2", "outcome": "expired" }
+      ]
+    },
+    "PairingNotice": {
+      "description": "Service to client, on every connection of an active device open at that moment: a device was paired. Not kept and not sent again.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pairing.notice" },
+        "name": { "type": "string", "minLength": 1 },
+        "address": { "type": "string", "minLength": 1 },
+        "at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["type", "name", "address", "at"],
+      "additionalProperties": false,
+      "examples": [{ "type": "pairing.notice", "name": "phone", "address": "100.101.102.104", "at": "2026-12-22T10:15:30Z" }]
     },
     "Error": {
       "description": "Service to client: the last message from the client was rejected; the connection stays open. It names the chat or the new chat of that message, when it named one.",
