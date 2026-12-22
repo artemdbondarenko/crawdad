@@ -55,6 +55,19 @@ describe("the pause of a button", () => {
     expect(pressed).toBe(1);
   });
 
+  it("UI-39: a button that does something else from now on starts its time anew", () => {
+    const button = add();
+    paint();
+    vi.advanceTimersByTime(PAUSE_MS);
+    guard.renew("request r1 allow");
+    button.click();
+    expect(pressed).toBe(0);
+
+    vi.advanceTimersByTime(PAUSE_MS);
+    button.click();
+    expect(pressed).toBe(1);
+  });
+
   it("UI-39: holds back a press that comes before the first paint", () => {
     add().click();
     expect(pressed).toBe(0);

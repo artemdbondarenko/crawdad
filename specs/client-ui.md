@@ -399,4 +399,3 @@ And the `layout.css` that places its slots:
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `PAGE-2` | There is no waiting screen in `pairing` and no widget `pairing-request`, and the built-in layout does not place one. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
-| `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

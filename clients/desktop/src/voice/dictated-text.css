@@ -17,7 +17,7 @@
   border: var(--cd-border-width) solid transparent;
   border-radius: var(--cd-radius);
   padding: var(--cd-space);
-  padding-right: calc(var(--cd-space) * 6);
+  padding-right: calc(var(--cd-space) * 10);
   background: var(--cd-color-surface);
   color: transparent;
 }

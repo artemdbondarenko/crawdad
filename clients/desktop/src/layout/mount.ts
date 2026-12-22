@@ -66,6 +66,8 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     view && "ResizeObserver" in view ? new view.ResizeObserver(() => guard.changed()) : undefined;
   resized?.observe(root);
   view?.addEventListener("resize", () => guard.changed());
+  // The microphone goes off with the page, and the service hears of it.
+  view?.addEventListener("pagehide", () => dictation.drop());
 
   const made = new Map<WidgetId, Widget>();
   const widget = (id: WidgetId): Widget => {
