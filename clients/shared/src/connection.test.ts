@@ -2106,6 +2106,122 @@ describe("several chats", () => {
     expect(connection.loadOlder()).toBe(false);
   });
 
+  describe("an answer that begins before the last page", () => {
+    const part = (text: string, end: "end" | null = "end", id = "m1"): TimelineEntry => ({
+      entry: "agent",
+      message_id: id,
+      text,
+      end,
+      at: AT,
+    });
+    const asked = (socket: FakeSocket): unknown[] =>
+      socket.sent.filter((message) => (message as { type: string }).type === "session.history");
+    const shown = (connection: ServiceConnection) =>
+      connection.conversation.entries.map((entry) =>
+        entry.kind === "agent" ? [entry.text, entry.beginningMissing ?? false] : entry.text,
+      );
+
+    async function opening(state: SessionSummary["state"] = "idle"): Promise<Parts> {
+      const parts = await two();
+      parts.connection.openChat("s2");
+      parts.socket.receive(opened(of("s2", state)));
+      parts.socket.sent.length = 0;
+      return parts;
+    }
+
+    it("UI-50: is loaded page by page without the owner, and is whole only then", async () => {
+      const { socket, connection } = await opening();
+      socket.receive(pageOf("s2", [part("3"), user("next")], "c:3"));
+      expect(shown(connection)).toEqual([["3", true], "next"]);
+      expect(connection.conversation.canSend).toBe(true);
+      expect(connection.loadOlder()).toBe(false);
+      expect(asked(socket)).toEqual([{ type: "session.history", session_id: "s2", before: "c:3" }]);
+
+      socket.receive(pageOf("s2", [part("2")], "c:2"));
+      expect(shown(connection)).toEqual([["23", true], "next"]);
+      expect(asked(socket)).toHaveLength(2);
+
+      socket.receive(pageOf("s2", [user("q"), part("1")], "c:1"));
+      expect(shown(connection)).toEqual(["q", ["123", false], "next"]);
+      expect(asked(socket)).toHaveLength(2);
+      expect(connection.loadOlder()).toBe(true);
+    });
+
+    it("UI-50: a whole answer at the start of a page takes one more page", async () => {
+      const { socket, connection } = await opening();
+      socket.receive(pageOf("s2", [part("a")], "c:1"));
+      socket.receive(pageOf("s2", [part("b", "end", "m0")], "c:0"));
+      // Now the other answer is the one that may begin before.
+      expect(shown(connection)).toEqual([
+        ["b", true],
+        ["a", false],
+      ]);
+      socket.receive(pageOf("s2", [user("q")], "c:9"));
+      expect(shown(connection)).toEqual(["q", ["b", false], ["a", false]]);
+      expect(asked(socket)).toHaveLength(2);
+    });
+
+    it("UI-50: nothing is asked when the timeline begins there, or a tool call is before the text", async () => {
+      const { socket, connection } = await opening();
+      socket.receive(pageOf("s2", [part("a")]));
+      expect(shown(connection)).toEqual([["a", false]]);
+      connection.newChat();
+      connection.openChat("s2");
+      socket.receive(opened(of("s2")));
+      socket.sent.length = 0;
+      const call: TimelineEntry = {
+        entry: "tool",
+        message_id: "m1",
+        tool_id: "t1",
+        kind: "read",
+        title: "a",
+        status: "done",
+      };
+      socket.receive(pageOf("s2", [call, part("a")], "c:1"));
+      expect(shown(connection)).toEqual([["a", false]]);
+      expect(asked(socket)).toEqual([]);
+    });
+
+    it("MD-15, UI-50: a text too long to be rendered is shown at once, and no more is asked", async () => {
+      const { socket, connection } = await opening();
+      const most = "я".repeat(131_072);
+      socket.receive(pageOf("s2", [part(most)], "c:2"));
+      expect(shown(connection)).toEqual([[most, true]]);
+      expect(asked(socket)).toHaveLength(1);
+      socket.receive(pageOf("s2", [part("1")], "c:1"));
+      expect(shown(connection)).toEqual([[`1${most}`, false]]);
+      expect(asked(socket)).toHaveLength(1);
+      expect(connection.loadOlder()).toBe(true);
+    });
+
+    it("UI-50: goes on growing meanwhile", async () => {
+      const { socket, connection } = await opening("answering");
+      socket.receive(pageOf("s2", [part("2", null)], "c:1"));
+      socket.receive({
+        type: "agent.message.delta",
+        session_id: "s2",
+        message_id: "m1",
+        text: "3",
+      });
+      expect(shown(connection)).toEqual([["23", true]]);
+    });
+
+    it("UI-5, UI-50: starts again after the connection was lost", async () => {
+      const { socket, timers, connection } = await opening();
+      socket.receive(pageOf("s2", [part("2")], "c:1"));
+      socket.drop();
+      expect(shown(connection)).toEqual([["2", true]]);
+      await timers.fire();
+      socket.receive(ready());
+      socket.receive(opened(of("s2")));
+      socket.sent.length = 0;
+      socket.receive(pageOf("s2", [part("2")], "c:1"));
+      expect(asked(socket)).toEqual([{ type: "session.history", session_id: "s2", before: "c:1" }]);
+      socket.receive(pageOf("s2", [user("q"), part("1")]));
+      expect(shown(connection)).toEqual(["q", ["12", false]]);
+    });
+  });
+
   it("UI-25: what was loaded stays when the last page is read anew, unless there would be a gap", async () => {
     const { socket, connection } = await two();
     connection.openChat("s2");
