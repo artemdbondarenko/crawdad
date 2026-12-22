@@ -1,6 +1,6 @@
 # ADR-0019: The agent cannot read where clients keep their device keys
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Refines:** decision 7 of [ADR-0013](0013-approval-modes.md)
 
