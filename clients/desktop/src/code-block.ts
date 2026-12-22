@@ -1,5 +1,6 @@
 import {
   CODE_LANGUAGES,
+  guessLanguage,
   namedLanguage,
   PLAIN_TEXT,
   type CodeBlock,
@@ -64,6 +65,8 @@ export class ShownCodeBlock {
   private readonly colours: BlockColours;
   /** The code as it is shown: without the blank lines at its end once it has ended. */
   private text = "";
+  /** The guess of the language, and the code it was made for. */
+  private guess: { readonly code: string; readonly language: CodeLanguage } | undefined;
   private lines = 0;
   private unfolded = false;
 
@@ -104,7 +107,7 @@ export class ShownCodeBlock {
     const all = ended ? lines : [...lines, ...blank];
     this.text = all.join("\n");
     this.lines = all.length;
-    this.language.name(block.language);
+    this.language.name(this.languageOf(block, ended));
     this.colours.want(this.text, this.language.current, !ended);
     const code = this.showCode();
     this.end.hidden = !ended || blank.length === 0;
@@ -112,6 +115,16 @@ export class ShownCodeBlock {
     const incomplete = textEnd === "cut" && !block.closed && !block.ended;
     this.copy.update(code, ended ? copyWords(lines.length, incomplete) : undefined);
     this.showFold();
+  }
+
+  private languageOf({ language }: CodeBlock, ended: boolean): CodeLanguage {
+    if (language !== undefined) return namedLanguage(language);
+    // UI-44: a guess for code that still grows would change on the way.
+    if (!ended) return PLAIN_TEXT;
+    if (this.guess?.code !== this.text) {
+      this.guess = { code: this.text, language: guessLanguage(this.text) ?? PLAIN_TEXT };
+    }
+    return this.guess.language;
   }
 
   private showCode(): ExaminedCode {
@@ -174,14 +187,13 @@ class LanguageList {
     });
   }
 
-  /** The language the owner chose, or else the one the agent named. */
+  /** The language the owner chose, or else the one the agent named or the code looks like. */
   get current(): CodeLanguage {
     return this.chosen ?? this.named;
   }
 
-  /** Takes the word of the info string, which may still grow. */
-  name(word: string | undefined): void {
-    const named = word === undefined ? PLAIN_TEXT : namedLanguage(word);
+  /** Takes the language the block has without a choice of the owner; the word that names it may still grow. */
+  name(named: CodeLanguage): void {
     if (named.title === this.named.title) return;
     this.named = named;
     this.languages.length = CODE_LANGUAGES.length;

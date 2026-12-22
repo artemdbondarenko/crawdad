@@ -88,6 +88,8 @@ export {
   type MarkdownInline,
 } from "./markdown";
 
+export { guessLanguage } from "./code/guess";
+
 export { highlightCode, type CodeKind, type HighlightedPiece } from "./code/highlight";
 
 export {

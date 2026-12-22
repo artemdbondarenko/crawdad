@@ -12,7 +12,7 @@ export interface HighlightedPiece {
 }
 
 /** Longer code, or code with a longer line, is not highlighted (`UI-45`). */
-const MAX_CHARS = 20_000;
+export const MAX_CHARS = 20_000;
 const MAX_LINE_CHARS = 1_000;
 
 /** The kinds by the first part of the name that `highlight.js` gives a piece, as `title` of `title.function`. */
