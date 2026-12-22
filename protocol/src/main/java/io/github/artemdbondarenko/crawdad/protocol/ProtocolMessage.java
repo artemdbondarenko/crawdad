@@ -81,7 +81,7 @@ public sealed interface ProtocolMessage {
     Set<String> BOUNDS = Set.of("os_sandbox", "agent_rules", "none");
 
     /** Why a mode is not available. */
-    Set<String> UNAVAILABLE_REASONS = Set.of("data_directory", "home_folder");
+    Set<String> UNAVAILABLE_REASONS = Set.of("data_directory", "home_folder", "keys_unprotected");
 
     /** How a wait for the confirmation of a new device ended. */
     Set<String> PAIRING_OUTCOMES = Set.of("confirmed", "declined", "expired", "left", "no_confirmer", "failed");
@@ -129,7 +129,8 @@ public sealed interface ProtocolMessage {
 
     /**
      * A mode of the agent. {@code unasked}, {@code decides} and {@code boundedBy} are null when the adapter does not
-     * know them, and are written as null; {@code unavailableBecause} is there only for a mode that is not available.
+     * know them, and are written as null; {@code hidesPaths} says that the agent cannot read the places of device keys
+     * in this mode; {@code unavailableBecause} is there only for a mode that is not available.
      */
     record Mode(
             String id,
@@ -139,6 +140,7 @@ public sealed interface ProtocolMessage {
             @JsonProperty(required = true) String decides,
             @JsonProperty(required = true) String boundedBy,
             Boolean safe,
+            Boolean hidesPaths,
             Boolean available,
             @JsonInclude(JsonInclude.Include.NON_NULL) String unavailableBecause) {
         public Mode {
@@ -159,6 +161,7 @@ public sealed interface ProtocolMessage {
                 requireOneOf(boundedBy, "bounded_by", BOUNDS);
             }
             requirePresent(safe, "safe");
+            requirePresent(hidesPaths, "hides_paths");
             requirePresent(available, "available");
             if (!available) {
                 requireOneOf(unavailableBecause, "unavailable_because", UNAVAILABLE_REASONS);

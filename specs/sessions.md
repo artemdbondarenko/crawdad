@@ -55,9 +55,8 @@ the whole history, as it opened the agent before. What this file adds against mi
   (`SES-30`), and a change drops what the owner allowed for the session before the next turn
   (`SES-29`). The agent changes the mode only through an option the owner chose (`SES-33`).
 - **A free mode where it reaches the service.** Free modes are unavailable in a working folder that
-  holds the data directory, in the home folder and in its parents, and, while a new device can be
-  paired without a confirmation from a paired one, in most other cases too, and so is every free mode
-  in which the agent can read the device keys of clients on this machine (`SES-31`). Every change
+  holds the data directory, in the home folder and in its parents, and wherever the agent can read the
+  device keys of clients on this machine (`SES-31`). Every change
   is written to the log and the timeline with the device that made it (`SES-28`), and revoking any
   device puts every free mode back to the safe one (`SES-35`).
 - **A disk that fills up and a list that floods.** Chats open per connection, live sessions, new chats
@@ -368,12 +367,11 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
   after the drop of `SES-29`, the service MUST compare it with the mode of the chat, and when they
   differ answer with `error` and start no turn.
 - **SES-31.** A free mode MUST be unavailable when the working folder holds the data directory, is the
-  home folder of the OS user, or holds that home folder. Nothing else in its properties closes a free
-  mode: a device the agent pairs needs a confirmation from a paired one ([`PAIR-16`](pairing.md)). A
-  free mode that does not hide the
-  places of device keys ([`ADAPTER-46`](agent-adapters.md)) MUST be unavailable as well. The one mode of
-  an adapter that reports none ([`ADAPTER-38`](agent-adapters.md)) is always available, and so is the
-  safe mode. `service.ready` MUST mark every unavailable mode with the reason.
+  home folder of the OS user, or holds that home folder, and when it does not hide the places of device
+  keys ([`ADAPTER-46`](agent-adapters.md)). Nothing else in its properties closes a free mode: a device
+  the agent pairs needs a confirmation from a paired one ([`PAIR-16`](pairing.md)). The one mode of an
+  adapter that reports none ([`ADAPTER-38`](agent-adapters.md)) is always available, and so is the safe
+  mode. `service.ready` MUST mark every unavailable mode with the reason.
 - **SES-32.** When the mode of a chat or of a new chat is not one of the adapter's, or is not
   available, the service MUST treat it as the safe mode and write the safe mode to the registry when
   it next writes the chat.
@@ -470,5 +468,4 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-31` | A free mode that does not hide the places of device keys is available when nothing else closes it. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |

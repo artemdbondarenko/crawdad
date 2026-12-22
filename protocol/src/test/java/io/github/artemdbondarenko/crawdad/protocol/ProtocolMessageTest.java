@@ -531,7 +531,7 @@ class ProtocolMessageTest {
     @Test
     @Tag("MSG-3")
     void onlyAModeThatIsNotAvailableSaysWhy() {
-        for (String reason : List.of("data_directory", "home_folder")) {
+        for (String reason : List.of("data_directory", "home_folder", "keys_unprotected")) {
             assertThat(mode(null, null, null, false, reason).unavailableBecause()).isEqualTo(reason);
         }
         assertThatThrownBy(() -> mode(null, null, null, false, "other"))
@@ -543,9 +543,12 @@ class ProtocolMessageTest {
         assertThatThrownBy(() -> mode(null, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: available");
-        assertThatThrownBy(() -> new Mode("ask", "Ask", "Asks.", null, null, null, null, true, null))
+        assertThatThrownBy(() -> new Mode("ask", "Ask", "Asks.", null, null, null, null, false, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: safe");
+        assertThatThrownBy(() -> new Mode("ask", "Ask", "Asks.", null, null, null, false, null, true, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: hides_paths");
     }
 
     @Test
@@ -675,11 +678,11 @@ class ProtocolMessageTest {
     }
 
     private static Mode mode(String id, String label, String description) {
-        return new Mode(id, label, description, List.of("edit"), "owner", "os_sandbox", true, true, null);
+        return new Mode(id, label, description, List.of("edit"), "owner", "os_sandbox", true, false, true, null);
     }
 
     private static Mode mode(List<String> unasked, String decides, String boundedBy, Boolean available, String because) {
-        return new Mode("ask", "Ask", "Asks.", unasked, decides, boundedBy, false, available, because);
+        return new Mode("ask", "Ask", "Asks.", unasked, decides, boundedBy, false, false, available, because);
     }
 
     private static ServiceReady ready(Boolean canStop, String markdownVersion) {

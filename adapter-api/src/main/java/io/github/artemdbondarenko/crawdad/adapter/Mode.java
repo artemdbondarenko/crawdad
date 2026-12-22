@@ -10,11 +10,12 @@ import java.util.regex.Pattern;
 /**
  * How much an agent may do without asking the owner ({@code specs/agent-adapters.md}, "Modes"). {@code unasked},
  * {@code decides} and {@code boundedBy} are null when they are not known; such a mode is free. A mode may hold
- * anything: {@link #checked} tells what is wrong with the list an adapter reports.
+ * anything: {@link #checked} tells what is wrong with the list an adapter reports. {@code hidesPaths} says that the
+ * agent cannot read the places of device keys in this mode ({@code ADAPTER-46}).
  */
 public record Mode(
         String id, String label, String description, Set<Unasked> unasked, Decider decides, Bound boundedBy,
-        boolean safe) {
+        boolean safe, boolean hidesPaths) {
 
     /** What the agent does without asking. */
     public enum Unasked {
@@ -61,6 +62,22 @@ public record Mode(
         unasked = unasked == null ? null : Collections.unmodifiableSet(new LinkedHashSet<>(unasked));
     }
 
+    /** A mode that does not hide the places of device keys. */
+    public Mode(String id, String label, String description, Set<Unasked> unasked, Decider decides, Bound boundedBy,
+            boolean safe) {
+        this(id, label, description, unasked, decides, boundedBy, safe, false);
+    }
+
+    /** The same mode, hiding the places of device keys or not. */
+    public Mode withHidesPaths(boolean hides) {
+        return new Mode(id, label, description, unasked, decides, boundedBy, safe, hides);
+    }
+
+    /** Whether this is the one mode of an adapter that reports none, {@link #AS_SET_UP}, whatever it hides. */
+    public boolean asSetUp() {
+        return withHidesPaths(false).equals(AS_SET_UP);
+    }
+
     /**
      * Whether something goes without the owner that could change anything: anything but reading commands goes
      * unasked, somebody else than the owner decides, or it is not known ({@code ADAPTER-31}).
@@ -77,9 +94,17 @@ public record Mode(
      * @throws IllegalArgumentException when the list breaks {@code ADAPTER-30} or {@code ADAPTER-31}, with what is wrong
      */
     public static List<Mode> checked(List<Mode> reported) {
+        return checked(reported, false);
+    }
+
+    /**
+     * As {@link #checked(List)}; {@link #AS_SET_UP} of an adapter that reports no modes hides the places of device keys
+     * when {@code adapterHidesPaths} says so ({@code ADAPTER-46}).
+     */
+    public static List<Mode> checked(List<Mode> reported, boolean adapterHidesPaths) {
         require(reported != null, "there is no list of modes");
         if (reported.isEmpty()) {
-            return List.of(AS_SET_UP);
+            return List.of(AS_SET_UP.withHidesPaths(adapterHidesPaths));
         }
         require(reported.size() <= MOST_MODES, "there are " + reported.size() + " modes, more than " + MOST_MODES);
         Set<String> ids = new HashSet<>();

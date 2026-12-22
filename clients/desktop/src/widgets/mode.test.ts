@@ -12,6 +12,7 @@ const ASK: Mode = {
   decides: "owner",
   bounded_by: "os_sandbox",
   safe: true,
+  hides_paths: true,
   available: true,
 };
 const SANDBOX: Mode = {
@@ -21,6 +22,7 @@ const SANDBOX: Mode = {
   description: "Runs commands in a sandbox.",
   unasked: ["read_command", "change_command"],
   safe: false,
+  hides_paths: true,
 };
 const FULL: Mode = {
   ...SANDBOX,
@@ -193,6 +195,17 @@ describe("the mode widget", () => {
     expect(item("ask").querySelector("[data-role=mode-unavailable]")).toBeNull();
   });
 
+  it("UI-55: a mode that does not hide the device keys says so next to it", () => {
+    expect(has("mode-keys")).toBe(false);
+
+    const open: Mode = { ...ASK, hides_paths: false };
+    connection.change({ mode: { modes: [open, SANDBOX], current: open, newChat: open } });
+
+    expect(role("mode-keys").textContent).toBe(
+      "This agent can read the device keys of browsers on this computer.",
+    );
+  });
+
   it("UI-28: the one mode of an agent without modes cannot be changed", () => {
     const only: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, safe: false };
     connection.change({ mode: { modes: [only], current: only, newChat: only } });
@@ -205,7 +218,7 @@ describe("the mode widget", () => {
     role("mode-change").click();
     choose("sandbox");
     expect(connection.set).toEqual([]);
-    expect(role("mode-warnings").children).toHaveLength(2);
+    expect(role("mode-warnings").children).toHaveLength(3);
 
     role("mode-confirm-no").click();
     expect(has("mode-confirm")).toBe(false);
@@ -291,7 +304,7 @@ describe("the mode of new chats", () => {
     choose("sandbox");
     expect(connection.setForNew).toEqual([]);
     expect(role("mode-confirm-title").textContent).toBe("Start new chats in Sandbox?");
-    expect(role("mode-warnings").children).toHaveLength(2);
+    expect(role("mode-warnings").children).toHaveLength(3);
 
     role("mode-confirm-yes").click();
     expect(connection.setForNew).toEqual(["sandbox"]);

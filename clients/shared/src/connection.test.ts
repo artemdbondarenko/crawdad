@@ -161,6 +161,7 @@ const ASK: Mode = {
   decides: "owner",
   bounded_by: "os_sandbox",
   safe: true,
+  hides_paths: true,
   available: true,
 };
 

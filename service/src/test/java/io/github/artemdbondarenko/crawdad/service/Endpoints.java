@@ -82,7 +82,7 @@ final class Endpoints {
 
     static NewChatMode safeModes(AgentAdapter adapter) {
         Path folder = Path.of("").toAbsolutePath();
-        return newChats(new ModePolicy(Mode.checked(adapter.modes()), folder, folder, folder));
+        return newChats(new ModePolicy(Mode.checked(adapter.modes(), adapter.hidesPaths()), folder, folder, folder));
     }
 
     /** New chats with no mode set yet, and nothing saved. */

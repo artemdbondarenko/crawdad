@@ -349,7 +349,7 @@ public final class CrawdadServer {
     /** For a start that does not say where the data of the service is: no free mode is available. */
     private static NewChatMode noFreeModes(AgentAdapter adapter) {
         Path anywhere = Path.of("").toAbsolutePath();
-        return new NewChatMode(new ModePolicy(Mode.checked(adapter.modes()), anywhere, anywhere, anywhere),
+        return new NewChatMode(new ModePolicy(Mode.checked(adapter.modes(), adapter.hidesPaths()), anywhere, anywhere, anywhere),
                 NewChatModeStore.inMemory(), "", anywhere, InstantSource.system());
     }
 
