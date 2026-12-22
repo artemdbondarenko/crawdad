@@ -31,4 +31,21 @@ public sealed interface PairingOutcome {
 
     /** The code was right, but the device could not be saved; the code stays used up. */
     record Failed() implements PairingOutcome {}
+
+    /** The code was right, and the paired device named {@code device} declined the new one. */
+    record Declined(String device) implements PairingOutcome {
+
+        public Declined {
+            Objects.requireNonNull(device, "device");
+        }
+    }
+
+    /** The code was right, and the term ended before a confirmation. */
+    record Unconfirmed() implements PairingOutcome {}
+
+    /** The code was right, and the request of the new device broke before a confirmation. */
+    record Left() implements PairingOutcome {}
+
+    /** The code was right, and no active device was left to confirm the new one. */
+    record NoConfirmer() implements PairingOutcome {}
 }

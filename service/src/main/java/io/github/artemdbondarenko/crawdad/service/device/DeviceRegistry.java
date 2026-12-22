@@ -255,6 +255,16 @@ public final class DeviceRegistry {
         return Stream.concat(lastRevocation().stream(), Stream.ofNullable(openedEmptyAt)).max(Instant::compareTo);
     }
 
+    /** Whether the list holds a device, active or revoked: then a new device needs a confirmation. */
+    public synchronized boolean everHeld() {
+        return !devices.isEmpty();
+    }
+
+    /** Whether a device that is not revoked is left to confirm a new one. */
+    public synchronized boolean hasActive() {
+        return devices.stream().anyMatch(Device::active);
+    }
+
     public synchronized boolean isActive(String id) {
         return devices.stream().anyMatch(device -> device.id().equals(id) && device.active());
     }
