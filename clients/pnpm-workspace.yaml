@@ -3,3 +3,18 @@ packages:
   - desktop
   - desktop-shell
   - tools
+
+# ADR-0018: a release of a dependency is taken only when it is at least three weeks old (in minutes).
+minimumReleaseAge: 30240
+# Taken before this rule. Each exception is for one version only; remove the list after 2027-01-09.
+minimumReleaseAgeExclude:
+  - "minimatch@11.0.19"
+  - "@isaacs/nonrecursive-glob-match@1.1.9"
+  - "electron@45.8.2"
+  - "playwright-core@1.66.1"
+  - "@electron/get@5.1.1"
+  - "yargs-parser@22.0.1"
+  - "marked@18.4.2"
+  - "glob@14.0.9"
+  - "undici@7.30.5"
+  - "@electron-internal/extract-zip@1.0.11"
