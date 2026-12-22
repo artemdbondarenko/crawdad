@@ -14,3 +14,4 @@
 @import "../widgets/conversation.css" layer(widgets);
 @import "../widgets/mode.css" layer(widgets);
 @import "../widgets/trust.css" layer(widgets);
+@import "../voice/dictated-text.css" layer(widgets);

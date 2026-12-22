@@ -1,0 +1,34 @@
+/*
+ * What was dictated and not changed yet (VOICE-12): a layer under the message field with the same text. Everything
+ * that decides where a line breaks is the same as in the field, so that the marks are under the words.
+ */
+[data-role="chat"] {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-role="chat"] > [data-role="dictated"] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: var(--cd-border-width) solid transparent;
+  border-radius: var(--cd-radius);
+  padding: var(--cd-space);
+  padding-right: calc(var(--cd-space) * 6);
+  background: var(--cd-color-surface);
+  color: transparent;
+}
+
+[data-role="dictated"] mark {
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-dictated-bg);
+  color: transparent;
+}
+
+/* The field shows what is under it only while there is something. */
+[data-role="chat"]:has(> [data-role="dictated"]:not([hidden])) textarea {
+  background: transparent;
+}

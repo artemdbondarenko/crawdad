@@ -180,6 +180,7 @@ Covers: `PAGE-3`.
   | `--cd-color-user`, `--cd-color-agent`, `--cd-color-notice`, `--cd-color-error` | borders of the kinds of entries (`UI-19`) |
   | `--cd-color-warning` | borders and signs of what asks the owner to take care: a request, the question about trust, a free mode |
   | `--cd-color-recording` | the signs that the microphone is on ([`VOICE-6`, `VOICE-7`](voice-input.md)) |
+  | `--cd-color-dictated-bg` | background of dictated text that the owner has not changed yet ([`VOICE-12`](voice-input.md)) |
   | `--cd-color-request-bg`, `--cd-color-trust-bg`, `--cd-color-confirm-bg` | background of a request, of the question about trust and of the warning before a free mode (`UI-41`) |
   | `--cd-color-code-bg` | the background of code |
   | `--cd-color-code-invisible-bg`, `--cd-color-code-invisible-fg` | the mark of an invisible character in code (`UI-46`), its background and its text |
