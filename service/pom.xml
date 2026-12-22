@@ -58,6 +58,11 @@
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcpkix-jdk18on</artifactId>
     </dependency>
+    <!-- Unpacks the engine and the model of voice input, which come as .tar.bz2. -->
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-compress</artifactId>
+    </dependency>
     <!-- Draws the QR code that crawdad pair prints for a phone. -->
     <dependency>
       <groupId>com.google.zxing</groupId>
