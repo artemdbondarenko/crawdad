@@ -69,6 +69,7 @@ describe("Microphone", () => {
   let track: FakeTrack;
   let getUserMedia: ReturnType<typeof vi.fn<(constraints: unknown) => Promise<unknown>>>;
   const signal = new AbortController().signal;
+  const level = vi.fn();
 
   beforeEach(() => {
     track = new FakeTrack();
@@ -80,6 +81,7 @@ describe("Microphone", () => {
     vi.stubGlobal("AudioContext", FakeContext);
     vi.stubGlobal("AudioWorkletNode", FakeNode);
     vi.mocked(toPcm).mockClear();
+    level.mockClear();
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -96,7 +98,7 @@ describe("Microphone", () => {
   async function ready(): Promise<Microphone> {
     const microphone = await open();
     vi.useFakeTimers();
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     hear(0.1);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await waiting).toBe(true);
@@ -119,7 +121,7 @@ describe("Microphone", () => {
     expect(FakeNode.last).toBeUndefined();
 
     vi.useFakeTimers();
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     expect(FakeNode.last).toMatchObject({ name: "recorder" });
     expect(FakeContext.last?.source.connect).toHaveBeenCalledWith(FakeNode.last);
     hear(0, 0);
@@ -139,7 +141,7 @@ describe("Microphone", () => {
     const microphone = await open();
     vi.useFakeTimers();
     const over = vi.fn();
-    void microphone.wait().then(over);
+    void microphone.wait(level).then(over);
     const context = FakeContext.last;
     if (!context) throw new Error("no context");
 
@@ -161,10 +163,20 @@ describe("Microphone", () => {
     expect(over).toHaveBeenCalledWith(true);
   });
 
+  it("VOICE-15: tells how loud it is during the wait and the recording", async () => {
+    const microphone = await ready();
+    hear(...new Array<number>(4_800).fill(0));
+    expect(level).toHaveBeenCalledTimes(1);
+    microphone.record(events());
+    hear(...new Array<number>(4_800).fill(0.5));
+
+    expect(level).toHaveBeenLastCalledWith(1);
+  });
+
   it("VOICE-14: complete silence for 3 seconds ends the wait without a signal", async () => {
     const microphone = await open();
     vi.useFakeTimers();
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     hear(0, 0);
     await vi.advanceTimersByTimeAsync(MUTE_MS - 1);
     hear(0, 0);
@@ -185,7 +197,7 @@ describe("Microphone", () => {
   it("VOICE-14: a microphone that gives nothing at all for 5 seconds cannot be used", async () => {
     const microphone = await open();
     vi.useFakeTimers();
-    const failed = expect(microphone.wait()).rejects.toMatchObject({ failure: "unusable" });
+    const failed = expect(microphone.wait(level)).rejects.toMatchObject({ failure: "unusable" });
     await vi.advanceTimersByTimeAsync(DEAD_MS);
     await failed;
   });
@@ -195,7 +207,7 @@ describe("Microphone", () => {
     FakeContext.last?.createOscillator.mockImplementation(() => {
       throw new DOMException("", "InvalidStateError");
     });
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     hear(0.1);
 
     expect(await waiting).toBe(true);
@@ -204,7 +216,7 @@ describe("Microphone", () => {
   it("VOICE-14: tells a context the browser holds back to go on", async () => {
     const microphone = await open();
     if (FakeContext.last) FakeContext.last.state = "suspended";
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     expect(FakeContext.last?.resume).toHaveBeenCalledTimes(1);
     microphone.discard();
     await waiting;
@@ -212,7 +224,7 @@ describe("Microphone", () => {
 
   it("VOICE-14, VOICE-4: ends the wait when it is turned off, without a signal", async () => {
     const microphone = await open();
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     microphone.discard();
 
     expect(await waiting).toBe(false);
@@ -222,7 +234,7 @@ describe("Microphone", () => {
 
   it("VOICE-14, VOICE-13: a microphone unplugged during the wait is missing", async () => {
     const microphone = await open();
-    const waiting = microphone.wait();
+    const waiting = microphone.wait(level);
     track.unplug();
 
     await expect(waiting).rejects.toMatchObject({ failure: "missing" });

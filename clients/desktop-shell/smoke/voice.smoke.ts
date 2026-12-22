@@ -18,7 +18,7 @@ after(() => {
   cleanUp();
 });
 
-test("S-VOICE-1, S-VOICE-4, VOICE-5, VOICE-14: dictates a text into the field and sends it", async () => {
+test("S-VOICE-1, S-VOICE-4, VOICE-5, VOICE-14, VOICE-15: dictates a text into the field and sends it", async () => {
   const { app, page } = await openApp(address);
   await pair(page);
   const line = page.locator("[data-role=voice-status]");
@@ -64,6 +64,11 @@ test("S-VOICE-1, S-VOICE-4, VOICE-5, VOICE-14: dictates a text into the field an
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   assert.deepEqual(seen, ["starting", "waiting", "signal", "recording"]);
   await line.getByText("0:01").waitFor();
+  // The test microphone beeps once a second, so the graph has high bars and low ones.
+  const heights = await page
+    .locator("[data-role=voice-level] rect")
+    .evaluateAll((bars) => bars.map((bar) => Number(bar.getAttribute("height"))));
+  assert.ok(Math.max(...heights) > 10 && Math.min(...heights) < 3, heights.join(" "));
   await press("[data-role=voice]");
 
   await line.getByText("Check the text before you send it.").waitFor();

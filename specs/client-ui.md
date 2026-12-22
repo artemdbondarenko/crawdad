@@ -211,6 +211,7 @@ Covers: `PAGE-3`.
   | `data-role="chat-choice"`, `data-chat-state` | a chat in the list; `aria-current` marks the one that is shown | the state of the chat ([`SES-8`](sessions.md)) |
   | `data-role="chat-name"` | the title of the chat that is shown (`UI-40`) | — |
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
+  | `data-role="voice-level"` | the graph in that line of how loud the microphone hears, an `svg` of `rect` elements in the fill of the style | — |
   | `data-role="chat-listening"` | the microphone in the row of a chat | — |
   | `data-role="voice"`, `data-voice-state` | the microphone button in the message field | `off`, `starting`, `waiting`, `recording`, `recognizing` |
   | `data-role="voice-cancel"` | the button that cancels a recording | — |

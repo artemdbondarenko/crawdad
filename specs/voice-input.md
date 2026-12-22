@@ -50,7 +50,7 @@ Not protected against:
 
 ### S-VOICE-1. Dictating a message
 
-Covers: `VOICE-1`–`VOICE-7`, `VOICE-10`–`VOICE-12`, `VOICE-14`, `SPEECH-1`–`SPEECH-3`.
+Covers: `VOICE-1`–`VOICE-7`, `VOICE-10`–`VOICE-12`, `VOICE-14`, `VOICE-15`, `SPEECH-1`–`SPEECH-3`.
 
 1. A client is connected and shows a chat. The recognizer is installed. The owner has typed
    `First run the tests.`, and the cursor is after it.
@@ -58,7 +58,8 @@ Covers: `VOICE-1`–`VOICE-7`, `VOICE-10`–`VOICE-12`, `VOICE-14`, `SPEECH-1`�
    owner allows it.
 3. The title of the page begins with a microphone, the row of the chat in the list carries a microphone, and
    the line at the field says that the microphone is on and asks to wait. **Send** is not available. As soon as
-   the microphone gives sound, a short signal is heard, and the line shows how long the recording is.
+   the microphone gives sound, a short signal is heard, and the line shows how long the recording is and
+   a graph that moves with the voice.
 4. The owner says "then rebase the branch onto main" and presses the button again. All three signs go away; the
    line says that the speech is being recognized.
 5. The field holds `First run the tests. Then rebase the branch onto main.` The inserted part is highlighted, the cursor is after
@@ -185,6 +186,11 @@ Covers: `SPEECH-16`–`SPEECH-19`.
   microphone until something does. When nothing at all comes for 5 seconds, the client MUST turn the microphone
   off and say that it cannot be used (`VOICE-13`). A signal that cannot be played MUST NOT keep the recording
   from beginning.
+- **VOICE-15.** While the microphone is on, the line at the field MUST show a running graph of how loud the last seconds
+  were, changed 10 to 20 times a second. Speech MUST be clearly seen in it, and complete silence MUST be a flat line. It
+  MUST stay in sight in a narrow window. When the owner asked the system for less motion, it MUST NOT run, and MUST
+  change about twice a second. A screen reader MUST pass over it. It is drawn from the sound the page gets anyway:
+  nothing of it is kept after the recording or sent anywhere.
 
 ### Requests with sound
 

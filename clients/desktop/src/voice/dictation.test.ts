@@ -54,7 +54,9 @@ class FakeMicrophone {
 
   constructor(private readonly log: string[]) {}
 
-  wait(): Promise<boolean> {
+  level: (level: number) => void = () => undefined;
+  wait(level: (level: number) => void): Promise<boolean> {
+    this.level = level;
     this.log.push("wait");
     return this.firstSound;
   }
@@ -306,6 +308,26 @@ describe("a dictation", () => {
     await dictation.finish();
     microphone.events?.heard();
     expect(dictation.state.phase).toBe("off");
+  });
+
+  it("VOICE-15: tells how loud it is while the microphone is on, and not after", async () => {
+    const levels: number[] = [];
+    dictation.onLevel((level) => levels.push(level));
+    dictation.subscribe(({ phase }) => {
+      if (phase === "waiting") setTimeout(() => microphone.level(0.1));
+    });
+    const heard = later<boolean>();
+    microphone.firstSound = heard.promise;
+    const started = dictation.start();
+    await settle();
+    await settle();
+    heard.give(true);
+    await started;
+    microphone.level(0.2);
+    await dictation.finish();
+    microphone.level(0.3);
+
+    expect(levels).toEqual([0.1, 0.2]);
   });
 
   it.each([
