@@ -4,7 +4,8 @@ The desktop app opens the client page in a window of its own instead of a browse
 shell: the page is the one the service serves to every client ([`PAGE-1`](client-ui.md)), and pairing
 and the conversation work as in a browser. This file says which address the app opens, what it shows
 when it cannot open it, and what the page may and may not do in its window. Why it is built this way is
-in [ADR-0015](../docs/adr/0015-desktop-app.md).
+in [ADR-0015](../docs/adr/0015-desktop-app.md). The language of the app's own
+texts is in [The language of the interface](language.md).
 
 Area of this file: `APP`.
 
