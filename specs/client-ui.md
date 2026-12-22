@@ -181,6 +181,7 @@ Covers: `PAGE-3`.
   | `--cd-color-warning` | borders and signs of what asks the owner to take care: a request, the question about trust, a free mode |
   | `--cd-color-recording` | the signs that the microphone is on ([`VOICE-6`, `VOICE-7`](voice-input.md)) |
   | `--cd-color-request-bg`, `--cd-color-trust-bg`, `--cd-color-confirm-bg` | background of a request, of the question about trust and of the warning before a free mode (`UI-41`) |
+  | `--cd-color-code-invisible-bg`, `--cd-color-code-invisible-fg` | the mark of an invisible character in code (`UI-46`), its background and its text |
   | `--cd-font-body`, `--cd-font-mono` | the font of text and of code and details |
   | `--cd-font-size`, `--cd-line-height` | the base size of text and its line height |
   | `--cd-radius` | the radius of corners |
@@ -395,4 +396,4 @@ And the `layout.css` that places its slots:
 |---|---|---|
 | `PAGE-2` | There is no waiting screen in `pairing` and no widget `pairing-request`, and the built-in layout does not place one. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
 | `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
-| `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code is a plain `pre` with `code`; its hooks do not exist. Its color tokens, for the background of code, the kinds of `STYLE-8` and the mark of an invisible character, join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code is a plain `pre` with `code`; of its hooks only `data-role="invisible"` exists. Its color tokens, for the background of code and the kinds of `STYLE-8`, join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |

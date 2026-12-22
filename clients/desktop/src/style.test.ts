@@ -48,6 +48,36 @@ function literalsIn(value: string): string[] {
   return literals;
 }
 
+/** The colours of `default` that are not of Solarized (`UIPKG-10`). */
+const SHADES: Readonly<Record<string, string>> = {
+  "--cd-color-request-bg": "#2d3a3f",
+  "--cd-color-trust-bg": "#2d3a3f",
+  "--cd-color-confirm-bg": "#2d3a3f",
+  "--cd-color-code-invisible-bg": "#c8357e",
+};
+
+/** The contrast of two colours as WCAG counts it, from 1 to 21. */
+function contrast(one: string, other: string): number {
+  const luminance = (colour: string): number => {
+    const full = colour.length === 4 ? colour.replace(/[0-9a-f]/gi, "$&$&") : colour;
+    const [red = 0, green = 0, blue = 0] = [1, 3, 5]
+      .map((at) => parseInt(full.slice(at, at + 2), 16) / 255)
+      .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const [lighter = 0, darker = 0] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** The tokens a rule for `:root` sets. */
+function tokensOf(css: string): Map<string, string> {
+  const tokens = new Map<string, string>();
+  postcss.parse(css).walkDecls(/^--cd-/, (decl) => {
+    tokens.set(decl.prop, decl.value);
+  });
+  return tokens;
+}
+
 const ui = (name: string): string => join(PUBLIC, "ui", name);
 
 /** The `@import`s of a file, in order. */
@@ -168,7 +198,7 @@ describe("the page CSS", () => {
     }
   });
 
-  it("UIPKG-10: default sets every colour, from the palette of Solarized or the shade of the panels", () => {
+  it("UIPKG-10: default sets every colour, from the palette of Solarized or a shade of its own", () => {
     const palette = new Set(
       (
         "#002b36 #073642 #586e75 #657b83 #839496 #93a1a1 #eee8d5 #fdf6e3 " +
@@ -190,7 +220,8 @@ describe("the page CSS", () => {
       [...specTokens].filter((token) => token.startsWith("--cd-color-")).sort(),
     );
     for (const [token, value] of colours) {
-      if (/-(request|trust|confirm)-bg$/.test(token)) expect(value, token).toBe("#2d3a3f");
+      const shade = SHADES[token];
+      if (shade) expect(value, token).toBe(shade);
       else expect(palette.has(value), `${token}: ${value}`).toBe(true);
     }
   });
@@ -207,6 +238,25 @@ describe("the page CSS", () => {
     ]) {
       expect(base).toMatch(new RegExp(`--cd-color-${name}: var\\(--cd-color-`));
     }
+  });
+
+  it("STYLE-3, UIPKG-10: the mark of an invisible character is read on its plate, in base and in default", () => {
+    for (const file of [join(src, "css", "base.css"), ui("style.css")]) {
+      const tokens = tokensOf(readFileSync(file, "utf8"));
+      const plate = tokens.get("--cd-color-code-invisible-bg") ?? "";
+      const text = tokens.get("--cd-color-code-invisible-fg") ?? "";
+      expect(contrast(plate, text), file).toBeGreaterThanOrEqual(4.5);
+      // UI-46: a colour of its own, which nothing else has.
+      expect([...tokens.values()].filter((value) => value === plate)).toHaveLength(1);
+    }
+    expect(ruleFor(sheets, '[data-role="invisible"]').toString()).toContain(
+      "background: var(--cd-color-code-invisible-bg)",
+    );
+  });
+
+  it("the contrast is counted as WCAG does", () => {
+    expect(contrast("#000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(contrast("#93a1a1", "#002b36")).toBeCloseTo(5.61, 2);
   });
 
   it("UI-41: a request, the question and the warning have a background, a tool call a look of its own", () => {

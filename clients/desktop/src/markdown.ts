@@ -1,5 +1,7 @@
 import type { MarkdownBlock, MarkdownInline } from "@crawdad/shared";
+import { examineCode, type CodePiece } from "./invisible";
 import { place, same, setText } from "./place";
+import { mark } from "./widgets/marks";
 
 /** A block on the page, and what of it can change in place. */
 interface ShownBlock {
@@ -7,8 +9,7 @@ interface ShownBlock {
   readonly element: HTMLElement;
   /** The blocks inside a quote, or inside each item of a list. */
   readonly inside: ShownItem[];
-  /** The text of a block of code. */
-  readonly code?: Text;
+  readonly code?: ShownCode;
 }
 
 interface ShownItem {
@@ -43,7 +44,7 @@ export class ShownBlocks {
   private changed(shown: ShownBlock, block: MarkdownBlock): boolean {
     const before = shown.block;
     if (block.kind === "code" && shown.code) {
-      setText(shown.code, block.text);
+      shown.code.update(block.text);
     } else if (block.kind === "quote" && before.kind === "quote") {
       this.fill(shown, [block.children]);
     } else if (
@@ -65,10 +66,10 @@ export class ShownBlocks {
     if (block.kind === "code") {
       const pre = doc.createElement("pre");
       const code = doc.createElement("code");
-      const text = doc.createTextNode(block.text);
-      code.append(text);
+      const shown = new ShownCode(code);
+      shown.update(block.text);
       pre.append(code);
-      return { block, element: pre, inside: [], code: text };
+      return { block, element: pre, inside: [], code: shown };
     }
     const shown: ShownBlock = { block, element: blockElement(doc, block), inside: [] };
     if (block.kind === "quote") this.fill(shown, [block.children]);
@@ -95,10 +96,41 @@ export class ShownBlocks {
   }
 }
 
+/** The content of a block of code: its text, with marks in place of what cannot be seen (`UI-46`). */
+class ShownCode {
+  private shown: Array<{ piece: CodePiece; node: Node }> = [];
+
+  constructor(private readonly element: HTMLElement) {}
+
+  update(code: string): void {
+    this.shown = examineCode(code).pieces.map((piece, index) => {
+      const before = this.shown[index];
+      if (before && same(before.piece, piece)) return before;
+      if (before?.node instanceof Text && piece.kind === "text") {
+        setText(before.node, piece.text);
+        return { piece, node: before.node };
+      }
+      return { piece, node: this.build(piece) };
+    });
+    place(
+      this.element,
+      this.shown.map(({ node }) => node),
+    );
+  }
+
+  private build(piece: CodePiece): Node {
+    const doc = this.element.ownerDocument;
+    return piece.kind === "text"
+      ? doc.createTextNode(piece.text)
+      : mark(doc, "invisible", piece.label);
+  }
+}
+
 /**
  * A parsed answer as elements of the page (`STYLE-5`): built one by one, never from a string of HTML
  * (`MD-16`). The elements carry no class and no style, so their look is the style's alone; a link has only
  * what makes it open in a new tab without access to the page, and its address follows it as text (`MD-10`).
+ * A mark of invisible characters in code carries the hook of `STYLE-4`.
  */
 export function answerNodes(doc: Document, blocks: readonly MarkdownBlock[]): Node[] {
   const shown = new ShownBlocks(doc);

@@ -81,6 +81,15 @@ li[data-kind="user"] pre {
   background: var(--cd-color-surface);
 }
 
+/* UI-46: what cannot be seen in code is a mark in a colour of its own, read from left to right wherever it is. */
+[data-role="invisible"] {
+  unicode-bidi: isolate;
+  direction: ltr;
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-code-invisible-bg);
+  color: var(--cd-color-code-invisible-fg);
+}
+
 /* MD-10: whatever the text of a link holds, the address after it reads as it is. */
 li[data-kind="agent"] a,
 li[data-kind="user"] a {
