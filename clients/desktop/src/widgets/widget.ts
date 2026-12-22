@@ -1,4 +1,5 @@
 import type { ConnectionState, Conversation, PairFetch, ServiceConnection } from "@crawdad/shared";
+import type { Dictation } from "../voice/dictation";
 import type { ButtonGuard } from "./guard";
 
 /** The part of the connection the page uses; tests pass a fake one. */
@@ -23,6 +24,8 @@ export type ChatConnection = Pick<
 /** What every widget gets from the page instead of reaching for globals. */
 export interface WidgetContext {
   readonly connection: ChatConnection;
+  /** Whether the microphone is on, and turning it on and off. */
+  readonly dictation: Dictation;
   readonly fetch?: PairFetch | undefined;
   /** Holds back buttons that allow, send or stop for a moment (`UI-39`). */
   readonly guard: ButtonGuard;

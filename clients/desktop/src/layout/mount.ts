@@ -1,4 +1,5 @@
 import { appTitle, type PairFetch } from "@crawdad/shared";
+import { Dictation } from "../voice/dictation";
 import { ButtonGuard } from "../widgets/guard";
 import { defineWidgets, WIDGETS } from "../widgets/registry";
 import {
@@ -17,6 +18,8 @@ export interface PageOptions {
   readonly reload?: () => void;
   /** Evaluates the media of a variant (`LAYOUT-4`); `window.matchMedia` by default. */
   readonly matchMedia?: (query: string) => MediaQueryList;
+  /** The dictation of the page; one that uses the browser's microphone by default. */
+  readonly dictation?: Dictation;
   /** How long a new or moved button does nothing (`UI-39`); half a second by default. */
   readonly buttonPauseMs?: number;
 }
@@ -39,12 +42,20 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   const doc = root.ownerDocument;
   const view = doc.defaultView;
   if (view) defineWidgets(view.customElements);
-  doc.title = appTitle("desktop");
 
   const { connection } = options;
+  const dictation = options.dictation ?? new Dictation(connection);
+  // The title of the tab and of the app's window says that the microphone is on (VOICE-5).
+  const showTitle = (): void => {
+    const title = appTitle("desktop");
+    doc.title = dictation.state.phase === "recording" ? `🎤 Microphone on – ${title}` : title;
+  };
+  dictation.subscribe(showTitle);
+  showTitle();
   const guard = new ButtonGuard(view ?? window, options.buttonPauseMs);
   const context: WidgetContext = {
     connection,
+    dictation,
     fetch: options.fetch,
     guard,
     reload: options.reload ?? (() => view?.location.reload()),
@@ -128,6 +139,12 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     return element;
   };
 
+  // A widget that only moves is back in the page by now, so this is asked after the move (VOICE-9).
+  const checkField = (): void => {
+    const field = made.get("composer");
+    if (!field?.isConnected || field.closest("[hidden]")) dictation.drop();
+  };
+
   let current = -1;
   const build = (): void => {
     const index = pick();
@@ -138,6 +155,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     const tree = region(variant.root);
     showScreens();
     root.replaceChildren(tree);
+    checkField();
   };
 
   build();
@@ -148,5 +166,6 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     if (shown === pairingShown) return;
     pairingShown = shown;
     showScreens();
+    checkField();
   });
 }

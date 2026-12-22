@@ -17,6 +17,7 @@
   --cd-color-notice: #b58900;
   --cd-color-error: #dc322f;
   --cd-color-warning: #cb4b16;
+  --cd-color-recording: #dc322f;
   /* A little lighter and redder than the page; one token for each kind, so that they can differ. */
   --cd-color-request-bg: #2d3a3f;
   --cd-color-trust-bg: #2d3a3f;

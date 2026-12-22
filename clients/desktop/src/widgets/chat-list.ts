@@ -1,4 +1,5 @@
 import type { ChatList, ChatSort, Conversation, SessionSummary } from "@crawdad/shared";
+import { pictureOf } from "./icons";
 import { mark } from "./marks";
 import { scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
@@ -37,8 +38,10 @@ export class ChatListWidget extends Widget {
   private readonly known = new Map<string, Item>();
   private connection: ChatConnection | undefined;
   private connected = false;
+  /** The microphone is on, for the chat that is shown (`VOICE-6`). */
+  private listening = false;
 
-  protected build({ connection }: WidgetContext): void {
+  protected build({ connection, dictation }: WidgetContext): void {
     this.connection = connection;
     const doc = this.ownerDocument;
     const { box, sort, waitingFirst, items, none } = this;
@@ -75,6 +78,13 @@ export class ChatListWidget extends Widget {
     box.append(controls, items, none);
     this.append(box);
 
+    const listens = (): boolean => dictation.state.phase === "recording";
+    this.listening = listens();
+    dictation.subscribe(() => {
+      if (listens() === this.listening) return;
+      this.listening = listens();
+      this.draw(connection.chats.list);
+    });
     connection.chats.subscribe((list) => this.draw(list));
     this.draw(connection.chats.list);
   }
@@ -126,7 +136,8 @@ export class ChatListWidget extends Widget {
       item = { element, choice, drawn: "" };
       this.known.set(chat.session_id, item);
     }
-    const drawing = JSON.stringify([chat.title, chat.last_turn_at, chat.state, current]);
+    const listening = current && this.listening;
+    const drawing = JSON.stringify([chat.title, chat.last_turn_at, chat.state, current, listening]);
     if (drawing === item.drawn) return item.element;
     item.drawn = drawing;
 
@@ -145,6 +156,13 @@ export class ChatListWidget extends Widget {
     choice.replaceChildren(mark(doc, "chat-title", chat.title), " ", time);
     const state = STATE_MARKS[chat.state];
     if (state !== undefined) choice.append(" ", mark(doc, "chat-mark", state));
+    if (listening) {
+      const sign = mark(doc, "chat-listening", "");
+      sign.setAttribute("role", "img");
+      sign.setAttribute("aria-label", "Microphone on");
+      sign.append(pictureOf(doc, "microphone"));
+      choice.append(" ", sign);
+    }
     return item.element;
   }
 }

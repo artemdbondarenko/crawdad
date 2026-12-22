@@ -17,6 +17,7 @@
   /* From the colours above unless a style says otherwise, so that a style that does not know them stays readable. */
   --cd-color-surface: var(--cd-color-bg);
   --cd-color-warning: var(--cd-color-notice);
+  --cd-color-recording: var(--cd-color-error);
   --cd-color-request-bg: var(--cd-color-surface);
   --cd-color-trust-bg: var(--cd-color-surface);
   --cd-color-confirm-bg: var(--cd-color-surface);

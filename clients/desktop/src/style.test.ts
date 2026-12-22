@@ -197,7 +197,14 @@ describe("the page CSS", () => {
 
   it("UIPKG-10: in base the newer colours come from the older ones, so an older style stays readable", () => {
     const base = ruleFor(sheets.slice(0, 2), ":root").toString();
-    for (const name of ["surface", "warning", "request-bg", "trust-bg", "confirm-bg"]) {
+    for (const name of [
+      "surface",
+      "warning",
+      "recording",
+      "request-bg",
+      "trust-bg",
+      "confirm-bg",
+    ]) {
       expect(base).toMatch(new RegExp(`--cd-color-${name}: var\\(--cd-color-`));
     }
   });
