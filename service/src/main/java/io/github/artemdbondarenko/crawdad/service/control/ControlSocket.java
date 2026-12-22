@@ -500,6 +500,10 @@ public final class ControlSocket implements Closeable {
             case PairingOutcome.Burned burned -> line.putObject("burned").set("addresses", array(burned.addresses()));
             case PairingOutcome.Replaced replaced -> line.put("replaced", true);
             case PairingOutcome.Failed failed -> line.put("failed", true);
+            case PairingOutcome.Declined declined -> line.putObject("declined").put("device", declined.device());
+            case PairingOutcome.Unconfirmed unconfirmed -> line.put("unconfirmed", true);
+            case PairingOutcome.Left left -> line.put("left", true);
+            case PairingOutcome.NoConfirmer noConfirmer -> line.put("no_confirmer", true);
         }
         return line;
     }

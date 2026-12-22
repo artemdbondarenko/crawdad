@@ -184,6 +184,34 @@ class ControlSocketTest {
 
     @Test
     @Tag("PAIRCMD-3")
+    void aWaitThatEndsWithoutADeviceTellsHowItEnded() throws Exception {
+        Client declined = connect();
+        declined.send("{\"op\":\"pair\"}");
+        Attempt.Waiting first = (Attempt.Waiting) codes.attemptWithConfirmation(code(declined.line()), "KXRT", PHONE);
+        codes.answer(first.requestId(), false, "d1", "laptop");
+        assertThat(declined.line()).isEqualTo("{\"declined\":{\"device\":\"laptop\"}}");
+
+        Client left = connect();
+        left.send("{\"op\":\"pair\"}");
+        ((Attempt.Waiting) codes.attemptWithConfirmation(code(left.line()), "KXRT", PHONE)).left();
+        assertThat(left.line()).isEqualTo("{\"left\":true}");
+
+        Client noConfirmer = connect();
+        noConfirmer.send("{\"op\":\"pair\"}");
+        codes.attemptWithConfirmation(code(noConfirmer.line()), "KXRT", PHONE);
+        codes.noConfirmer();
+        assertThat(noConfirmer.line()).isEqualTo("{\"no_confirmer\":true}");
+
+        Client unconfirmed = connect();
+        unconfirmed.send("{\"op\":\"pair\"}");
+        codes.attemptWithConfirmation(code(unconfirmed.line()), "KXRT", PHONE);
+        clock.advance(PairingCodes.TERM);
+        codes.issue(null);
+        assertThat(unconfirmed.line()).isEqualTo("{\"unconfirmed\":true}");
+    }
+
+    @Test
+    @Tag("PAIRCMD-3")
     void aCodeNobodyEntersInTimeEndsAsExpired() throws Exception {
         Client client = connect();
         client.send("{\"op\":\"pair\"}");

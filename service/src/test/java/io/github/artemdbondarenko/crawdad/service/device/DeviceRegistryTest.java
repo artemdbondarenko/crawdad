@@ -202,6 +202,28 @@ class DeviceRegistryTest {
     }
 
     @Test
+    @Tag("PAIR-16")
+    @Tag("PAIRCMD-11")
+    void tellsWhetherItEverHeldADeviceAndWhetherOneIsActive() throws IOException {
+        assertThat(registry.everHeld()).isFalse();
+        assertThat(registry.hasActive()).isFalse();
+
+        registry.add("laptop", Listener.LOOPBACK);
+        assertThat(registry.everHeld()).isTrue();
+        assertThat(registry.hasActive()).isTrue();
+
+        registry.add("phone", Listener.NETWORK);
+        registry.revoke("laptop", connections);
+        assertThat(registry.hasActive()).isTrue();
+
+        // Revoking every device does not make the next one the first.
+        registry.revoke("phone", connections);
+        assertThat(registry.everHeld()).isTrue();
+        assertThat(registry.hasActive()).isFalse();
+        assertThat(DeviceRegistry.open(directory, clock).everHeld()).isTrue();
+    }
+
+    @Test
     @Tag("DEV-1")
     @Tag("DEV-3")
     void theListHidesRevokedDevicesUnlessAllAreAsked() throws IOException {
