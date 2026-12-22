@@ -86,6 +86,10 @@ export {
   type MarkdownInline,
 } from "./markdown";
 
+export { highlightCode, type CodeKind, type HighlightedPiece } from "./code/highlight";
+
+export { CODE_LANGUAGES, PLAIN_TEXT, codeLanguage, type CodeLanguage } from "./code/languages";
+
 export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 export {
