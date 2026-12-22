@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAnswer } from "@crawdad/shared";
-import { answerNodes } from "./markdown";
+import { answerNodes, ShownBlocks } from "./markdown";
 
 /** The answer as the page builds it, in a container of its own. */
 function render(answer: string): HTMLElement {
@@ -67,8 +67,41 @@ describe("answerNodes", () => {
     expect(box.querySelector("pre")?.textContent).toBe("  x\n\n y");
   });
 
+  it("UI-46: invisible characters in code are marks, and the same signs the agent writes are text", () => {
+    const box = render("```\n\u202elet a\u200b = '⟨RLO⟩';\n```\n\nout\u200bside `in\u200bline`");
+
+    const marks = [...box.querySelectorAll("[data-role=invisible]")];
+    expect(marks.map((element) => element.textContent)).toEqual(["⟨RLO⟩", "⟨U+200B⟩"]);
+    expect(box.querySelector("code")?.textContent).toBe("⟨RLO⟩let a⟨U+200B⟩ = '⟨RLO⟩';");
+    expect(marks.every((element) => element.parentElement?.parentElement?.tagName === "PRE")).toBe(
+      true,
+    );
+    expect(marks[0]?.getAttributeNames()).toEqual(["data-role"]);
+  });
+
+  it("UI-46, UI-49: a mark of code that grows stays, and one that goes on counts further", () => {
+    const shown = new ShownBlocks(document);
+    const box = document.createElement("div");
+    const show = (answer: string) => {
+      shown.update(parseAnswer(answer, "1.0") ?? []);
+      box.replaceChildren(...shown.nodes);
+    };
+    show("```\na\u200b b\u3164");
+    const [first] = box.querySelectorAll("[data-role=invisible]");
+    show("```\na\u200b b\u3164\u3164 c");
+    expect(box.querySelector("[data-role=invisible]")).toBe(first);
+    expect(box.textContent).toBe("a⟨U+200B⟩ b⟨U+3164 ×2⟩ c");
+    show("```\na");
+    expect(box.textContent).toBe("a");
+  });
+
   it("MD-16: the page never builds elements from a string of HTML", () => {
-    for (const file of ["markdown.ts", "place.ts", join("widgets", "conversation.ts")]) {
+    for (const file of [
+      "markdown.ts",
+      "invisible.ts",
+      "place.ts",
+      join("widgets", "conversation.ts"),
+    ]) {
       const source = readFileSync(join(import.meta.dirname, file), "utf8");
       expect(source, file).not.toMatch(
         /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment/,

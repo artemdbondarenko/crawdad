@@ -24,7 +24,8 @@ export const CUT_LINE = "[The rest of the details was cut.]";
 export const BREAKS_RUN = 3;
 export const BLANKS_RUN = 32;
 
-const DIRECTION_NAMES: Readonly<Record<string, string>> = {
+/** The characters that change the direction of text, and what they are called. */
+export const DIRECTION_NAMES: Readonly<Record<string, string>> = {
   "\u202a": "LRE",
   "\u202b": "RLE",
   "\u202c": "PDF",
@@ -42,8 +43,14 @@ const DIRECTION_NAMES: Readonly<Record<string, string>> = {
 /** Every mandatory line break; CR LF is taken as one before this is asked. */
 const LINE_BREAK = /^[\n\r\v\f\u0085\u2028\u2029]$/u;
 
+/** Characters that count as visible in Unicode and still show as blank. */
+export const SHOWN_AS_BLANK = "\u2800\u3164\uffa0\u115f\u1160";
+
 /** White space, invisible characters and letters that show as blank. */
-const BLANK = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800\u3164\uffa0\u115f\u1160]$/u;
+const BLANK = new RegExp(
+  `^[\\p{White_Space}\\p{Default_Ignorable_Code_Point}${SHOWN_AS_BLANK}]$`,
+  "u",
+);
 
 type Token =
   { kind: "break" | "blank" | "other"; text: string } | { kind: "direction"; text: string };

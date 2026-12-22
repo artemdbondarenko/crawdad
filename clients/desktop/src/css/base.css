@@ -14,6 +14,9 @@
   --cd-color-agent: #6b7280;
   --cd-color-notice: #b45309;
   --cd-color-error: #b91c1c;
+  /* The mark of an invisible character has two colours of its own, which are read on each other in any style. */
+  --cd-color-code-invisible-bg: #a21caf;
+  --cd-color-code-invisible-fg: #fff;
   /* From the colours above unless a style says otherwise, so that a style that does not know them stays readable. */
   --cd-color-surface: var(--cd-color-bg);
   --cd-color-warning: var(--cd-color-notice);
