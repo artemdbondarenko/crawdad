@@ -123,6 +123,27 @@ from it and do not start the `pfr-*` skills until its final description is agree
 5. Only then start the `pfr-*` skills, beginning with the research. The agreed description is their
    source.
 
+### Texts of the interface
+
+1. A feature that adds or changes a text the client shows brings its translations into every language of
+   the client in the same pull request. Translation is never left for later or for another issue.
+2. Everything that can be translated is: buttons, labels, hints, states, errors, the texts for screen
+   readers, and the windows of the desktop app. The answers of the agent, the messages of the owner,
+   commands, code and the texts of an adapter are shown as they are.
+3. The `crawdad` commands in the terminal, the logs and the documentation stay in English.
+4. No text is written in the code of a widget. It goes into `clients/shared/src/texts/en.ts` and, under the
+   same key, into the file of every other language next to it; the widget says it with
+   `this.texts.say("key", { name })`. A translation is needed even while the page does not show its
+   language yet.
+5. A phrase is one text with named places for its values, such as `Paired {device} from {address}`
+   (`LANG-14`). It is never put together from pieces, neither from two texts nor from a text and a word or
+   an ending added in the code. When the words depend on a number, the phrase has the forms for it. When
+   more than a value differs, it is a text of its own.
+6. An amount is passed as a number, a date is written by `this.texts.dateTime` or `this.texts.time`, and
+   what only looks like a number, such as a port or a version, is passed as a string (`LANG-6`).
+7. A phrase by which the owner allows or trusts something is marked with `decides` (`LANG-9`). When a pull
+   request changes one, its description shows the English text and every translation side by side.
+
 ### Finishing a feature
 
 When the work on a feature is done and merged, set its issue to In review and offer the owner to carry
