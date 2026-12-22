@@ -116,7 +116,7 @@ Covers: `PAGE-3`.
   | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`) | `data-role="chats"`, see `STYLE-4` |
   | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
-  | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
+  | `conversation` | the entries of the conversation with tool calls, requests and blocks of code (`UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
@@ -186,7 +186,10 @@ Covers: `PAGE-3`.
   | `--cd-border-width` | the width of borders |
   | `--cd-field-lines-min`, `--cd-field-lines-max` | how many lines the message field has at first, and at most (`UIPKG-9`) |
 
-  A new token MUST be added to this table in the pull request that first uses it.
+  A new token MUST be added to this table in the pull request that first uses it. `base` MUST take the
+  tokens of `data-token` and the background of code from the tokens that were there before, so that a
+  package written before them stays readable, and MUST give the mark of an invisible character two
+  colours of its own that are read on each other.
 - **STYLE-4.** These hooks are part of the contract; a widget MUST keep them and a style MAY use
   them:
 
@@ -215,6 +218,20 @@ Covers: `PAGE-3`.
   | `data-chosen` | the chosen button of a request | present or absent |
   | `data-run` | a mark in the details (`UI-12`) | the kind of the run |
   | `data-role="option-mode"` | the mode an option of a request changes to (`UI-31`) | — |
+  | `data-role="code-block"` | a block of code (`UI-43`) | — |
+  | `data-folded` | a block of code | present while it is folded (`UI-48`) |
+  | `data-role="code-header"` | the header of a block | — |
+  | `data-role="code-language"` | the list of languages in the header (`UI-44`) | — |
+  | `data-role="code-copy"`, `data-copied` | **Copy** (`UI-47`) | `yes` or `no` for a moment after a press, absent otherwise |
+  | `data-role="code-warning"`, `"code-warning-text"` | the sign inside **Copy** that the block has invisible characters, its explanation (`UI-46`) | — |
+  | `data-role="code-fold"`, `"code-fold-arrow"` | the strip along the left edge of a long block, its arrow (`UI-48`) | — |
+  | `data-role="code-more"` | the button under the code of a long block (`UI-48`) | — |
+  | `data-role="code-line"` | a line of a numbered block (`UI-51`) | — |
+  | `data-role="code-rest"` | the lines a folded block hides | — |
+  | `data-role="invisible"` | the mark of invisible characters in code (`UI-46`) | — |
+  | `data-role="code-end"` | the mark of the blank lines at the end of code (`UI-47`) | — |
+  | `data-token` | a piece of highlighted code | a kind of `STYLE-8` |
+  | `data-role="answer-loading"` | the line in place of an answer whose beginning is not here yet (`UI-50`) | — |
   | `data-role="more-below"` | the sign that there is more below (`STYLE-7`) | — |
   | `data-role="mode-label"`, `"mode-next"`, `"mode-change"` | the mode of the chat, the line of `UI-30`, the button that opens the list | — |
   | `data-role="new-chat-mode-line"`, `"new-chat-mode-label"`, `"new-chat-mode-change"` | the mode of new chats in the open list (`UI-32`), its label, the button that opens its list | — |
@@ -230,7 +247,11 @@ Covers: `PAGE-3`.
   `li`, `h1`–`h6`, `a`, `blockquote`, `table` and its parts, `hr`. They MUST carry no class, no
   `style` and no attribute of their own look, so that what a construct looks like — what "bold" is,
   how a code block or a list item looks — is decided by the style alone. An `a` has only its `href`,
-  `target` and `rel`: a link opens in a new tab, which MUST get no access to the page. The rules
+  `target` and `rel`: a link opens in a new tab, which MUST get no access to the page. A fenced
+  block of code is the one exception: the client builds around its `pre` and `code` the header and the
+  buttons of `UI-43`–`UI-48`, and inside `code` a `span` for each highlighted piece, each mark, each
+  numbered line (`UI-51`) and the part that is folded. These elements carry the hooks of `STYLE-4` and what a screen reader needs, and
+  still no class and no `style`. The rules
   by which the text becomes these elements are in [The Markdown of the chat](markdown.md).
 - **STYLE-6.** The client MUST render one dialect of Markdown, the same for every agent, so that
   a style applies alike to the answers of any agent. Forms that only one agent uses, such as its own
@@ -240,6 +261,11 @@ Covers: `PAGE-3`.
 - **STYLE-7.** When the list of modes or the question about trust scrolls on its own, the client MUST show a sign at its
   lower edge as long as there is more below, also where the browser hides its scroll bar. The rules that show the sign
   MUST be in `base` and win over the layout and the style, so that a package does not hide it by accident.
+- **STYLE-8.** A highlighted piece of code MUST carry in `data-token` one of these kinds and nothing else about
+  its look: `comment`, `keyword`, `string`, `number`, `name` (functions, classes and types), `property` (keys and
+  attributes), `meta` (annotations, directives and the `@@` lines of a diff), `added`, `removed`. The kinds
+  are the client's own: the client maps what its highlighter says to them and shows anything else as plain
+  code, so that a new language or another highlighter changes no package.
 
 ### Packages on the service
 
@@ -285,7 +311,10 @@ Covers: `PAGE-3`.
   conversation is scrolled. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
   width of the conversation. The pairing screen shows the name of the application.
 - **UIPKG-10.** The colours of `default` MUST be those of Solarized Dark, on every screen, with shades of them for the
-  backgrounds of `UI-41`. They MUST be in its `style.css`, not in `base`, so that a package written before keeps
+  backgrounds of `UI-41`, of added and removed lines and of the mark of an invisible character, and lighter shades
+  for code where a colour of Solarized is too dark to read. Every colour of the text of code MUST have a contrast
+  of at least 4.5 to 1 with its background, and the mark of an invisible character MUST have a colour that no kind
+  of `STYLE-8` has. They MUST be in its `style.css`, not in `base`, so that a package written before keeps
   its look.
 
 ## Messages
@@ -363,3 +392,4 @@ And the `layout.css` that places its slots:
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
+| `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code is a plain `pre` with `code`; its hooks do not exist. Its color tokens, for the background of code, the kinds of `STYLE-8` and the mark of an invisible character, join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
