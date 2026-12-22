@@ -8,7 +8,8 @@ import {
   type Mode,
 } from "@crawdad/shared";
 import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
-import { answerNodes } from "../markdown";
+import { ShownBlocks } from "../markdown";
+import { align, place, same, setText } from "../place";
 import { mark, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
@@ -33,17 +34,6 @@ interface Choices {
   cancel(): void;
   /** Guards the button of an action, which stays the same while the answer is drawn again (`UI-39`). */
   hold(button: HTMLButtonElement, action: string): void;
-  /** The text of an answer or of the owner as nodes of the page; called once per entry, in order. */
-  text(entry: RenderedEntry): Node[];
-}
-
-type RenderedEntry = Extract<ConversationEntry, { kind: "agent" | "user" }>;
-
-/** The nodes of a rendered text, built for that text and the version of the dialect. */
-interface Rendered {
-  readonly text: string;
-  readonly version: string | undefined;
-  readonly nodes: Node[];
 }
 
 /** `conversation`: the entries with their tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`). */
@@ -67,11 +57,8 @@ export class ConversationWidget extends Widget {
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private confirming: Choices["confirming"];
-  /**
-   * The rendered texts shown: answers by their id, the owner's texts by the text and how many equal ones came
-   * before it, so that equal texts do not share nodes. Only a text that changed is parsed again.
-   */
-  private rendered = new Map<string, Rendered>();
+  /** The entries on the page, in order. */
+  private entries: Array<{ key: string; view: EntryView }> = [];
 
   protected build({ connection, guard }: WidgetContext): void {
     this.connection = connection;
@@ -100,7 +87,7 @@ export class ConversationWidget extends Widget {
       this.first = undefined;
       this.shown = 0;
       this.open = new Set();
-      this.rendered = new Map();
+      this.entries = [];
     }
     this.visit = conversation.visit;
 
@@ -167,44 +154,30 @@ export class ConversationWidget extends Widget {
   private draw(conversation: Conversation): void {
     const connection = this.connection;
     if (!connection) return;
-    const doc = this.ownerDocument;
-    const choices = this.choices(
-      connection,
-      conversation.mode?.modes ?? [],
-      conversation.markdownVersion,
+    const { entries, markdownVersion } = conversation;
+    const choices = this.choices(connection, conversation.mode?.modes ?? []);
+    const keys = entries.map(entryKey);
+    const was = align(
+      this.entries.map(({ key }) => key),
+      keys,
     );
-    this.list.replaceChildren(
-      ...conversation.entries.map((entry) => entryElement(doc, entry, choices)),
+    this.entries = entries.map((entry, index) => {
+      const known = this.entries[was[index] ?? -1];
+      const view = known?.view ?? new EntryView(this.ownerDocument, entry.kind);
+      view.update(entry, markdownVersion, choices);
+      return { key: keys[index] ?? "", view };
+    });
+    place(
+      this.list,
+      this.entries.map(({ view }) => view.element),
     );
     this.list.hidden = PAIRING_STATES.has(conversation.state);
   }
 
-  /** A text as elements of the dialect, or as text when it is not rendered (`MD-20`, `UI-11`). */
-  private renderedText(key: string, text: string, version: string | undefined): Node[] {
-    const known = this.rendered.get(key);
-    if (known?.text === text && known.version === version) return known.nodes;
-    const blocks = parseAnswer(text, version);
-    const doc = this.ownerDocument;
-    const nodes = blocks ? answerNodes(doc, blocks) : [doc.createTextNode(text)];
-    this.rendered.set(key, { text, version, nodes });
-    return nodes;
-  }
-
-  private choices(
-    connection: ChatConnection,
-    modes: readonly Mode[],
-    version: string | undefined,
-  ): Choices {
+  private choices(connection: ChatConnection, modes: readonly Mode[]): Choices {
     const ask = (confirming: Choices["confirming"]): void => {
       this.confirming = confirming;
       this.draw(connection.conversation);
-    };
-    const repeats = new Map<string, number>();
-    const keyOf = (entry: RenderedEntry): string => {
-      if (entry.kind === "agent") return `agent ${entry.id}`;
-      const before = repeats.get(entry.text) ?? 0;
-      repeats.set(entry.text, before + 1);
-      return `user ${before} ${entry.text}`;
     };
     const confirm = (requestId: string, optionId: string): void => {
       this.confirming = undefined;
@@ -224,7 +197,6 @@ export class ConversationWidget extends Widget {
       cancel: () => ask(undefined),
       // Another chat may have a request with the same id.
       hold: (button, action) => this.guard?.hold(button, `request ${this.visit} ${action}`),
-      text: (entry) => this.renderedText(keyOf(entry), entry.text, version),
     };
   }
 }
@@ -244,43 +216,129 @@ function openRequests(entries: readonly ConversationEntry[]): ReadonlySet<string
 /** Tells the first entry from others; it stays the same while an answer grows. */
 function firstKey(entries: readonly ConversationEntry[]): string | undefined {
   const [first] = entries;
-  if (!first) return undefined;
-  return first.kind === "agent" ? `agent ${first.id}` : `${first.kind} ${first.text}`;
+  return first && entryKey(first);
+}
+
+/** Tells an entry from others while its chat is shown; entries of equal text have equal keys. */
+function entryKey(entry: ConversationEntry): string {
+  return entry.kind === "agent" ? `agent ${entry.id}` : `${entry.kind} ${entry.text}`;
+}
+
+/**
+ * The text of an answer or of the owner on the page: elements of the dialect, or text when it is not rendered
+ * (`MD-20`, `UI-11`). Only a text that changed is parsed again.
+ */
+class ShownText {
+  nodes: Node[] = [];
+  private text: string | undefined;
+  private version: string | undefined;
+  private blocks: ShownBlocks | undefined;
+  private plain: Text | undefined;
+
+  constructor(private readonly doc: Document) {}
+
+  update(text: string, version: string | undefined): void {
+    if (this.text === text && this.version === version) return;
+    this.text = text;
+    this.version = version;
+    const tree = parseAnswer(text, version);
+    if (tree) {
+      this.plain = undefined;
+      this.blocks ??= new ShownBlocks(this.doc);
+      this.blocks.update(tree);
+      this.nodes = this.blocks.nodes;
+    } else {
+      this.blocks = undefined;
+      this.plain ??= this.doc.createTextNode("");
+      setText(this.plain, text);
+      this.nodes = [this.plain];
+    }
+  }
+}
+
+/** A tool call or a request on the page, and all it was built from. */
+interface ShownItem {
+  readonly key: string;
+  readonly from: readonly unknown[];
+  readonly element: HTMLElement;
 }
 
 /**
  * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
  * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection, as
  * the owner's text is; notices, errors and everything else the agent sent are text nodes, never markup (`UI-11`).
+ * What did not change stays on the page untouched (`UI-49`).
  */
-function entryElement(doc: Document, entry: ConversationEntry, choices: Choices): HTMLLIElement {
-  const item = doc.createElement("li");
-  item.dataset["kind"] = entry.kind;
-  item.append(mark(doc, "kind-label", KIND_LABELS[entry.kind]));
-  if (entry.kind === "user") {
-    item.append(...choices.text(entry));
-    return item;
+class EntryView {
+  readonly element: HTMLLIElement;
+  private readonly label: HTMLElement;
+  private readonly text: ShownText;
+  private items: ShownItem[] = [];
+  /** How the answer ended, as its mark says, and the nodes of the mark. */
+  private ending: "interrupted" | "stopped" | undefined;
+  private endingNodes: Node[] = [];
+
+  constructor(
+    private readonly doc: Document,
+    kind: ConversationEntry["kind"],
+  ) {
+    this.element = doc.createElement("li");
+    this.element.dataset["kind"] = kind;
+    this.label = mark(doc, "kind-label", KIND_LABELS[kind]);
+    this.text = new ShownText(doc);
   }
-  if (entry.kind !== "agent") {
-    item.append(entry.text);
-    return item;
+
+  update(entry: ConversationEntry, version: string | undefined, choices: Choices): void {
+    const rendered = entry.kind === "user" || entry.kind === "agent";
+    this.text.update(entry.text, rendered ? version : undefined);
+    if (entry.kind === "agent") {
+      this.showItems(entry.items, choices);
+      // UI-9: cut off by a lost connection, it is no longer shown as still arriving. UI-15: the owner stopped it.
+      this.showEnding(entry.interrupted ? "interrupted" : entry.stopped ? "stopped" : undefined);
+      this.element.toggleAttribute("data-pending", !this.ending && !entry.complete);
+    }
+    place(this.element, [
+      this.label,
+      ...this.items.map(({ element }) => element),
+      ...this.text.nodes,
+      ...this.endingNodes,
+    ]);
   }
-  item.append(
-    ...entry.items.map((part) => answerItemElement(doc, part, choices)),
-    ...choices.text(entry),
-  );
-  if (entry.interrupted) {
-    // Cut off by a lost connection: marked, and no longer shown as still arriving (UI-9).
-    item.dataset["interrupted"] = "";
-    item.append(" ", mark(doc, "interrupted", "Interrupted"));
-  } else if (entry.stopped) {
-    // UI-15: the owner stopped it.
-    item.dataset["stopped"] = "";
-    item.append(" ", mark(doc, "stopped", "Stopped"));
-  } else if (!entry.complete) {
-    item.dataset["pending"] = "";
+
+  private showItems(parts: readonly AnswerItem[], choices: Choices): void {
+    const keys = parts.map((part) =>
+      part.kind === "tool" ? `tool ${part.toolId}` : `request ${part.requestId}`,
+    );
+    const was = align(
+      this.items.map(({ key }) => key),
+      keys,
+    );
+    this.items = parts.map((part, index) => {
+      const from = [part, ...choicesFor(part, choices)];
+      const known = this.items[was[index] ?? -1];
+      if (known && same(known.from, from)) return known;
+      const element = answerItemElement(this.doc, part, choices);
+      return { key: keys[index] ?? "", from, element };
+    });
   }
-  return item;
+
+  private showEnding(ending: "interrupted" | "stopped" | undefined): void {
+    if (ending === this.ending) return;
+    this.ending = ending;
+    this.element.toggleAttribute("data-interrupted", ending === "interrupted");
+    this.element.toggleAttribute("data-stopped", ending === "stopped");
+    const word = ending === "interrupted" ? "Interrupted" : "Stopped";
+    this.endingNodes = ending ? [this.doc.createTextNode(" "), mark(this.doc, ending, word)] : [];
+  }
+}
+
+/** What a request shows and does besides what it says itself: the modes of its options, and the one to confirm. */
+function choicesFor(part: AnswerItem, { modes, confirming }: Choices): unknown[] {
+  if (part.kind !== "request") return [];
+  return [
+    part.options.map((option) => modes.find(({ id }) => id === option.mode_id)),
+    confirming?.requestId === part.requestId ? confirming.optionId : undefined,
+  ];
 }
 
 /**

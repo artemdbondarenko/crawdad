@@ -68,7 +68,7 @@ describe("answerNodes", () => {
   });
 
   it("MD-16: the page never builds elements from a string of HTML", () => {
-    for (const file of ["markdown.ts", join("widgets", "conversation.ts")]) {
+    for (const file of ["markdown.ts", "place.ts", join("widgets", "conversation.ts")]) {
       const source = readFileSync(join(import.meta.dirname, file), "utf8");
       expect(source, file).not.toMatch(
         /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment/,

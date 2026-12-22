@@ -85,12 +85,11 @@ function mount(): void {
   room = 500;
   top = 0;
   const list = root.querySelector('[data-role="messages"]') as HTMLElement;
-  let drawn = list.firstChild;
+  // Every change of the entries changes something in the list, and the height follows.
+  const drawn = new MutationObserver(() => {});
+  drawn.observe(list, { subtree: true, childList: true, characterData: true, attributes: true });
   const height = (): number => {
-    if (list.firstChild !== drawn) {
-      drawn = list.firstChild;
-      content = next;
-    }
+    if (drawn.takeRecords().length > 0) content = next;
     return content;
   };
   Object.defineProperty(main, "scrollHeight", { get: height });
