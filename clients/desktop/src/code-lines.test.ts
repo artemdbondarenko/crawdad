@@ -74,4 +74,32 @@ describe("ShownCode", () => {
     code.update("a\nb", false);
     expect(code.element.innerHTML).toBe("<code>a\nb</code>");
   });
+
+  it("UI-45, UI-51, STYLE-8: a piece of several lines is taken apart by lines, and the text stays the same", () => {
+    const code = new ShownCode(document);
+    const source = "/* a\nb */ c";
+    const highlighted = [{ text: "/* a\nb */", kind: "comment" }, { text: " c" }] as const;
+    code.update(source, true, highlighted);
+    expect(linesIn(code).map((line) => line.innerHTML)).toEqual([
+      '<span data-token="comment">/* a\n</span>',
+      '<span data-token="comment">b */</span> c',
+    ]);
+    expect(code.element.textContent).toBe(source);
+
+    code.update(source, false, highlighted);
+    expect(code.element.innerHTML).toBe(
+      '<code><span data-token="comment">/* a\nb */</span> c</code>',
+    );
+  });
+
+  it("UI-49: a piece that grew stays the same element", () => {
+    const code = new ShownCode(document);
+    code.update("//a", false, [{ text: "//a", kind: "comment" }]);
+    const piece = code.element.querySelector("[data-token]");
+    code.update("//ab", false, [{ text: "//ab", kind: "comment" }]);
+    expect(code.element.querySelector("[data-token]")).toBe(piece);
+    expect(piece?.textContent).toBe("//ab");
+    code.update("//ab", false, [{ text: "//ab", kind: "string" }]);
+    expect(code.element.innerHTML).toBe('<code><span data-token="string">//ab</span></code>');
+  });
 });

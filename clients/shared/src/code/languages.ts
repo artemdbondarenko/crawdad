@@ -45,3 +45,11 @@ export function codeLanguage(word: string): CodeLanguage | undefined {
   const name = word.toLowerCase();
   return CODE_LANGUAGES.find(({ names }) => names.includes(name));
 }
+
+/** A word of an info string that may be shown as it is (`UI-44`): short, and nothing that could pass for more. */
+const WORD = /^[a-z0-9+#.\-_]{1,20}$/i;
+
+/** The language of a block whose info string has this word: an unknown one is shown and has no rules (`UI-44`). */
+export function namedLanguage(word: string): CodeLanguage {
+  return codeLanguage(word) ?? (WORD.test(word) ? { title: word, names: [word] } : PLAIN_TEXT);
+}

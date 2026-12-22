@@ -54,7 +54,15 @@ const SHADES: Readonly<Record<string, string>> = {
   "--cd-color-trust-bg": "#2d3a3f",
   "--cd-color-confirm-bg": "#2d3a3f",
   "--cd-color-code-invisible-bg": "#c8357e",
+  "--cd-color-code-number": "#898cca",
+  "--cd-color-code-name": "#3c96d4",
+  "--cd-color-code-meta": "#d87649",
+  "--cd-color-code-added-bg": "#284c26",
+  "--cd-color-code-removed-bg": "#422d34",
 };
+
+/** The kinds of pieces of code that have a colour of the text (`STYLE-8`). */
+const KINDS = ["comment", "keyword", "string", "number", "name", "property", "meta"];
 
 /** The contrast of two colours as WCAG counts it, from 1 to 21. */
 function contrast(one: string, other: string): number {
@@ -230,6 +238,7 @@ describe("the page CSS", () => {
 
   it("UIPKG-10: in base the newer colours come from the older ones, so an older style stays readable", () => {
     const base = ruleFor(sheets.slice(0, 2), ":root").toString();
+    const kinds = [...KINDS, "added-bg", "removed-bg", "bg"].map((kind) => `code-${kind}`);
     for (const name of [
       "surface",
       "warning",
@@ -238,7 +247,7 @@ describe("the page CSS", () => {
       "request-bg",
       "trust-bg",
       "confirm-bg",
-      "code-bg",
+      ...kinds,
     ]) {
       expect(base).toMatch(new RegExp(`--cd-color-${name}: var\\(--cd-color-`));
     }
@@ -256,6 +265,27 @@ describe("the page CSS", () => {
     expect(ruleFor(sheets, '[data-role="invisible"]').toString()).toContain(
       "background: var(--cd-color-code-invisible-bg)",
     );
+  });
+
+  it("STYLE-8, UIPKG-10: every kind of code has a colour of its own that is read, and nothing else of its look", () => {
+    const tokens = tokensOf(readFileSync(ui("style.css"), "utf8"));
+    const value = (name: string): string => tokens.get(`--cd-color-${name}`) ?? "";
+    const colours = KINDS.map((kind) => value(`code-${kind}`));
+    for (const colour of colours) {
+      expect(contrast(colour, value("code-bg")), colour).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(new Set([...colours, value("code-invisible-bg")]).size).toBe(KINDS.length + 1);
+    for (const kind of ["added", "removed"]) {
+      expect(contrast(value("fg"), value(`code-${kind}-bg`))).toBeGreaterThanOrEqual(4.5);
+    }
+
+    const rules = [...allRules(sheets)].filter((rule) => rule.selector.includes("data-token"));
+    expect(rules.map((rule) => rule.toString().replace(/\s+/g, " "))).toEqual([
+      ...KINDS.map((kind) => `[data-token="${kind}"] { color: var(--cd-color-code-${kind}); }`),
+      ...["added", "removed"].map(
+        (kind) => `[data-token="${kind}"] { background: var(--cd-color-code-${kind}-bg); }`,
+      ),
+    ]);
   });
 
   it("UI-43, UI-46: a block of code has a border, and its red sign explains itself without taking the pointer", () => {

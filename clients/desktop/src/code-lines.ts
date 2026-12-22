@@ -1,3 +1,4 @@
+import type { HighlightedPiece } from "@crawdad/shared";
 import { examineCode, type CodePiece, type ExaminedCode } from "./invisible";
 import { place, same, setText } from "./place";
 import { mark } from "./widgets/marks";
@@ -15,8 +16,13 @@ class ShownPieces {
     this.shown = pieces.map((piece, index) => {
       const before = this.shown[index];
       if (before && same(before.piece, piece)) return before;
-      if (before?.node instanceof Text && piece.kind === "text") {
-        setText(before.node, piece.text);
+      if (
+        before?.piece.kind === "text" &&
+        piece.kind === "text" &&
+        before.piece.token === piece.token
+      ) {
+        const text = before.node instanceof Text ? before.node : before.node.firstChild;
+        if (text instanceof Text) setText(text, piece.text);
         return { piece, node: before.node };
       }
       return { piece, node: this.build(piece) };
@@ -29,14 +35,18 @@ class ShownPieces {
 
   private build(piece: CodePiece): Node {
     const doc = this.element.ownerDocument;
-    return piece.kind === "text"
-      ? doc.createTextNode(piece.text)
-      : mark(doc, "invisible", piece.label);
+    if (piece.kind === "invisible") return mark(doc, "invisible", piece.label);
+    const text = doc.createTextNode(piece.text);
+    if (!piece.token) return text;
+    const token = doc.createElement("span");
+    token.dataset["token"] = piece.token;
+    token.append(text);
+    return token;
   }
 }
 
 /**
- * The code itself: its text, with marks in place of what cannot be seen (`UI-46`). In a long block each line is an
+ * The code itself: its text in the colours of its pieces (`UI-45`), with marks in place of what cannot be seen (`UI-46`). In a long block each line is an
  * element of its own, which the CSS numbers (`UI-51`): the numbers are no part of the page, so nobody copies them.
  * The lines that a folded block hides are together in an element of their own (`UI-48`).
  */
@@ -54,8 +64,12 @@ export class ShownCode {
     this.rest = mark(doc, "code-rest", "");
   }
 
-  update(text: string, numbered: boolean): ExaminedCode {
-    const examined = examineCode(text);
+  update(
+    text: string,
+    numbered: boolean,
+    highlighted: readonly HighlightedPiece[] = [],
+  ): ExaminedCode {
+    const examined = examineCode(text, highlighted);
     if (numbered) {
       this.whole = undefined;
       this.lines = linesOfPieces(examined.pieces).map((pieces, index) => {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CODE_LANGUAGES, PLAIN_TEXT, codeLanguage } from "./languages";
+import { CODE_LANGUAGES, PLAIN_TEXT, codeLanguage, namedLanguage } from "./languages";
 
 const spec = readFileSync(
   join(import.meta.dirname, "..", "..", "..", "..", "specs", "conversation.md"),
@@ -30,5 +30,15 @@ describe("the languages of code", () => {
     expect(codeLanguage("Shell")?.title).toBe("Bash");
     expect(codeLanguage("txt")).toBe(PLAIN_TEXT);
     for (const word of ["rust", "", "constructor"]) expect(codeLanguage(word)).toBeUndefined();
+  });
+
+  it("UI-44: an unknown word is a language of its own without rules, unless it is long or has other characters", () => {
+    for (const word of ["rust", "C++", "c#", "objective-c", "a.b_c", "x".repeat(20)]) {
+      expect(namedLanguage(word)).toEqual({ title: word, names: [word] });
+    }
+    expect(namedLanguage("JAVA").title).toBe("Java");
+    for (const word of ["x".repeat(21), "", "a\u3164", "<b>", "раст", "a b", "rust\n"]) {
+      expect(namedLanguage(word)).toBe(PLAIN_TEXT);
+    }
   });
 });

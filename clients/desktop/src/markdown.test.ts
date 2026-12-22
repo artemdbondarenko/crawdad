@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAnswer } from "@crawdad/shared";
 import type { CodeTools } from "./code-block";
+import { HighlightQueue } from "./highlighter";
 import { ShownBlocks } from "./markdown";
 
 const tools: CodeTools = {
@@ -10,6 +11,7 @@ const tools: CodeTools = {
   hovers: () => true,
   later: () => {},
   folded: () => {},
+  highlights: new HighlightQueue({ now: () => 0, later: () => {} }),
 };
 
 /** The answer as the page builds it, in a container of its own. */
@@ -112,9 +114,11 @@ describe("ShownBlocks", () => {
       "markdown.ts",
       "code-block.ts",
       "code-lines.ts",
+      "highlighter.ts",
       "invisible.ts",
       "place.ts",
       join("widgets", "conversation.ts"),
+      join("..", "..", "shared", "src", "code", "highlight.ts"),
     ]) {
       const source = readFileSync(join(import.meta.dirname, file), "utf8");
       expect(source, file).not.toMatch(

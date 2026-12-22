@@ -24,6 +24,16 @@
   --cd-color-trust-bg: #2d3a3f;
   --cd-color-confirm-bg: #2d3a3f;
   --cd-color-code-bg: #002b36;
+  /* The palette; violet, blue and orange are a little lighter, so that they are read on the background of code. */
+  --cd-color-code-comment: #93a1a1;
+  --cd-color-code-keyword: #859900;
+  --cd-color-code-string: #2aa198;
+  --cd-color-code-number: #898cca;
+  --cd-color-code-name: #3c96d4;
+  --cd-color-code-property: #b58900;
+  --cd-color-code-meta: #d87649;
+  --cd-color-code-added-bg: #284c26;
+  --cd-color-code-removed-bg: #422d34;
   /* The magenta of the palette, a little darker; no code has this colour. */
   --cd-color-code-invisible-bg: #c8357e;
   --cd-color-code-invisible-fg: #fdf6e3;

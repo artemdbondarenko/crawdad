@@ -183,6 +183,8 @@ Covers: `PAGE-3`.
   | `--cd-color-dictated-bg` | background of dictated text that the owner has not changed yet ([`VOICE-12`](voice-input.md)) |
   | `--cd-color-request-bg`, `--cd-color-trust-bg`, `--cd-color-confirm-bg` | background of a request, of the question about trust and of the warning before a free mode (`UI-41`) |
   | `--cd-color-code-bg` | the background of code |
+  | `--cd-color-code-comment`, `--cd-color-code-keyword`, `--cd-color-code-string`, `--cd-color-code-number`, `--cd-color-code-name`, `--cd-color-code-property`, `--cd-color-code-meta` | the text of the kinds of highlighted pieces (`STYLE-8`) |
+  | `--cd-color-code-added-bg`, `--cd-color-code-removed-bg` | the background of what a diff adds and removes |
   | `--cd-color-code-invisible-bg`, `--cd-color-code-invisible-fg` | the mark of an invisible character in code (`UI-46`), its background and its text |
   | `--cd-font-body`, `--cd-font-mono` | the font of text and of code and details |
   | `--cd-font-size`, `--cd-line-height` | the base size of text and its line height |
@@ -398,4 +400,3 @@ And the `layout.css` that places its slots:
 |---|---|---|
 | `PAGE-2` | There is no waiting screen in `pairing` and no widget `pairing-request`, and the built-in layout does not place one. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
 | `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
-| `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code has no list of languages and no highlighted pieces; their hooks do not exist. The color tokens of the kinds of `STYLE-8` join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |

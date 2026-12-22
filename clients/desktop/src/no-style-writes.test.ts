@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChatRegistry, type Conversation, type RequestItem } from "@crawdad/shared";
 import { BUILTIN_LAYOUT } from "./layout/builtin";
 import { mountPage } from "./layout/mount";
@@ -91,7 +91,7 @@ describe("scripts write no styles", () => {
     expect(STYLE_WRITE.test("sheet.insertRule(rule)")).toBe(true);
   });
 
-  it("PAGE-5: after a message, a request and an answer no element has a style attribute", () => {
+  it("PAGE-5: after a message, a request and an answer with highlighted code no element has a style attribute", async () => {
     const root = document.createElement("div");
     document.body.replaceChildren(root);
     const connection = new FakeConnection();
@@ -109,12 +109,20 @@ describe("scripts write no styles", () => {
       state: "open",
     };
     connection.change({
+      markdownVersion: "1.0",
       entries: [
         { kind: "user", text: "list files" },
-        { kind: "agent", id: "a1", text: "Done.", items: [request], complete: false },
+        {
+          kind: "agent",
+          id: "a1",
+          text: "```java\nclass A {}\n```\n",
+          items: [request],
+          complete: false,
+        },
       ],
     });
     expect(root.querySelector("[data-role=request]")).not.toBeNull();
+    await vi.waitFor(() => expect(root.querySelector("[data-token]")).not.toBeNull());
     expect(root.querySelector("[style]")).toBeNull();
   });
 });

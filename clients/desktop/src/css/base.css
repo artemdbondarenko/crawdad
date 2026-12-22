@@ -26,6 +26,15 @@
   --cd-color-trust-bg: var(--cd-color-surface);
   --cd-color-confirm-bg: var(--cd-color-surface);
   --cd-color-code-bg: var(--cd-color-surface);
+  --cd-color-code-comment: var(--cd-color-muted);
+  --cd-color-code-keyword: var(--cd-color-fg);
+  --cd-color-code-string: var(--cd-color-fg);
+  --cd-color-code-number: var(--cd-color-fg);
+  --cd-color-code-name: var(--cd-color-fg);
+  --cd-color-code-property: var(--cd-color-fg);
+  --cd-color-code-meta: var(--cd-color-fg);
+  --cd-color-code-added-bg: var(--cd-color-surface);
+  --cd-color-code-removed-bg: var(--cd-color-surface);
   --cd-font-body: system-ui, sans-serif;
   --cd-font-mono: ui-monospace, monospace;
   --cd-font-size: 1rem;
