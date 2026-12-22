@@ -50,7 +50,10 @@ shows what the mode lets go without asking and asks to confirm it with a warning
 the agent proposes it in a request (`UI-31`).
 
 Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
-agent asks, and choose a free mode without the confirmation of the client. Code the owner copies and runs
+agent asks, and choose a free mode without the confirmation of the client. The agent cannot read the key
+from the places where clients on the machine of the service keep it
+([`ADAPTER-46`](agent-adapters.md)), and the client says when the agent of a chat can (`UI-55`); a key
+kept anywhere else, or carried away from there, is not protected. Code the owner copies and runs
 is not checked by anyone: a terminal may run every line of a pasted text at once, before the owner has read it
 there.
 
@@ -738,7 +741,8 @@ is the layout's ([The client page](client-ui.md)).
   properties in words: what goes without asking, who decides the rest, what confines the agent. A mode
   that is not available MUST be shown disabled, with the reason. A mode whose properties are not known
   ([`ADAPTER-38`](agent-adapters.md)) MUST be shown as one that may do anything without asking, and
-  without a way to change it.
+  without a way to change it. A mode unavailable with the reason `keys_unprotected` MUST be shown with
+  **Not available: this agent could read the device keys of browsers on this computer.**
 - **UI-29.** Before the client sends a free mode ([`ADAPTER-31`](agent-adapters.md)) — for a chat, a new
   chat, or as an option of a request — it MUST ask the owner to confirm, with a warning that holds
   every line of this table that applies, and send nothing when the owner does not confirm:
@@ -749,6 +753,7 @@ is the layout's ([The client page](client-ui.md)).
   | always | **The agent goes on working while any client is open.** |
   | `edit` goes without asking | **The agent changes the files of its own instructions without asking.** |
   | `bounded_by` is not `os_sandbox`, and `change_command` goes without asking or `decides` is `model` | **A command of the agent may pair a new device and change the files of Crawdad.** |
+  | always | **The agent cannot read the device keys of the browsers and of the app Crawdad knows; other browsers, copies of a profile, servers of tools and what you approve or run yourself are not covered.** |
 - **UI-30.** When the mode of a chat changes while an answer is under way, the client MUST show
   **Now: <label of the old mode>. From the next message: <label of the new mode>.** until the answer
   ends.
@@ -760,6 +765,10 @@ is the layout's ([The client page](client-ui.md)).
   **Mode: <label>, set from <device>.** for `owner`, **Mode: <label>, as the owner chose in the request
   above.** for `agent`, and **Mode: <label>: free modes were reset when a device was unpaired.** for
   `reset`. The label and the device name are text (`UI-11`).
+
+- **UI-55.** While the mode of the open chat has `hides_paths` `false`
+  ([`ADAPTER-46`](agent-adapters.md)), the client MUST show, next to the mode,
+  **This agent can read the device keys of browsers on this computer.**
 
 #### Trust in the folder
 
@@ -997,8 +1006,9 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `decides` | `owner`, `model`, `nobody`; `null` when not known |
 | `bounded_by` | `os_sandbox`, `agent_rules`, `none`; `null` when not known |
 | `safe` | boolean |
+| `hides_paths` | boolean ([`ADAPTER-46`](agent-adapters.md)) |
 | `available` | boolean ([`SES-31`](sessions.md)) |
-| `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder` or `pairing_unconfirmed` |
+| `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder`, `pairing_unconfirmed` or `keys_unprotected` |
 
 ### Languages of code
 
@@ -1021,6 +1031,8 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `MSG-3`, `UI-28`, `UI-55` | A mode has no `hides_paths`, and there is no reason `keys_unprotected`; the client says nothing about device keys. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
+| `UI-29` | The warning has no line about device keys. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
 | `UI-39` | There are no buttons of a recording. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `UI-44`, `UI-45` | A block of code has no language and no colours. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `MSG-8`, `MSG-22`–`MSG-25`, `UI-52`–`UI-54` | There are no messages and no requests about a new device; a valid code pairs it at once. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

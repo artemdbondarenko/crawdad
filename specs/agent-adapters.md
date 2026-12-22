@@ -60,6 +60,12 @@ How to write, build and test an adapter, with a checklist of the rules it follow
   session when the mode changes (`ADAPTER-36`), keeps the agent from changing its rules in the working
   folder without asking (`ADAPTER-34`), and lets the agent change its mode only through an option the
   owner chose (`ADAPTER-37`).
+- **An agent that reads the keys of the owner's devices.** A paired browser or the desktop app keeps its
+  device key in a file on the machine of the service, where the agent runs too. The service tells the
+  adapter where clients keep keys (`ADAPTER-45`), the adapter hides these places from its agent and says
+  in which modes it does (`ADAPTER-46`), and checks that the agent works under that confinement
+  (`ADAPTER-47`); a free mode that does not hide them is unavailable ([`SES-31`](sessions.md)). Why is
+  in [ADR-0019](../docs/adr/0019-agent-cannot-read-device-keys.md).
 - **A client that trusts the text of an adapter.** An adapter puts the answer of its agent into the
   Markdown dialect for its look only (`ADAPTER-19`, `ADAPTER-20`); every rule of safety of the
   dialect is held by the client on any text ([`MD-16`](markdown.md)).
@@ -69,6 +75,10 @@ Not protected against:
 - **An adapter the owner chose.** Once the owner names an adapter and put its jar in the folder, the
   service trusts it as the owner trusts any program they install: its code runs in the service's
   process. The properties of its modes are the adapter's word; the service does not check them.
+- **Device keys outside the places of `ADAPTER-45`.** Other browsers, profiles outside their usual
+  folders, copies and backups of a profile and crash dumps of a browser are not hidden, and neither are
+  the keys of devices on other machines. Servers of tools and hooks of the agent run outside its
+  confinement: one that reads files or runs code can reach every place.
 - **Settings of the agent that are stronger than the mode.** An agent may keep rules of its own on disk
   — the owner's, or the repository's once the folder is trusted — that let a call go without asking in
   any mode. They are settings of the agent: the service does not see them, and the spec of an adapter
@@ -213,6 +223,19 @@ Covers: `ADAPTER-30`, `ADAPTER-31`, `ADAPTER-38`, [`SES-27`](sessions.md).
    mode of a new chat: the owner has not set one for this adapter and folder.
 3. The owner starts the service again with an adapter whose list marks no mode as safe. The service
    refuses to start, names the adapter and says that its modes have no safe one.
+
+### S-ADAPTER-15. Modes that do not hide the device keys
+
+Covers: `ADAPTER-45`, `ADAPTER-46`, [`SES-31`](sessions.md), [`UI-55`](conversation.md).
+
+1. The owner starts the service with an adapter whose modes are `ask`, marked safe, and `folder`, as in
+   `S-ADAPTER-13`, and which hides the places of device keys in neither.
+2. A client connects. `service.ready` marks `folder` as unavailable with the reason `keys_unprotected`,
+   and both modes with `hides_paths` `false`.
+3. The owner opens a chat in `ask`. The client says that this agent can read the device keys of
+   browsers on this computer.
+4. The owner starts the service with an adapter that reports no modes and says that it hides the
+   places. Its one mode `default` has `hides_paths` `true`, and the client says nothing about keys.
 
 ### S-ADAPTER-14. A mode the agent did not take
 
@@ -384,6 +407,26 @@ keep to them. Why is in [ADR-0013](../docs/adr/0013-approval-modes.md).
 - **ADAPTER-39.** A mode MUST keep its meaning across versions of the adapter: when what goes without
   asking, who decides or what confines the agent changes, the mode MUST get a new id.
 
+### Hiding the device keys
+
+Where clients on the machine of the service keep their device keys, and how an adapter keeps its agent
+from reading them. Why is in [ADR-0019](../docs/adr/0019-agent-cannot-read-device-keys.md).
+
+- **ADAPTER-45.** When it creates the adapter, the service MUST give it the places of
+  [Places of device keys](#places-of-device-keys): absolute paths of folders, built from the
+  `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` of the service, never from the working folder or its
+  configuration. A place that does not exist is given too.
+- **ADAPTER-46.** A mode **hides the places** when its agent cannot read any file in any of them, in a
+  command it runs or a script of the working folder, by a confinement of the agent itself, not by a check
+  of the adapter. An adapter MUST report `hides_paths` `true` for a mode only when it does. An adapter
+  that reports no modes MAY report it for itself, and its mode `default` (`ADAPTER-38`) has that
+  value; otherwise `hides_paths` is `false`.
+- **ADAPTER-47.** For a mode that hides the places, the adapter MUST check, from what the agent reports
+  when it starts or resumes a session and during a turn, that the agent works under that confinement.
+  When it does not before the turn starts, the adapter MUST NOT start the turn, and the text MUST fail
+  ([`MSG-9`](conversation.md)); when it stops doing so during the turn, the adapter MUST stop the
+  answer.
+
 ### The configuration of the repository
 
 What an agent reads from the folder it works in is known to its adapter only. The service asks the
@@ -488,12 +531,12 @@ The adapter interface is the Maven module `adapter-api` (artifact
 |---|---|
 | `AdapterApi.VERSION` | the version of the adapter contract this module belongs to, a `String` `MAJOR.MINOR` ([Contract versions](#contract-versions)); this file describes `1.0` |
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
-| `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`) |
+| `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41` |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
 | `ConfigurationItem` | an item: path, kind, name, fingerprint, where a link leads, whether it is checked, and the text of instructions (`ADAPTER-41`, `ADAPTER-42`, `ADAPTER-44`) |
 | `RepositoryConfigurationException` | a checked exception of `repositoryConfiguration`, whose message is one line for the owner (`ADAPTER-43`) |
-| `Mode` | a mode: id, label, description, the properties of [Mode](#mode) and whether it is safe (`ADAPTER-30`, `ADAPTER-31`) |
+| `Mode` | a mode: id, label, description, the properties of [Mode](#mode), whether it is safe (`ADAPTER-30`, `ADAPTER-31`) and whether it hides the places of device keys (`ADAPTER-46`) |
 | `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that cannot resume sessions (`ADAPTER-23`) |
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
 | `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`) |
@@ -516,6 +559,23 @@ column, the values in lower case ([Messages](conversation.md#messages)).
 | `decides` | `owner`, `model`, `nobody` | who decides about the rest: the owner answers a request; a model of the agent decides; nothing else is done |
 | `bounded_by` | `os_sandbox`, `agent_rules`, `none` | what keeps the agent to the mode: a sandbox of the operating system; only the agent's own checks; nothing |
 | `safe` | `true` or `false` | the mode a new chat starts in until the owner sets another (`ADAPTER-31`) |
+| `hides_paths` | `true` or `false` | the agent cannot read the places of device keys in this mode (`ADAPTER-46`); `false` when not known |
+
+### Places of device keys
+
+The places of `ADAPTER-45`. `$HOME` is the home folder of the OS user of the service; `$CONFIG` is
+`XDG_CONFIG_HOME` when it is an absolute path, otherwise `$HOME/.config`; `$DATA` is the same with
+`XDG_DATA_HOME` and `$HOME/.local/share`. `$DESKTOP` is the folder `Desktop` in `$HOME`.
+
+| Client | Folders |
+|---|---|
+| Firefox | `$HOME/.mozilla/firefox`, `$HOME/snap/firefox/common/.mozilla/firefox`, `$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox`, `$DESKTOP/Old Firefox Data` |
+| Chrome | `$CONFIG/google-chrome`, `$CONFIG/google-chrome-beta`, `$CONFIG/google-chrome-unstable`, `$HOME/.var/app/com.google.Chrome` |
+| Chromium | `$CONFIG/chromium`, `$HOME/snap/chromium/common/chromium`, `$HOME/.var/app/org.chromium.Chromium` |
+| Edge | `$CONFIG/microsoft-edge`, `$CONFIG/microsoft-edge-beta`, `$HOME/.var/app/com.microsoft.Edge` |
+| Brave | `$CONFIG/BraveSoftware`, `$HOME/.var/app/com.brave.Browser` |
+| The desktop app | `$CONFIG/crawdad-desktop` |
+| Crawdad | `$DATA/crawdad`, the data directory ([`FILE-1`](owner-commands.md)) |
 
 ### Contract versions
 
@@ -527,7 +587,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-44`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-47`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -545,4 +605,6 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
+| `ADAPTER-45`, `ADAPTER-46` | The service gives an adapter no places, the interface has no `protectedPaths` and no `hidesPaths`, and a mode has no `hides_paths`. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
+| `ADAPTER-46`, `ADAPTER-47` in the adapter `codex` | Codex works in a sandbox that reads everything the OS user can. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |

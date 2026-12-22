@@ -43,8 +43,10 @@ Not protected against:
 
 - **Processes of the OS user who read the key of a paired device** from the browser profile or from
   the files of the desktop app, or act through the owner's graphical session. They act as that
-  device, and can confirm their own pairing
-  ([#204](https://github.com/artemdbondarenko/crawdad/issues/204)).
+  device, and can confirm their own pairing. The agent cannot read the places where the browsers and the
+  app Crawdad knows keep keys ([`ADAPTER-46`](agent-adapters.md)); other browsers, profiles outside
+  their usual folders, copies of a profile, servers of tools of the agent and the owner's own programs
+  can.
 - **Processes of the OS user who write into the data directory of the service.** Deleting the device
   list while the service is stopped makes the next device the first one (`PAIR-16`); the owner does
   so by hand on purpose ([`FILE-3`](owner-commands.md)).

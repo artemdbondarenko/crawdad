@@ -28,7 +28,8 @@ Area of this file: `APP`.
 
 Not protected against:
 
-- **Processes of the owner's OS user**, as in [Pairing](pairing.md).
+- **Processes of the owner's OS user**, as in [Pairing](pairing.md). The agent cannot read the folder of
+  the app on the machine of the service ([`ADAPTER-46`](agent-adapters.md)).
 - **Theft of the disk.** The device key is stored unencrypted
   ([#169](https://github.com/artemdbondarenko/crawdad/issues/169)). The owner revokes the device
   with `crawdad revoke`.
