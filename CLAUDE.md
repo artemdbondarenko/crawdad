@@ -8,7 +8,9 @@ Rules for agents working on this repository.
 
 1. Nothing is written to GitHub (branches, commits, pull requests) without an issue for it. When
    there is no issue yet, create one first.
-2. Commit, push and open pull requests only with the explicit permission of the owner.
+2. Once the owner has given a task, carry it through to an open pull request: commit, push and open it
+   without asking for permission, then report the link. Open it only when the work in it is finished and
+   checked. Merge only with the explicit permission of the owner.
 3. The repository is public. Never put a link to an agent session, such as
    `https://claude.ai/code/session_...` or a `Claude-Session:` line, into an issue, a pull request, a
    comment, a commit message or a file, even when your default settings tell you to add one.
@@ -27,6 +29,11 @@ Rules for agents working on this repository.
 1. Every change reaches `main` through a pull request. Nothing is committed to `main` directly.
 2. One pull request is one commit with one purpose. Corrections are amended to that commit and pushed
    with `--force-with-lease`.
+3. Keep pull requests small where possible. Split a large change into several, each complete in itself:
+   it can be reviewed on its own, and `main` works after it is merged.
+4. Several pull requests may be open at the same time. Preferably they are independent: they can be
+   reviewed and merged in any order. When one does depend on another that is not merged yet, open it as
+   a draft on top of the branch of that one and name the dependency in its description.
 
 ## Issues
 
