@@ -34,7 +34,10 @@ their size first, and turns long runs of blank lines or blank characters and the
 change the direction of text into visible marks (`UI-12`): details cannot push part of a command out
 of sight or show it in another order. Every entry of the conversation carries a label of its kind
 outside the agent's text (`UI-19`), so an answer cannot pass itself off as the owner's message or a
-notice of the client. When the last client of the owner is gone, nothing stays allowed: every open
+notice of the client. Code the owner copies out of an answer is shown for what it is: invisible characters
+are marks (`UI-46`), a block says how many lines it copies and a cut one that it is incomplete (`UI-47`), and
+the work spent on showing code is bounded, so that code cannot keep the page from answering (`UI-45`).
+When the last client of the owner is gone, nothing stays allowed: every open
 request is declined and every answer stopped ([`SES-13`](sessions.md)).
 
 A free mode, in which the agent does more without asking, is never chosen by a click alone: the client
@@ -42,7 +45,9 @@ shows what the mode lets go without asking and asks to confirm it with a warning
 the agent proposes it in a request (`UI-31`).
 
 Not protected against: a paired device is the owner's. Whoever holds its key can allow what the
-agent asks, and choose a free mode without the confirmation of the client.
+agent asks, and choose a free mode without the confirmation of the client. Code the owner copies and runs
+is not checked by anyone: a terminal may run every line of a pasted text at once, before the owner has read it
+there.
 
 The agent does not work in a folder before the owner trusts it: the client asks first and shows what the
 agent reads there (`UI-34`–`UI-36`, [Trust in the working folder](folder-trust.md)).
@@ -317,6 +322,40 @@ Covers: `UI-15`, `UI-38`, `UI-39`, `UI-41`.
 3. The request is higher than the window. The owner scrolls up to its beginning, and the page stays where it is.
 4. The owner reads the details, scrolls down and presses **Allow**. It is sent at once.
 5. The owner scrolls up to read an earlier message while the answer goes on. The page does not move.
+
+### S-UI-7. Code in an answer
+
+Covers: `UI-43`–`UI-45`, `UI-47`–`UI-49`, `UI-51`.
+
+1. A client is connected as in `S-MSG-1`. The owner sends a line `Look:` and, under it, a fenced block that names
+   `java` and has 134 lines.
+2. The owner's text and the answer each show the code in an area with the header **Java** and
+   **Copy 134 lines**. The first 20 lines are in sight with their numbers, and under them
+   **Show all 134 lines**.
+3. The owner unfolds the block in the answer, scrolls down in it and presses the strip at its left edge. The block
+   is folded again, and its beginning is in sight.
+4. The owner chooses **Plain text** in the header: the colours go, the code stays.
+5. The owner presses the button to copy. It says **Copied**, and the clipboard holds the 134 lines without the
+   word `java` and without the numbers.
+
+### S-UI-8. Code with invisible characters
+
+Covers: `UI-44`, `UI-46`, `UI-47`.
+
+1. The owner sends a line `Look:` and a fenced block that names `rust` and holds `let a` + U+200B + ` = 1;` and
+   two blank lines.
+2. The header shows `rust`, and the code has no colours. It reads `let a⟨U+200B⟩ = 1;`, with the mark in a colour of
+   its own, and **⏎ ×2** under it. **Copy 1 line** carries a red exclamation mark.
+3. The owner moves the pointer to the button. It explains that the code has one invisible character.
+4. The owner presses it. The clipboard holds the line with U+200B in its place and no blank lines after it.
+
+### S-UI-9. An answer longer than a page of the timeline
+
+Covers: `UI-50`.
+
+1. The last answer of a chat has 150 KB of text, so its timeline sends it in several parts.
+2. The owner opens the chat. In place of the text it says **Loading the beginning of this answer…**; then the
+   whole answer is shown at once, with its blocks of code in their right borders.
 
 ### S-HTTP-1. The page in a foreign frame
 
@@ -663,6 +702,91 @@ These rules say how the client asks what [Trust in the working folder](folder-tr
   client MUST close the question, whichever device answered it. When `folder.trust.get` is answered with
   `error`, the client MUST show its `message` in the question, with a button to try again instead of **Trust**.
 
+#### Blocks of code
+
+These rules say how the client shows a fenced block of code ([`MD-7`](markdown.md)) of an answer or of
+the owner's text. What a block consists of for a style is in [The client page](client-ui.md).
+
+- **UI-43.** The client MUST show every fenced block of code as an area of its own inside its entry, with a
+  visible border and a header, scrolling together with the conversation. The header holds the language
+  (`UI-44`) and **Copy** (`UI-47`). When a text has more than 200 blocks, the client MUST show those after
+  the 200th as code without a header, highlighting and folding, but with the marks of `UI-46`.
+- **UI-44.** The header MUST have a list with **Plain text** and every language of
+  [Languages of code](#languages-of-code), in which the owner can choose. Until the owner chooses, the
+  language is:
+  1. the one the info string names, by the names of that table, without regard to case;
+  2. when the info string names another word of at most 20 characters, all of them ASCII letters, digits,
+     `+`, `#`, `.`, `-` or `_`: that word, shown as it is as one more entry of the list, and the code is not
+     highlighted;
+  3. when it names a word that is longer or has other characters: **Plain text**;
+  4. when it names nothing: a guess by signs of the languages in the code, made once the block has
+     ended (`UI-49`), or **Plain text** when the signs do not decide.
+
+  The language MUST change only the colours, never the code or what is copied. The choice of the owner
+  MUST hold as long as the client shows the chat, and MUST NOT be stored. The agent's word MUST NOT be
+  shown anywhere but in this list.
+- **UI-45.** The client MUST highlight code by the rules of its language, and MUST show it as plain code when it
+  has no language, when highlighting fails, and beyond these limits:
+
+  | What | Limit |
+  |---|---|
+  | the code of one block | 20,000 characters, no line longer than 1,000 |
+  | highlighting the blocks of one text | no new block after 500 milliseconds of work in all |
+  | highlighting a block that still grows | not sooner than 250 milliseconds, and ten times what the last time took, after the last time |
+  | the code read for a guess | 100 lines, 4,000 characters, 200 of each line; code that may be JSON is read whole up to the limit of one block |
+
+  Highlighting MUST NOT hold back showing the text: the code is shown first and gets its colours after, one
+  block at a time, with room for the owner's input in between. It MUST NOT change the text, and in the
+  built-in package not its size either, so that nothing moves. A language the owner chose is applied whatever
+  time was spent before.
+- **UI-46.** In a block of code, the client MUST show every invisible character as a mark in a colour of its own, not
+  as itself: a character that changes the direction of text by its name, such as `⟨RLO⟩`, any other by its code,
+  such as `⟨U+200B⟩`, and a run of the same one with its length, such as `⟨U+3164 ×20⟩`. Invisible are:
+  - the characters of Unicode that are ignored by default, change the direction of text or show as blank, and
+    every white space but the space, the tab and the line break;
+  - control characters but the tab and the line break.
+
+  When a block has any, **Copy** MUST carry a red exclamation mark after its words. While the pointer is on
+  the button or the button has the focus of the keyboard, the client MUST explain it: how many invisible
+  characters the code has, that they are shown in it in a colour of their own, and how many of them are
+  control characters, which are not copied. The explanation MUST NOT take the pointer or cover the text
+  field. The colour of the button itself does not change.
+- **UI-47.** **Copy** MUST put the code of the whole block on the clipboard as the agent or the owner wrote it, with its
+  indentation and line breaks, also what is folded, and nothing else of the page. Two things are left out:
+  control characters (`UI-46`), and the blank lines at the end, which the client shows as one mark `⏎ ×N`
+  once the block has ended.
+
+  The button MUST say beforehand how many lines it takes, folded or not: **Copy N lines**, for a single line
+  **Copy 1 line**; **Copy N lines of incomplete code** when the answer was stopped or interrupted inside the
+  block. Until the block has ended (`UI-49`) it MUST be disabled and say **Copy**. After a press it MUST
+  say **Copied**, or **Copied, N invisible** when the code has invisible characters and the device has no
+  pointer that hovers, and **Not copied** when the clipboard refused; after about two seconds it says again
+  what it said before.
+- **UI-48.** A block of more than 25 lines MUST be folded at first: it shows its first 20 lines and, under them, the
+  button **Show all N lines**; unfolded, the button says **Show less**. Such a block MUST also have a narrow
+  button along its left edge, as high as the code, that does the same from any place of it, with an arrow that
+  stays in sight while the code scrolls. A shorter block has neither. A growing block is folded as soon as it has
+  more than 25 lines, unless the owner has unfolded it. The blank lines at the end are not counted once the block
+  has ended.
+
+  Unfolding MUST leave what is above it where it is, and the client MUST NOT follow the end of the conversation
+  (`UI-38`) again until the owner is there. After folding, the beginning of the block MUST be in sight. The rule of
+  `UI-39` holds for the buttons of a request that this moves.
+- **UI-49.** A block has ended when its closing fence has arrived with its line break, when something else of the text
+  follows it, or when the answer has ended. While an answer grows, and while other entries change, the client
+  MUST keep the language the owner chose, whether the block is folded, the open list, the focus and the text the
+  owner has selected in every block that did not change; in the block that grows it MUST keep all of these but the
+  selection. The state of a block MUST NOT pass to another block.
+- **UI-50.** When the page of the timeline that the client shows begins in the middle of the text of an answer
+  ([`SES-17`](sessions.md)), the client MUST ask for the pages before it at once, without waiting for the owner to
+  scroll, and MUST show **Loading the beginning of this answer…** in place of the text until all of it is
+  here. The tool calls and requests of the answer are shown meanwhile. Text that is longer than
+  [`MD-15`](markdown.md) allows is shown as text at once, and the client asks for no more by itself.
+- **UI-51.** A block of more than 25 lines, counted as `UI-48` says, MUST show the number of each line at the left of
+  the code, from 1, folded or not. A line that wraps has one number, at its beginning. A shorter block has no
+  numbers. The numbers are not a part of the code: they MUST NOT be in what **Copy** takes or in text the owner
+  selects and copies, which keeps its line breaks, and a screen reader MUST NOT read them.
+
 #### The list of chats
 
 These rules say what the client does with the chats of [Chats](sessions.md); where the list is on the
@@ -783,9 +907,29 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `available` | boolean ([`SES-31`](sessions.md)) |
 | `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder` or `pairing_unconfirmed` |
 
+### Languages of code
+
+The languages of `UI-44`, in the order of the list, after **Plain text**. A language is added by a row here and
+an entry in the client's table of languages.
+
+| Shown as | Names in the info string |
+|---|---|
+| **Plain text** | `text`, `txt`, `plain`, `plaintext` |
+| **Bash** | `bash`, `sh`, `shell`, `zsh` |
+| **Diff** | `diff`, `patch` |
+| **Java** | `java` |
+| **JavaScript** | `javascript`, `js`, `jsx`, `mjs`, `cjs` |
+| **JSON** | `json`, `jsonc` |
+| **Python** | `python`, `py`, `python3` |
+| **TypeScript** | `typescript`, `ts`, `tsx`, `mts`, `cts` |
+| **YAML** | `yaml`, `yml` |
+
 ## Implementation status
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `HTTP-1` | There are no requests to `/speech`; they are answered with `404`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `UI-39` | There are no buttons of a recording. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
+| `UI-43`–`UI-49` | A block of code is shown whole, without a header, a language, colours, marks or **Copy**. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `UI-50` | An answer whose beginning is not loaded is rendered from the part that is here. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `UI-51` | Lines of code have no numbers. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |

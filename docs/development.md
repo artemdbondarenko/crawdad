@@ -94,6 +94,9 @@ changes a file or needs more permissions. The client shows each request with its
 allows or declines it there, and **Stop** stops the answer. Without Codex CLI on `PATH`, or when it is not signed in, the
 service refuses to start and says what to do. Tokens are billed to the owner's API key.
 
+**Copy** at a block of code in an answer takes the code as the agent wrote it. Read it before you paste it into a
+terminal: many terminals run every line of a pasted text at once, so several lines start before you can stop them.
+
 ### Pair a device
 
 Every connection needs a paired device, also on `127.0.0.1`. The owner's commands run from the same

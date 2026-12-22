@@ -39,6 +39,9 @@ a client renders, from any adapter and under any version of the dialect (`MD-16`
 - **A weaker version chosen on purpose.** The version of the dialect comes only from the service at
   the start of a session, a client renders exactly that version, and an unknown version shows the
   answer as text (`MD-19`, `MD-20`).
+- **Code that is not what it looks like.** A client that shows blocks of code as `UI-43`–`UI-51`
+  ([Conversation with the service](conversation.md)) say shows every invisible character in them as a
+  mark, says how many lines are copied, and never copies a part of the code as if it were all.
 - **A client that trusts the adapter.** An adapter converts for the look of the answer, not for
   safety; a client holds these rules itself (`MD-16`).
 - **Text the owner pasted.** The owner's own text may hold text copied from a page or a file, so the
@@ -51,7 +54,12 @@ Not protected against:
   opens sends whatever the address holds to its host.
 - **A text that looks like the page.** A heading or a block quote can be made to look like a label
   of the page or a notice of the client; that the page looks different from anything an answer can
-  produce is a matter of rendering and of the built-in style, not of the dialect.
+  produce is a matter of rendering and of the built-in style, not of the dialect. The word an agent
+  puts after a fence is shown only inside the list of languages of the block, and only when it is short
+  and plain (`UI-44`); a word such as `Approved` can still be shown there.
+- **Code that is wrong or harmful.** Highlighting and the language of a block are for reading only and
+  say nothing about what the code does. The agent may name a wrong language, so that a command is
+  coloured as a comment; letters of different alphabets that look alike are not marked.
 
 ## Scenarios
 
@@ -79,8 +87,9 @@ Covers: `MD-1`–`MD-5`, `MD-7`, `MD-8`.
    **Files** — see the [docs](https://docs.python.org/3/).
    ````
 
-2. The client shows a paragraph with code spans, a block of code without the word `python`, an
-   ordered list of two items, and a paragraph with bold text and a link whose address
+2. The client shows a paragraph with code spans, a block of code with the language **Python** in its
+   header and without the word `python` in its code, an ordered list of two items, and a paragraph
+   with bold text and a link whose address
    `https://docs.python.org/3/` is shown next to the word *docs*.
 
 ### S-MD-2. A link that would hide its address
@@ -127,7 +136,7 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
 1. `service.ready` says `"markdown_version":"1.0"`. The owner sends
    `Fix **this**:` / ` ```sh ` / `make` / ` ``` ` / `See [the docs](https://example.com/).` (five lines).
 2. The agent receives the five lines as typed. The client shows the owner's entry with bold text, a
-   block of code holding `make`, and a link whose address `https://example.com/` is shown next to
+   block of code holding `make` with the language **Bash**, and a link whose address `https://example.com/` is shown next to
    *the docs*.
 3. The owner opens the chat again later: the text is shown the same way.
 
@@ -169,8 +178,10 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
   CommonMark.
 
   The content of a fenced code block and of a code span is text, with no construct recognised inside
-  it. The info string of a fenced code block, such as `python`, is not part of the content and has
-  no meaning in version `1.0`; a client MAY show it.
+  it. The info string of a fenced code block is not part of the content. Its first word, up to the
+  first white space, names the language of the code, such as `python`; it changes only how a client
+  shows the block (`UI-44`, [Conversation with the service](conversation.md)), never what the content
+  is. The rest of the info string has no meaning in version `1.0`, and a client MUST NOT show it.
 
 ### Links
 
@@ -275,7 +286,7 @@ A withdrawn version stays in the table, marked as withdrawn; a client shows its 
 | `> quoted` | a block quote |
 | `- one` / `- two` (two lines) | a bullet list of two items |
 | `2) second` | an ordered list starting at 2 |
-| ` ```sh ` / `ls` / ` ``` ` (three lines) | a fenced code block holding `ls` |
+| ` ```sh ` / `ls` / ` ``` ` (three lines) | a fenced code block holding `ls`, its language named `sh` |
 | `line one` / `line two` (two lines) | one paragraph with a line break between them (`MD-5`) |
 | `Title` / `---` (two lines) | one paragraph of two lines (`MD-2`) |
 | `    indented` | a paragraph whose line starts with four spaces, not code (`MD-5`, `MD-7`) |
