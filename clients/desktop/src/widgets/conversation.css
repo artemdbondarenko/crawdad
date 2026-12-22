@@ -78,7 +78,7 @@ li[data-kind="user"] pre {
   overflow-wrap: anywhere;
   padding: var(--cd-space);
   border-radius: var(--cd-radius);
-  background: var(--cd-color-surface);
+  background: var(--cd-color-code-bg);
 }
 
 /* UI-46: what cannot be seen in code is a mark in a colour of its own, read from left to right wherever it is. */

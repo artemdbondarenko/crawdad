@@ -22,6 +22,7 @@
   --cd-color-request-bg: #2d3a3f;
   --cd-color-trust-bg: #2d3a3f;
   --cd-color-confirm-bg: #2d3a3f;
+  --cd-color-code-bg: #002b36;
   /* The magenta of the palette, a little darker; no code has this colour. */
   --cd-color-code-invisible-bg: #c8357e;
   --cd-color-code-invisible-fg: #fdf6e3;

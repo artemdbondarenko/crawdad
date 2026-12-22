@@ -1,0 +1,76 @@
+/*
+ * A block of code in the conversation (UI-43): its header, the code and the mark of the blank lines at its end.
+ * Every colour, size, radius, spacing and border comes from a token of base (STYLE-3).
+ */
+[data-role="code-block"] {
+  margin: calc(var(--cd-space) / 2) 0;
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-code-bg);
+}
+
+/* The explanation of the sign is placed by the header, so that it is as wide as the block at most. */
+[data-role="code-header"] {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--cd-space) / 2);
+  padding: calc(var(--cd-space) / 2);
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius) var(--cd-radius) 0 0;
+  background: var(--cd-color-surface);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}
+
+[data-role="code-copy"] {
+  margin-left: auto;
+}
+
+/* UI-46: the sign is red, the button around it keeps its colour. */
+[data-role="code-warning"] {
+  margin-left: calc(var(--cd-space) / 2);
+  padding: 0 calc(var(--cd-space) / 2);
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-error);
+  color: var(--cd-color-bg);
+  font-weight: bold;
+}
+
+/* UI-46: seen while the pointer is on the button or the keyboard has its focus there; it never takes the pointer. */
+[data-role="code-warning-text"] {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  max-width: 100%;
+  visibility: hidden;
+  pointer-events: none;
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+  border: var(--cd-border-width) solid var(--cd-color-error);
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-surface);
+  color: var(--cd-color-fg);
+}
+
+[data-role="code-copy"]:hover + [data-role="code-warning-text"],
+[data-role="code-copy"]:focus-visible + [data-role="code-warning-text"] {
+  visibility: visible;
+}
+
+/* The area has the border and the background; the code in it needs none of its own. */
+li[data-kind="agent"] [data-role="code-block"] > pre,
+li[data-kind="user"] [data-role="code-block"] > pre {
+  margin: 0;
+}
+
+/* UI-47: the blank lines at the end, which are not copied. */
+[data-role="code-end"] {
+  display: block;
+  width: fit-content;
+  margin: 0 var(--cd-space) var(--cd-space);
+  padding: 0 calc(var(--cd-space) / 2);
+  border: var(--cd-border-width) dashed var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}

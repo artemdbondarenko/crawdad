@@ -178,8 +178,40 @@ describe("what stays on the page while an answer grows", () => {
     expect(code.textContent).toBe("one two\nthree");
     expect(getSelection()?.toString()).toBe("one");
 
-    show(agent("m1", "```\none two"));
-    expect(code.textContent).toBe("one two");
+    // A closing fence is code until all of it has come.
+    show(agent("m2", "```\na"));
+    const other = one("code");
+    show(agent("m2", "```\na\n``"));
+    expect(other.textContent).toBe("a\n``");
+    show(agent("m2", "```\na\n```"));
+    expect(one("code")).toBe(other);
+    expect(other.textContent).toBe("a");
+  });
+
+  it("UI-47, UI-49: Copy keeps the focus while the answer goes on, and ends with the answer", () => {
+    show(agent("m1", "```\na\u200b\n\n```\n\nb"));
+    const button = one("[data-role=code-copy]");
+    button.focus();
+    expect(removedBy(() => show(agent("m1", "```\na\u200b\n\n```\n\nb\n\nc")))).toEqual([]);
+    expect(document.activeElement).toBe(button);
+
+    show(agent("m2", "```\na"));
+    expect((one("[data-role=code-copy]") as HTMLButtonElement).disabled).toBe(true);
+    show(agent("m2", "```\na", { stopped: true }));
+    expect(one("[data-role=code-copy]").firstChild?.textContent).toBe(
+      "Copy 1 line of incomplete code",
+    );
+    show(agent("m3", "```\na", { complete: true }));
+    expect(one("[data-role=code-copy]").firstChild?.textContent).toBe("Copy 1 line");
+    show(user("```\na"));
+    expect(one("[data-role=code-copy]").firstChild?.textContent).toBe("Copy 1 line");
+  });
+
+  it("UI-49: a text that got a beginning has new blocks, so no state passes to another block", () => {
+    show(agent("m1", "```\na\n```\n"));
+    const block = one("[data-role=code-block]");
+    show(agent("m1", "```\nb\n```\n\n```\na\n```\n"));
+    expect(all("[data-role=code-block]")).not.toContain(block);
   });
 
   it("UI-39, UI-49: the button of a request keeps the focus, and presses once", () => {

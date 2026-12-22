@@ -111,6 +111,7 @@ describe("the page CSS", () => {
       "widgets",
       "widgets",
       "widgets",
+      "widgets",
     ]);
     expect(imports.every((target) => !target.url.startsWith("/"))).toBe(true);
   });
@@ -235,6 +236,7 @@ describe("the page CSS", () => {
       "request-bg",
       "trust-bg",
       "confirm-bg",
+      "code-bg",
     ]) {
       expect(base).toMatch(new RegExp(`--cd-color-${name}: var\\(--cd-color-`));
     }
@@ -252,6 +254,23 @@ describe("the page CSS", () => {
     expect(ruleFor(sheets, '[data-role="invisible"]').toString()).toContain(
       "background: var(--cd-color-code-invisible-bg)",
     );
+  });
+
+  it("UI-43, UI-46: a block of code has a border, and its red sign explains itself without taking the pointer", () => {
+    const block = ruleFor(sheets, '[data-role="code-block"]').toString();
+    expect(block).toContain("border: var(--cd-border-width) solid var(--cd-color-border)");
+    expect(block).toContain("background: var(--cd-color-code-bg)");
+    expect(ruleFor(sheets, '[data-role="code-warning"]').toString()).toContain(
+      "background: var(--cd-color-error)",
+    );
+    const text = '[data-role="code-warning-text"]';
+    const hidden = ruleFor(sheets, text).toString();
+    expect(hidden).toContain("visibility: hidden");
+    expect(hidden).toContain("pointer-events: none");
+    for (const state of ["hover", "focus-visible"]) {
+      const shown = ruleFor(sheets, `[data-role="code-copy"]:${state} + ${text}`);
+      expect(shown.toString()).toContain("visibility: visible");
+    }
   });
 
   it("the contrast is counted as WCAG does", () => {
