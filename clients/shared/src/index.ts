@@ -72,6 +72,8 @@ export {
   type Timers,
   type ToolCallItem,
   type ToolKind,
+  type PairingNoticeView,
+  type PairingRequestView,
   type TrustQuestion,
 } from "./connection";
 
@@ -99,8 +101,10 @@ export {
 export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 export {
+  newCheck,
   pairDevice,
   pairingCodeFromHash,
+  type RandomSource,
   type PairFetch,
   type PairResponse,
   type PairingResult,

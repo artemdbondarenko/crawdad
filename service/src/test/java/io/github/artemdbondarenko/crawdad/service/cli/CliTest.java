@@ -63,6 +63,8 @@ class CliTest {
     private static final Pattern QR_LINE = Pattern.compile("[ \\u2580\\u2584\\u2588]+");
     private static final String ESC = String.valueOf((char) 0x1B);
     private static final String RIGHT_TO_LEFT_OVERRIDE = String.valueOf((char) 0x202E);
+    private static final String RESET = "To start over, stop Crawdad, delete devices.json from its data directory and"
+            + " start it again; the next device is paired without a confirmation.";
 
     @TempDir
     Path temp;
@@ -299,6 +301,91 @@ class CliTest {
                 + "Pairing code: ");
         codes.issue(null);
         assertThat(exit.get(5, TimeUnit.SECONDS)).isEqualTo(1);
+    }
+
+    @Test
+    @Tag("PAIRCMD-9")
+    @Tag("PAIRCMD-2")
+    @Tag("PAIRCMD-3")
+    void aCodeThatNeedsAConfirmationSaysWhereToConfirmAndEndsWithTheDevice() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        CompletableFuture<Integer> exit = runInBackground("pair", "--name", "phone");
+        String code = awaitCode();
+
+        Attempt.Waiting waiting = (Attempt.Waiting) codes.attemptWithConfirmation(code, "KXRT", PHONE);
+        awaitOut("Confirm it");
+        assertThat(exit).isNotDone();
+        codes.answer(waiting.requestId(), true, "d1", "laptop");
+        waiting.paired("phone", PHONE, "Mozilla/5.0 (Android)");
+
+        assertThat(exit.get(5, TimeUnit.SECONDS)).isEqualTo(0);
+        assertThat(out()).endsWith(lines(
+                "Waiting for the code to be used; Ctrl+C stops waiting and the code stays valid.",
+                "A device at 100.64.0.7 entered the code. Confirm it in a Crawdad client open now on a paired device;",
+                "a client page opened before the service was updated shows the request only after a reload.",
+                "Paired phone from 100.64.0.7, browser: Mozilla/5.0 (Android)"));
+        assertThat(err()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @Tag("PAIRCMD-3")
+    @ValueSource(strings = {"declined", "unconfirmed", "left", "no_confirmer"})
+    void aWaitThatEndsWithoutADeviceEndsTheCommandSayingHow(String how) throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        CompletableFuture<Integer> exit = runInBackground("pair");
+        Attempt.Waiting waiting = (Attempt.Waiting) codes.attemptWithConfirmation(awaitCode(), "KXRT", PHONE);
+        awaitOut("Confirm it");
+
+        switch (how) {
+            case "declined" -> codes.answer(waiting.requestId(), false, "d1", "laptop");
+            case "unconfirmed" -> {
+                clock.advance(PairingCodes.TERM);
+                codes.issue(null);
+            }
+            case "left" -> waiting.left();
+            default -> codes.noConfirmer();
+        }
+
+        assertThat(exit.get(5, TimeUnit.SECONDS)).isEqualTo(1);
+        assertThat(err()).isEqualTo(lines(switch (how) {
+            case "declined" -> "The new device was declined on laptop.";
+            case "unconfirmed" -> "The new device was not confirmed in time; run pair again for a new code.";
+            case "left" -> "The new device left before it was confirmed; the code is used up, run pair again.";
+            default -> "No paired device is left to confirm the new one. " + RESET;
+        }));
+    }
+
+    @Test
+    @Tag("PAIRCMD-10")
+    void pairWhileAConfirmationIsAwaitedGetsNoCodeAndLeavesTheWait() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        CompletableFuture<Integer> first = runInBackground("pair");
+        Attempt.Waiting waiting = (Attempt.Waiting) codes.attemptWithConfirmation(awaitCode(), "KXRT", PHONE);
+        awaitOut("Confirm it");
+        int before = out().length();
+
+        assertThat(run("pair")).isEqualTo(1);
+
+        assertThat(out().substring(before)).isEmpty();
+        assertThat(err()).isEqualTo(lines("A confirmation of a new device is awaited already: confirm or decline it in a"
+                + " Crawdad client of a paired device, or wait until its code expires."));
+        assertThat(first).isNotDone();
+        codes.answer(waiting.requestId(), true, "d1", "laptop");
+        waiting.paired("Browser", PHONE, null);
+        assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(0);
+    }
+
+    @Test
+    @Tag("PAIRCMD-11")
+    @Tag("FILE-6")
+    void pairWithEveryDeviceRevokedGetsNoCodeAndPointsToTheReset() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        devices.revoke("laptop", connections);
+
+        assertThat(run("pair")).isEqualTo(1);
+
+        assertThat(out()).isEmpty();
+        assertThat(err()).isEqualTo(lines("No paired device is left to confirm a new one. " + RESET));
     }
 
     @Test

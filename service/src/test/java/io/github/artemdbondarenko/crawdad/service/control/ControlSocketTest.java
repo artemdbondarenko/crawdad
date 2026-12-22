@@ -188,26 +188,101 @@ class ControlSocketTest {
         Client declined = connect();
         declined.send("{\"op\":\"pair\"}");
         Attempt.Waiting first = (Attempt.Waiting) codes.attemptWithConfirmation(code(declined.line()), "KXRT", PHONE);
+        assertThat(declined.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
         codes.answer(first.requestId(), false, "d1", "laptop");
         assertThat(declined.line()).isEqualTo("{\"declined\":{\"device\":\"laptop\"}}");
 
         Client left = connect();
         left.send("{\"op\":\"pair\"}");
-        ((Attempt.Waiting) codes.attemptWithConfirmation(code(left.line()), "KXRT", PHONE)).left();
+        Attempt.Waiting leaving = (Attempt.Waiting) codes.attemptWithConfirmation(code(left.line()), "KXRT", PHONE);
+        assertThat(left.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
+        leaving.left();
         assertThat(left.line()).isEqualTo("{\"left\":true}");
 
         Client noConfirmer = connect();
         noConfirmer.send("{\"op\":\"pair\"}");
         codes.attemptWithConfirmation(code(noConfirmer.line()), "KXRT", PHONE);
+        assertThat(noConfirmer.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
         codes.noConfirmer();
         assertThat(noConfirmer.line()).isEqualTo("{\"no_confirmer\":true}");
 
         Client unconfirmed = connect();
         unconfirmed.send("{\"op\":\"pair\"}");
         codes.attemptWithConfirmation(code(unconfirmed.line()), "KXRT", PHONE);
+        assertThat(unconfirmed.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
         clock.advance(PairingCodes.TERM);
         codes.issue(null);
         assertThat(unconfirmed.line()).isEqualTo("{\"unconfirmed\":true}");
+    }
+
+    @Test
+    @Tag("PAIRCMD-9")
+    @Tag("PAIRCMD-2")
+    void aRightCodeThatWaitsForAConfirmationIsToldBeforeTheDevice() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Client client = connect();
+        client.send("{\"op\":\"pair\",\"name\":\"phone\"}");
+        String code = code(client.line());
+
+        // Wrong codes meanwhile are not reported to the command.
+        Attempt.Waiting waiting = (Attempt.Waiting) codes.attemptWithConfirmation(code, "KXRT", PHONE);
+        codes.attemptWithConfirmation("000000", "KXRT", STRANGER);
+        assertThat(client.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
+        codes.answer(waiting.requestId(), true, "d1", "laptop");
+        waiting.paired("phone", PHONE, null);
+
+        assertThat(client.line())
+                .isEqualTo("{\"paired\":{\"name\":\"phone\",\"address\":\"100.64.0.7\",\"user_agent\":null}}");
+        assertThat(client.line()).isNull();
+    }
+
+    @Test
+    @Tag("PAIRCMD-10")
+    @Tag("PAIR-19")
+    void noCodeIsGivenWhileAConfirmationIsAwaitedAndTheWaitStays() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Client waiter = connect();
+        waiter.send("{\"op\":\"pair\"}");
+        Attempt.Waiting waiting = (Attempt.Waiting) codes.attemptWithConfirmation(code(waiter.line()), "KXRT", PHONE);
+        assertThat(waiter.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
+
+        Client second = connect();
+        second.send("{\"op\":\"pair\"}");
+        assertThat(second.line()).isEqualTo("{\"error\":\"pairing_pending\"}");
+        assertThat(second.line()).isNull();
+
+        codes.answer(waiting.requestId(), false, "d1", "laptop");
+        assertThat(waiter.line()).isEqualTo("{\"declined\":{\"device\":\"laptop\"}}");
+    }
+
+    @Test
+    @Tag("PAIRCMD-11")
+    @Tag("PAIR-16")
+    void noCodeIsGivenWhenEveryDeviceIsRevoked() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        devices.revoke("laptop", connections);
+        Client client = connect();
+
+        client.send("{\"op\":\"pair\"}");
+
+        assertThat(client.line()).isEqualTo("{\"error\":\"no_confirmer\"}");
+        assertThat(client.line()).isNull();
+    }
+
+    @Test
+    @Tag("PAIRCMD-4")
+    void aCommandThatLeavesDuringTheWaitLeavesTheWaitOpen() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Client leaving = connect();
+        leaving.send("{\"op\":\"pair\"}");
+        Attempt.Waiting waiting = (Attempt.Waiting) codes.attemptWithConfirmation(code(leaving.line()), "KXRT", PHONE);
+        assertThat(leaving.line()).isEqualTo("{\"waiting\":{\"address\":\"100.64.0.7\"}}");
+
+        leaving.channel.close();
+        awaitTrue(() -> socket.openConnections() == 0);
+
+        assertThat(waiting.decision()).isNotDone();
+        assertThat(codes.answer(waiting.requestId(), true, "d1", "laptop")).isTrue();
     }
 
     @Test

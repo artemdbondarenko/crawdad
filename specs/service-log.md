@@ -178,4 +178,3 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PAIR-21` | There is no wait for a confirmation; a pairing is written at once, without who confirmed it. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

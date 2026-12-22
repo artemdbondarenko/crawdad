@@ -25,6 +25,10 @@ class FakeConnection implements ChatConnection {
     return true;
   }
 
+  answerPairing(): boolean {
+    return true;
+  }
+
   start(): void {}
 
   answer(): boolean {

@@ -8,10 +8,12 @@ import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes.Issued;
+import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler.Confirmation;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +24,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
@@ -56,7 +61,11 @@ class PairingHandlerTest {
     @TempDir
     Path temp;
 
+    private static final String CHECK = "KXRT";
+
     private final PairingCodes codes = new PairingCodes();
+    /** The waits the handler asked the clients of active devices to confirm, in order. */
+    private final BlockingQueue<Confirmation> asked = new LinkedBlockingQueue<>();
     /** One permit each time the handler looks up a site, which it does once per request to /pair or /device. */
     private final Semaphore sitesLookedUp = new Semaphore(0);
     private final List<LogRecord> records = new CopyOnWriteArrayList<>();
@@ -100,7 +109,7 @@ class PairingHandlerTest {
                 return true;
             }
         };
-        server.setHandler(new PairingHandler(next, codes, devices, this::siteFor));
+        server.setHandler(new PairingHandler(next, codes, devices, this::siteFor, asked::add));
         server.start();
     }
 
@@ -214,11 +223,20 @@ class PairingHandlerTest {
     @ParameterizedTest(name = "{0}")
     @Tag("PAIR-8")
     @ValueSource(strings = {
-        "{\"code\":\"%s\",\"name\":\"phone\"}",
-        "{\"name\":\"phone\",\"code\":\"%s\"}",
-        "{\"code\":\"%s\",\"code\":\"%<s\"}",
-        "{\"code\":\"000000\",\"code\":\"%s\"}",
-        "{\"code\":\"%s\",\"extra\":null}"
+        "{\"code\":\"%s\",\"check\":\"KXRT\",\"name\":\"phone\"}",
+        "{\"name\":\"phone\",\"code\":\"%s\",\"check\":\"KXRT\"}",
+        "{\"code\":\"%s\",\"code\":\"%<s\",\"check\":\"KXRT\"}",
+        "{\"code\":\"000000\",\"code\":\"%s\",\"check\":\"KXRT\"}",
+        "{\"code\":\"%s\",\"check\":\"KXRT\",\"check\":\"KXRT\"}",
+        "{\"code\":\"%s\",\"check\":\"KXRT\",\"extra\":null}",
+        "{\"code\":\"%s\"}",
+        "{\"code\":\"%s\",\"check\":\"kxrt\"}",
+        "{\"code\":\"%s\",\"check\":\"KXR\"}",
+        "{\"code\":\"%s\",\"check\":\"KXRTA\"}",
+        "{\"code\":\"%s\",\"check\":\"K1RT\"}",
+        "{\"code\":\"%s\",\"check\":\"ÄXRT\"}",
+        "{\"code\":\"%s\",\"check\":null}",
+        "{\"code\":\"%s\",\"check\":1234}"
     })
     void aBodyWithMoreThanTheCodeIsAWrongAttemptEvenWithTheRightCode(String template) throws Exception {
         Issued issued = codes.issue(null);
@@ -240,8 +258,9 @@ class PairingHandlerTest {
     @Tag("PAIR-8")
     void aBodyOverOneKibibyteIsAWrongAttemptEvenWithTheRightCode() throws Exception {
         Issued issued = codes.issue(null);
-        String padded = "{\"code\":\"" + issued.code() + "\"" + " ".repeat(1024) + "}";
-        String justFits = "{\"code\":\"" + issued.code() + "\"" + " ".repeat(1024 - 17) + "}";
+        String open = body(issued.code()).substring(0, body(issued.code()).length() - 1);
+        String padded = open + " ".repeat(1024) + "}";
+        String justFits = open + " ".repeat(1024 - open.length() - 1) + "}";
         assertThat(justFits).hasSize(1024);
 
         Answer refused = send(loopback, "POST", "/pair", padded);
@@ -377,6 +396,231 @@ class PairingHandlerTest {
     }
 
     @Test
+    @Tag("PAIR-16")
+    void theFirstDeviceIsPairedAtOnceWithoutAskingAnyone() throws Exception {
+        Issued issued = codes.issue(null);
+
+        assertThat(pair(loopback, issued.code()).status()).isEqualTo(204);
+
+        assertThat(asked).isEmpty();
+        // The code ended by pairing, not by a wait.
+        assertThat(issued.waitStarted()).isNotDone();
+    }
+
+    @Test
+    @Tag("PAIR-16")
+    @Tag("PAIR-17")
+    @Tag("PAIR-18")
+    @Tag("PAIR-20")
+    void anotherDeviceGetsItsKeyOnlyOnceAPairedDeviceConfirms() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+
+        CompletableFuture<Answer> answer = pairLater(network, List.of("User-Agent: " + CHROME_ON_ANDROID),
+                issued.code());
+        Confirmation confirmation = nextAsked();
+
+        assertThat(confirmation.name()).isEqualTo("phone");
+        assertThat(confirmation.userAgent()).isEqualTo(CHROME_ON_ANDROID);
+        assertThat(confirmation.waiting().check()).isEqualTo(CHECK);
+        assertThat(confirmation.waiting().address()).isEqualTo("127.0.0.1");
+        Thread.sleep(200);
+        assertThat(answer).isNotDone();
+        assertThat(devices.devices(false)).extracting(Device::name).containsExactly("laptop");
+
+        assertThat(codes.answer(confirmation.waiting().requestId(), true, "d1", "laptop")).isTrue();
+
+        Answer paired = answer.get(5, TimeUnit.SECONDS);
+        assertThat(paired.status()).isEqualTo(204);
+        String key = keyFrom(paired, "__Host-crawdad_device_" + network.getLocalPort());
+        assertThat(devices.authenticate(key, Listener.NETWORK)).map(Device::name).contains("phone");
+        assertThat(issued.outcome()).isCompletedWithValue(
+                new PairingOutcome.Paired("phone", "127.0.0.1", CHROME_ON_ANDROID));
+        assertThat(confirmation.ended()).isCompletedWithValue(new PairingHandler.Ended("confirmed", "phone"));
+    }
+
+    @Test
+    @Tag("PAIR-18")
+    void aDeclinedDeviceGetsNoKey() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+        CompletableFuture<Answer> answer = pairLater(loopback, List.of(), issued.code());
+        Confirmation confirmation = nextAsked();
+
+        codes.answer(confirmation.waiting().requestId(), false, "d1", "laptop");
+
+        Answer declined = answer.get(5, TimeUnit.SECONDS);
+        assertThat(declined.status()).isEqualTo(403);
+        assertThat(declined.body()).isEqualTo("{\"error\":\"declined\"}");
+        assertThat(declined.header("set-cookie")).isEmpty();
+        assertThat(devices.devices(true)).extracting(Device::name).containsExactly("laptop");
+        assertThat(issued.outcome()).isCompletedWithValue(new PairingOutcome.Declined("laptop"));
+        assertThat(confirmation.ended().join().outcome()).isEqualTo("declined");
+    }
+
+    @Test
+    @Tag("PAIR-18")
+    @Tag("PAIR-21")
+    void noDeviceLeftToConfirmIsNotAConfirmation() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+        CompletableFuture<Answer> answer = pairLater(loopback, List.of(), issued.code());
+        Confirmation confirmation = nextAsked();
+
+        codes.noConfirmer();
+
+        Answer refused = answer.get(5, TimeUnit.SECONDS);
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.body()).isEqualTo("{\"error\":\"not_confirmed\"}");
+        assertThat(devices.devices(true)).hasSize(1);
+        assertThat(confirmation.ended().join().outcome()).isEqualTo("no_confirmer");
+        assertThat(messages(java.util.logging.Level.INFO)).containsExactly(
+                "Pairing ended without a device: phone from 127.0.0.1, no device was left to confirm it");
+    }
+
+    @Test
+    @Tag("PAIR-16")
+    @Tag("PAIR-18")
+    void aCodeEnteredWhenEveryDeviceIsRevokedEndsTheWaitAtOnce() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+        devices.revoke("laptop", new ConnectionRegistry());
+
+        Answer refused = pair(loopback, issued.code());
+
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.body()).isEqualTo("{\"error\":\"not_confirmed\"}");
+        assertThat(issued.outcome()).isCompletedWithValue(new PairingOutcome.NoConfirmer());
+        assertThat(devices.devices(false)).isEmpty();
+    }
+
+    @Test
+    @Tag("PAIR-3")
+    @Tag("PAIR-18")
+    @Tag("PAIR-21")
+    void theEndOfTheTermIsNotAConfirmation() throws Exception {
+        MutableClock clock = new MutableClock();
+        List<Runnable> timers = new CopyOnWriteArrayList<>();
+        PairingCodes timed = new PairingCodes(clock, (task, delay) -> timers.add(task));
+        server.stop();
+        server.setHandler(new PairingHandler(next(), timed, devices, this::siteFor, asked::add));
+        server.start();
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = timed.issue("phone");
+        CompletableFuture<Answer> answer = pairLater(loopback, List.of(), issued.code());
+        Confirmation confirmation = nextAsked();
+
+        clock.advance(PairingCodes.TERM);
+        timers.forEach(Runnable::run);
+
+        Answer refused = answer.get(5, TimeUnit.SECONDS);
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.body()).isEqualTo("{\"error\":\"not_confirmed\"}");
+        assertThat(confirmation.ended().join().outcome()).isEqualTo("expired");
+        assertThat(messages(java.util.logging.Level.INFO)).containsExactly(
+                "Pairing ended without a device: phone from 127.0.0.1, the term of the code ended");
+    }
+
+    @Test
+    @Tag("PAIR-9")
+    void aConfirmedDeviceThatCannotBeSavedGetsAServerError() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+        CompletableFuture<Answer> answer = pairLater(loopback, List.of(), issued.code());
+        Confirmation confirmation = nextAsked();
+        Files.delete(data.data().resolve("devices.json"));
+        Files.delete(data.data());
+
+        codes.answer(confirmation.waiting().requestId(), true, "d1", "laptop");
+
+        Answer failed = answer.get(5, TimeUnit.SECONDS);
+        assertThat(failed.status()).isEqualTo(500);
+        assertThat(failed.body()).isEqualTo("{\"error\":\"server_error\"}");
+        assertThat(issued.outcome()).isCompletedWithValue(new PairingOutcome.Failed());
+        assertThat(confirmation.ended().join().outcome()).isEqualTo("failed");
+    }
+
+    @Test
+    @Tag("PAIR-18")
+    void aNewDeviceThatGoesAwayEndsTheWaitWithoutADevice() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+        Confirmation confirmation;
+        try (Socket socket = new Socket("127.0.0.1", loopback.getLocalPort())) {
+            write(socket.getOutputStream(), loopback, List.of(), body(issued.code()));
+            confirmation = nextAsked();
+        }
+
+        assertThat(issued.outcome().get(5, TimeUnit.SECONDS)).isEqualTo(new PairingOutcome.Left());
+        assertThat(confirmation.ended().get(5, TimeUnit.SECONDS)).isEqualTo(new PairingHandler.Ended("left", "phone"));
+        assertThat(devices.devices(true)).hasSize(1);
+        assertThat(messages(java.util.logging.Level.INFO))
+                .containsExactly("Pairing ended without a device: phone from 127.0.0.1, the new device left");
+    }
+
+    @Test
+    @Tag("PAIR-22")
+    void aWaitingRequestOutlivesTheIdleTimeoutOfItsConnection() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        network.setIdleTimeout(300);
+        Issued issued = codes.issue("phone");
+        CompletableFuture<Answer> answer = pairLater(network, List.of(), issued.code());
+        Confirmation confirmation = nextAsked();
+
+        Thread.sleep(1000);
+        assertThat(answer).isNotDone();
+        assertThat(issued.outcome()).isNotDone();
+        codes.answer(confirmation.waiting().requestId(), true, "d1", "laptop");
+
+        assertThat(answer.get(5, TimeUnit.SECONDS).status()).isEqualTo(204);
+    }
+
+    @Test
+    @Tag("PAIR-17")
+    @Tag("PAIR-8")
+    void wrongCodesWhileAWaitIsOpenAreRefusedAndDoNotEndIt() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued issued = codes.issue("phone");
+        CompletableFuture<Answer> answer = pairLater(loopback, List.of(), issued.code());
+        Confirmation confirmation = nextAsked();
+
+        for (int i = 0; i < PairingCodes.ATTEMPTS + 1; i++) {
+            assertThat(pair(loopback, "000000").status()).isEqualTo(401);
+        }
+        assertThat(pair(loopback, issued.code()).status()).isEqualTo(401);
+
+        codes.answer(confirmation.waiting().requestId(), true, "d1", "laptop");
+        assertThat(answer.get(5, TimeUnit.SECONDS).status()).isEqualTo(204);
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    @Tag("PAIR-21")
+    @Tag("PAIR-10")
+    @Tag("LOG-2")
+    @Tag("LOG-4")
+    void aWaitIsLoggedOnceWhenItEndsWithoutTheCheckValue() throws Exception {
+        devices.add("laptop", Listener.LOOPBACK);
+        Issued first = codes.issue("phone");
+        CompletableFuture<Answer> confirmed = pairLater(loopback, List.of(), first.code());
+        Confirmation confirmation = nextAsked();
+        Thread.sleep(100);
+        assertThat(messages(java.util.logging.Level.INFO)).isEmpty();
+        codes.answer(confirmation.waiting().requestId(), true, "d1", "laptop");
+        confirmed.get(5, TimeUnit.SECONDS);
+
+        Issued second = codes.issue("tablet");
+        CompletableFuture<Answer> declined = pairLater(loopback, List.of(), second.code());
+        codes.answer(nextAsked().waiting().requestId(), false, "d1", "laptop");
+        declined.get(5, TimeUnit.SECONDS);
+
+        assertThat(messages(java.util.logging.Level.INFO)).containsExactly(
+                "Device paired: phone from 127.0.0.1, confirmed on laptop",
+                "Pairing ended without a device: tablet from 127.0.0.1, declined on laptop");
+        assertThat(allLogText()).doesNotContain(CHECK).doesNotContain(first.code()).doesNotContain(second.code());
+    }
+
+    @Test
     @Tag("PAIR-12")
     void refusalsOfPairAndDeviceAreNotCachedEither() throws Exception {
         codes.issue(null);
@@ -439,7 +683,7 @@ class PairingHandlerTest {
         };
 
         // Writing the registry blocks a thread, which Jetty must be told.
-        assertThat(new PairingHandler(nonBlocking, codes, devices, this::siteFor).getInvocationType())
+        assertThat(new PairingHandler(nonBlocking, codes, devices, this::siteFor, asked::add).getInvocationType())
                 .isEqualTo(org.eclipse.jetty.util.thread.Invocable.InvocationType.BLOCKING);
     }
 
@@ -651,7 +895,66 @@ class PairingHandlerTest {
     }
 
     private static String body(String code) {
-        return "{\"code\":\"" + code + "\"}";
+        return "{\"code\":\"" + code + "\",\"check\":\"" + CHECK + "\"}";
+    }
+
+    /** {@code POST /pair} with the right code from the page of {@code connector}, answered on another thread. */
+    private CompletableFuture<Answer> pairLater(ServerConnector connector, List<String> headers, String code) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return send(connector, "POST", "/pair", authority(connector), origin(connector), headers, body(code),
+                        20_000);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+    }
+
+    private Confirmation nextAsked() throws InterruptedException {
+        Confirmation confirmation = asked.poll(5, TimeUnit.SECONDS);
+        assertThat(confirmation).as("a request to confirm").isNotNull();
+        return confirmation;
+    }
+
+    private void write(OutputStream out, ServerConnector connector, List<String> headers, String body)
+            throws IOException {
+        out.write(request("POST", "/pair", authority(connector), origin(connector), headers, body)
+                .getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    private org.eclipse.jetty.server.Handler next() {
+        return new org.eclipse.jetty.server.Handler.Abstract() {
+            @Override
+            public boolean handle(org.eclipse.jetty.server.Request request, Response response, Callback callback) {
+                return false;
+            }
+        };
+    }
+
+    /** A clock the test moves by hand. */
+    private static final class MutableClock extends Clock {
+
+        private java.time.Instant now = java.time.Instant.now();
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public java.time.Instant instant() {
+            return now;
+        }
     }
 
     private Answer pair(ServerConnector connector, String code) throws IOException {
@@ -672,6 +975,22 @@ class PairingHandlerTest {
     /** Sends one raw request, so that Host and repeated headers are exactly as given; null headers are left out. */
     private static Answer send(ServerConnector connector, String method, String path, String host, String origin,
             List<String> headers, String body) throws IOException {
+        return send(connector, method, path, host, origin, headers, body, 5000);
+    }
+
+    private static Answer send(ServerConnector connector, String method, String path, String host, String origin,
+            List<String> headers, String body, int timeoutMillis) throws IOException {
+        try (Socket socket = new Socket("127.0.0.1", connector.getLocalPort())) {
+            socket.setSoTimeout(timeoutMillis);
+            socket.getOutputStream().write(request(method, path, host, origin, headers, body)
+                    .getBytes(StandardCharsets.UTF_8));
+            socket.getOutputStream().flush();
+            return Answer.parse(readUntilClosed(socket.getInputStream()));
+        }
+    }
+
+    private static String request(String method, String path, String host, String origin, List<String> headers,
+            String body) {
         StringBuilder request = new StringBuilder(method + " " + path + " HTTP/1.1\r\n");
         if (host != null) {
             request.append("Host: ").append(host).append("\r\n");
@@ -687,12 +1006,7 @@ class PairingHandlerTest {
         if (body != null) {
             request.append(body);
         }
-        try (Socket socket = new Socket("127.0.0.1", connector.getLocalPort())) {
-            socket.setSoTimeout(5000);
-            socket.getOutputStream().write(request.toString().getBytes(StandardCharsets.UTF_8));
-            socket.getOutputStream().flush();
-            return Answer.parse(readUntilClosed(socket.getInputStream()));
-        }
+        return request.toString();
     }
 
     private static String readUntilClosed(InputStream in) throws IOException {

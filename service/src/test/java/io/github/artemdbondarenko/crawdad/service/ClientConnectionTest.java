@@ -514,6 +514,34 @@ class ClientConnectionTest {
     }
 
     @Test
+    @Tag("MSG-23")
+    void anAnswerToConfirmCountsOnlyForARequestThisConnectionWasSent() {
+        List<String> answers = new CopyOnWriteArrayList<>();
+        NewChatMode newChats = Endpoints.safeModes(adapter);
+        FolderGate folder = Endpoints.trustedFolder();
+        connection = new ClientConnection(Endpoints.chats(adapter, newChats, folder, InstantSource.system(),
+                Runnable::run, SESSION), newChats, modeId -> Optional.empty(), folder,
+                Endpoints.device("d1", "laptop"), sent::add, (device, requestId, confirm) -> {
+                    answers.add(device.name() + " " + requestId + " " + confirm);
+                    return !requestId.equals("closed");
+                });
+        connection.open();
+        connection.send(new ProtocolMessage.PairingRequest("p1", "phone", "100.64.0.7", null, "KXRT", 281));
+        connection.send(new ProtocolMessage.PairingRequest("closed", "tablet", "100.64.0.8", null, "QWPZ", 100));
+        sent.clear();
+
+        connection.receive(ProtocolCodec.write(new ProtocolMessage.PairingAnswer("p2", true)));
+        connection.receive(ProtocolCodec.write(new ProtocolMessage.PairingAnswer("closed", false)));
+        connection.receive(ProtocolCodec.write(new ProtocolMessage.PairingAnswer("p1", true)));
+
+        // A request it was never sent goes no further; one that is closed is told so.
+        assertThat(answers).containsExactly("laptop closed false", "laptop p1 true");
+        assertThat(received()).containsExactly(
+                new ProtocolMessage.Error(null, "The request to confirm a new device is closed"),
+                new ProtocolMessage.Error(null, "The request to confirm a new device is closed"));
+    }
+
+    @Test
     @Tag("MSG-8")
     void reportsAMessageOnlyTheServiceMaySend() {
         open(true);

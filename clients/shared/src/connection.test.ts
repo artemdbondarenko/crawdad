@@ -2270,3 +2270,127 @@ describe("several chats", () => {
     expect(connection.conversation.returned).toEqual({ id: 2, text: "two" });
   });
 });
+
+describe("confirming a new device", () => {
+  const request: ProtocolMessage = {
+    type: "pairing.request",
+    request_id: "p1",
+    name: "Chrome on Android",
+    address: "100.64.0.7",
+    user_agent: "Mozilla/5.0 \\x07",
+    check: "KXRT",
+    expires_in: 281,
+  };
+  const NOW = Date.parse("2026-12-23T10:00:00Z");
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("UI-52: shows the request with what the new device sent, its address apart and when it ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const { socket, connection } = await connected();
+
+    socket.receive(request);
+
+    expect(connection.conversation.pairingRequest).toEqual({
+      requestId: "p1",
+      name: "Chrome on Android",
+      address: "100.64.0.7",
+      userAgent: "Mozilla/5.0 \\x07",
+      check: "KXRT",
+      endsAt: NOW + 281_000,
+      state: "open",
+    });
+    // The chat goes on as it was.
+    expect(connection.conversation.canSend).toBe(true);
+  });
+
+  it("UI-53, MSG-23: an answer goes once, and the closing names the device that decided", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(request);
+
+    expect(connection.answerPairing("p2", true)).toBe(false);
+    expect(connection.answerPairing("p1", true)).toBe(true);
+    expect(connection.answerPairing("p1", false)).toBe(false);
+    expect(socket.sent.at(-1)).toEqual({ type: "pairing.answer", request_id: "p1", confirm: true });
+    expect(connection.conversation.pairingRequest?.state).toBe("answered");
+
+    socket.receive({
+      type: "pairing.closed",
+      request_id: "p1",
+      outcome: "confirmed",
+      device: "laptop",
+    });
+
+    expect(connection.conversation.pairingRequest).toMatchObject({
+      state: "closed",
+      outcome: "confirmed",
+      device: "laptop",
+    });
+  });
+
+  it("UI-53: a closing of another request changes nothing, and one without a device names none", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(request);
+
+    socket.receive({ type: "pairing.closed", request_id: "p0", outcome: "expired" });
+    expect(connection.conversation.pairingRequest?.state).toBe("open");
+
+    socket.receive({ type: "pairing.closed", request_id: "p1", outcome: "left" });
+    expect(connection.conversation.pairingRequest).toMatchObject({
+      state: "closed",
+      outcome: "left",
+    });
+    expect(connection.conversation.pairingRequest?.device).toBeUndefined();
+    expect(connection.answerPairing("p1", true)).toBe(false);
+  });
+
+  it("UI-53: an answer the service rejects closes the request without an entry in the chat", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(request);
+    connection.answerPairing("p1", false);
+
+    socket.receive({ type: "error", message: "The request to confirm a new device is closed" });
+
+    expect(connection.conversation.pairingRequest).toMatchObject({
+      state: "closed",
+      outcome: "refused",
+    });
+    expect(connection.conversation.entries.filter((entry) => entry.kind === "error")).toEqual([]);
+  });
+
+  it("MSG-22: a request of a connection that is gone is not shown after the reconnect", async () => {
+    const { socket, connection, timers } = await connected();
+    socket.receive(request);
+
+    socket.drop();
+    await timers.fire();
+
+    expect(connection.conversation.pairingRequest).toBeUndefined();
+    expect(connection.answerPairing("p1", true)).toBe(false);
+  });
+
+  it("UI-54: shows each notice of a paired device as a new one", async () => {
+    const { socket, connection } = await connected();
+    const notice: ProtocolMessage = {
+      type: "pairing.notice",
+      name: "phone",
+      address: "100.64.0.7",
+      at: "2026-12-23T10:00:05Z",
+    };
+
+    socket.receive(notice);
+    const first = connection.conversation.pairingNotice;
+    socket.receive(notice);
+    const second = connection.conversation.pairingNotice;
+
+    expect(first).toMatchObject({
+      name: "phone",
+      address: "100.64.0.7",
+      at: "2026-12-23T10:00:05Z",
+    });
+    expect(second?.id).not.toBe(first?.id);
+  });
+});

@@ -32,6 +32,7 @@
                 "pairing"
               ],
               "chat": [
+                "pairing-request",
                 "conversation"
               ]
             }

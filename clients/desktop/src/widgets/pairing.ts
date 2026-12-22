@@ -1,10 +1,14 @@
-import { pairDevice, pairingCodeFromHash, type Conversation } from "@crawdad/shared";
+import { newCheck, pairDevice, pairingCodeFromHash, type Conversation } from "@crawdad/shared";
 import { PAIRING_STATES, Widget, type WidgetContext } from "./widget";
+
+/** How long an answer may take before the page shows that it waits for a confirmation (`SCREEN-7`). */
+const WAITING_SCREEN_AFTER_MS = 1000;
 
 /**
  * `pairing`: the code field, the button and the error line (`SCREEN-1`). A `#pair=<code>` link only
  * fills the code field and is removed from the address; the code is sent when the owner presses the
- * button. After pairing, the page loads again.
+ * button, with a new check value. When the answer takes longer than a second, the waiting screen shows
+ * the check value until it comes. After pairing, the page loads again.
  */
 export class PairingWidget extends Widget {
   private readonly form = this.ownerDocument.createElement("form");
@@ -33,7 +37,27 @@ export class PairingWidget extends Widget {
     error.dataset["role"] = "pairing-error";
     error.setAttribute("role", "alert");
 
-    form.append(hint, code, button, error);
+    const wait = doc.createElement("div");
+    wait.dataset["role"] = "pairing-wait";
+    wait.hidden = true;
+    const checkLine = doc.createElement("p");
+    const check = doc.createElement("strong");
+    check.dataset["role"] = "pairing-check";
+    checkLine.append("Check value: ", check);
+    const waitText = doc.createElement("p");
+    waitText.textContent =
+      "Confirm this device in Crawdad open on a paired device, if it shows the same check value." +
+      " The wait lasts at most five minutes from when crawdad pair gave the code.";
+    wait.append(checkLine, waitText);
+
+    form.append(hint, code, button, wait, error);
+
+    const showWait = (waiting: boolean): void => {
+      wait.hidden = !waiting;
+      hint.hidden = waiting;
+      code.hidden = waiting;
+      button.hidden = waiting;
+    };
 
     const view = doc.defaultView;
     const linked = view ? pairingCodeFromHash(view.location.hash) : undefined;
@@ -53,7 +77,12 @@ export class PairingWidget extends Widget {
       }
       error.textContent = "";
       button.disabled = true;
-      void pairDevice(entered, fetch).then((result) => {
+      const value = newCheck();
+      check.textContent = value;
+      const waiting = setTimeout(() => showWait(true), WAITING_SCREEN_AFTER_MS);
+      void pairDevice(entered, value, fetch).then((result) => {
+        clearTimeout(waiting);
+        showWait(false);
         button.disabled = false;
         if (result.paired) {
           // SCREEN-4, UIPKG-4: the page loads again with the key, takes the owner's UI package and

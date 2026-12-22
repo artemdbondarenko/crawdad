@@ -13,6 +13,7 @@ import { Dictation, type DictationState } from "./dictation";
 import { MicrophoneError, type Microphone, type MicrophoneEvents } from "./microphone";
 
 class FakeConnection implements ChatConnection {
+  readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,

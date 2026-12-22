@@ -840,7 +840,7 @@ class CrawdadServerTest {
 
         HttpResponse<String> paired = HTTP.send(HttpRequest.newBuilder(address.resolve("/pair"))
                 .header("Origin", "http://127.0.0.1:" + port)
-                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + codes.issue("laptop").code() + "\"}"))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + codes.issue("laptop").code() + "\",\"check\":\"KXRT\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
 
         assertThat(paired.statusCode()).isEqualTo(204);
@@ -877,7 +877,7 @@ class CrawdadServerTest {
 
         HttpResponse<String> paired = https.send(HttpRequest.newBuilder(network.resolve("/pair"))
                 .header("Origin", "https://" + network.getAuthority())
-                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + codes.issue("phone").code() + "\"}"))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + codes.issue("phone").code() + "\",\"check\":\"KXRT\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
 
         assertThat(paired.statusCode()).isEqualTo(204);

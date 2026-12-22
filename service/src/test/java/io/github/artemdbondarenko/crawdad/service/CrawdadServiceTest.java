@@ -108,7 +108,7 @@ class CrawdadServiceTest {
             HttpResponse<String> paired = HTTP.send(HttpRequest.newBuilder(server.address().resolve("/pair"))
                     .header("Origin", "http://" + server.address().getAuthority())
                     .header("User-Agent", "crawdad-test")
-                    .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + code.group(1) + "\"}"))
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + code.group(1) + "\",\"check\":\"KXRT\"}"))
                     .build(), HttpResponse.BodyHandlers.ofString());
             assertThat(paired.statusCode()).isEqualTo(204);
 
@@ -210,7 +210,7 @@ class CrawdadServiceTest {
 
         HttpResponse<String> refused = HTTP.send(HttpRequest.newBuilder(server.address().resolve("/pair"))
                 .header("Origin", "http://" + server.address().getAuthority())
-                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + code + "\"}"))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + code + "\",\"check\":\"KXRT\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(refused.statusCode()).isEqualTo(401);
         assertThat(refused.body()).isEqualTo("{\"error\":\"invalid_code\"}");

@@ -11,6 +11,8 @@ import type {
   FolderTrustPage,
   Mode,
   NoteEntry,
+  PairingAnswer,
+  PairingClosed,
   ServiceReady,
   SessionClose,
   SessionHistory,
@@ -197,6 +199,35 @@ export interface TrustQuestion {
   problem?: string;
 }
 
+/** The error the service answers an answer to a request to confirm a new device with when the wait is over. */
+export const PAIRING_CLOSED_ERROR = "The request to confirm a new device is closed";
+
+/** A request to confirm a new device (`UI-52`, `UI-53`). Name, `User-Agent` and check come from that device. */
+export interface PairingRequestView {
+  requestId: string;
+  name: string;
+  /** Where the service saw the new device come from. */
+  address: string;
+  userAgent: string | null;
+  check: string;
+  /** When the time left runs out, as `Date.now()` counts. */
+  endsAt: number;
+  /** `answered` once this client sent its answer; `closed` once the wait is over. */
+  state: "open" | "answered" | "closed";
+  /** How the wait ended, once closed; `refused` when the service did not take the answer of this client. */
+  outcome?: PairingClosed["outcome"] | "refused";
+  /** The device that confirmed or declined. */
+  device?: string;
+}
+
+/** That a device was paired (`UI-54`); `id` tells two notices apart. */
+export interface PairingNoticeView {
+  id: number;
+  name: string;
+  address: string;
+  at: string;
+}
+
 /** Everything a client shows; a new object on every change. */
 export interface Conversation {
   state: ConnectionState;
@@ -220,6 +251,10 @@ export interface Conversation {
   hasOlder?: true;
   /** The version of the Markdown of answers, as the last `service.ready` said; absent before it (`MD-19`). */
   markdownVersion?: string;
+  /** The last request to confirm a new device this connection got, whichever chat is shown. */
+  pairingRequest?: PairingRequestView;
+  /** The last notice that a device was paired. */
+  pairingNotice?: PairingNoticeView;
 }
 
 /** Where the page came from, such as `location`. */
@@ -357,6 +392,9 @@ export class ServiceConnection {
     void this.checkAndConnect(this.run);
   }
 
+  private pairingRequest: PairingRequestView | undefined;
+  private pairingNotice: PairingNoticeView | undefined;
+
   get conversation(): Conversation {
     const conversation: Conversation = {
       state: this.state,
@@ -381,6 +419,8 @@ export class ServiceConnection {
     }
     if (this.chat.returned) conversation.returned = this.chat.returned;
     if (this.markdownVersion !== undefined) conversation.markdownVersion = this.markdownVersion;
+    if (this.pairingRequest) conversation.pairingRequest = { ...this.pairingRequest };
+    if (this.pairingNotice) conversation.pairingNotice = { ...this.pairingNotice };
     if (this.state === "connected" && !this.chat.opening && this.chat.before !== null) {
       conversation.hasOlder = true;
     }
@@ -516,6 +556,26 @@ export class ServiceConnection {
     return true;
   }
 
+  /**
+   * Confirms or declines the new device of the open request `requestId` (`UI-53`); the request is then
+   * `answered`. False, and nothing sent, when that request is not open or the connection is not.
+   */
+  answerPairing(requestId: string, confirm: boolean): boolean {
+    const request = this.pairingRequest;
+    if (
+      request?.requestId !== requestId ||
+      request.state !== "open" ||
+      this.state !== "connected"
+    ) {
+      return false;
+    }
+    const message: PairingAnswer = { type: "pairing.answer", request_id: requestId, confirm };
+    this.socket?.send(JSON.stringify(message));
+    request.state = "answered";
+    this.changed();
+    return true;
+  }
+
   /** Sends `turn.stop` (`UI-15`); false, and nothing sent, when **Stop** is not shown. */
   stop(): boolean {
     if (!this.conversation.canStop || this.chat.sessionId === undefined) return false;
@@ -642,6 +702,9 @@ export class ServiceConnection {
 
   private closed(code: number, run: number): void {
     this.socket = undefined;
+    // Its wait is not told to the next connection (MSG-22); one that is over stays to be read.
+    if (this.pairingRequest && this.pairingRequest.state !== "closed")
+      this.pairingRequest = undefined;
     if (this.chat.draftId !== undefined) {
       this.chat.entries.push({ kind: "error", text: FIRST_TEXT_LOST });
       this.chat.draftId = undefined;
@@ -762,8 +825,44 @@ export class ServiceConnection {
         if (request?.state === "open") request.state = "closed";
         break;
       }
+      case "pairing.request":
+        this.pairingRequest = {
+          requestId: message.request_id,
+          name: message.name,
+          address: message.address,
+          userAgent: message.user_agent,
+          check: message.check,
+          endsAt: Date.now() + message.expires_in * 1000,
+          state: "open",
+        };
+        break;
+      case "pairing.closed": {
+        const request = this.pairingRequest;
+        if (request?.requestId !== message.request_id) return;
+        request.state = "closed";
+        request.outcome = message.outcome;
+        if (message.device !== undefined) request.device = message.device;
+        break;
+      }
+      case "pairing.notice":
+        this.pairingNotice = {
+          id: (this.pairingNotice?.id ?? 0) + 1,
+          name: message.name,
+          address: message.address,
+          at: message.at,
+        };
+        break;
       case "error": {
         const ofNoChat = message.session_id === undefined && message.draft_id === undefined;
+        if (
+          ofNoChat &&
+          message.message === PAIRING_CLOSED_ERROR &&
+          this.pairingRequest?.state === "answered"
+        ) {
+          this.pairingRequest.state = "closed";
+          this.pairingRequest.outcome = "refused";
+          break;
+        }
         if (ofNoChat && this.trustRequests.length > 0) {
           this.trustFailed(message.message);
           break;

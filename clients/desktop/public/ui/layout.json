@@ -20,7 +20,7 @@
             "slot": "main",
             "screens": {
               "pairing": ["pairing"],
-              "chat": ["conversation"]
+              "chat": ["pairing-request", "conversation"]
             }
           },
           {

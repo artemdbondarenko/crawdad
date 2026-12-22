@@ -35,6 +35,9 @@ final class ClientConnection implements ChatClient {
     private final FolderGate folder;
     private final Device device;
     private final Consumer<String> send;
+    private final PairingAnswers pairingAnswers;
+    /** The requests to confirm a new device this client was sent; guarded by {@code this}. */
+    private final Set<String> pairingShown = new HashSet<>();
     /** Every request for approval this client was sent while it was open; guarded by {@code this}. */
     private final Set<Request> shown = new HashSet<>();
     /** What the owner was asked last; only the thread of the questions uses it. */
@@ -46,12 +49,27 @@ final class ClientConnection implements ChatClient {
 
     private record Request(String sessionId, String requestId) {}
 
+    /** Where the answers of a client to a request to confirm a new device go. */
+    @FunctionalInterface
+    interface PairingAnswers {
+
+        /** Whether the answer of {@code device} counted: the wait is open and the device is active now. */
+        boolean answer(Device device, String requestId, boolean confirm);
+    }
+
     /**
      * {@code setNewChatMode} sets the mode of a new chat for the device of the connection and returns why it did
      * not, if so; {@code send} delivers one text frame to the client.
      */
     ClientConnection(Chats chats, NewChatMode newChats, Function<String, Optional<String>> setNewChatMode,
             FolderGate folder, Device device, Consumer<String> send) {
+        this(chats, newChats, setNewChatMode, folder, device, send, (answering, requestId, confirm) -> false);
+    }
+
+    /** As the other constructor; {@code pairingAnswers} takes the answers to requests to confirm a new device. */
+    ClientConnection(Chats chats, NewChatMode newChats, Function<String, Optional<String>> setNewChatMode,
+            FolderGate folder, Device device, Consumer<String> send, PairingAnswers pairingAnswers) {
+        this.pairingAnswers = pairingAnswers;
         this.chats = chats;
         this.newChats = newChats;
         this.setNewChatMode = setNewChatMode;
@@ -164,8 +182,17 @@ final class ClientConnection implements ChatClient {
             case ProtocolMessage.FolderTrustGet get -> questions.accept(() -> ask(get.cursor()));
             case ProtocolMessage.FolderTrustGive give -> questions.accept(
                     () -> folder.give(give, device).ifPresent(this::sendErrorOfNoChat));
+            case ProtocolMessage.PairingAnswer answer -> {
+                if (!wasShown(answer) || !pairingAnswers.answer(device, answer.requestId(), answer.confirm())) {
+                    sendErrorOfNoChat("The request to confirm a new device is closed");
+                }
+            }
             default -> send(ProtocolCodec.refusal(text, "Only the service sends this message"));
         }
+    }
+
+    private synchronized boolean wasShown(ProtocolMessage.PairingAnswer answer) {
+        return pairingShown.contains(answer.requestId());
     }
 
     private synchronized boolean wasShown(ProtocolMessage.ApprovalAnswer answer) {
@@ -199,7 +226,9 @@ final class ClientConnection implements ChatClient {
         if (ended) {
             return;
         }
-        if (message instanceof ProtocolMessage.AgentApprovalRequest request) {
+        if (message instanceof ProtocolMessage.PairingRequest request) {
+            pairingShown.add(request.requestId());
+        } else if (message instanceof ProtocolMessage.AgentApprovalRequest request) {
             shown.add(new Request(request.sessionId(), request.requestId()));
         } else if (message instanceof ProtocolMessage.SessionHistoryPage page) {
             page.entries().stream()

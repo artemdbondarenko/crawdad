@@ -181,6 +181,10 @@ public final class Cli {
      * Asks for a code, prints it with the links and, with a network address, a QR code, then waits for how
      * it ends. The request side stays open while waiting: the socket takes its end as Ctrl+C.
      */
+    /** How to make the next device the first one again (FILE-6). */
+    private static final String RESET = "To start over, stop Crawdad, delete devices.json from its data directory and"
+            + " start it again; the next device is paired without a confirmation.";
+
     private int pair(String name) throws UnexpectedAnswerException, UnreachableSocketException {
         ObjectNode request = request("pair");
         if (name != null) {
@@ -199,6 +203,15 @@ public final class Cli {
             // No code yet: the service closed the connection without an answer (CMD-4), not after it (PAIRCMD-3).
             if (first == null) {
                 return lostConnection();
+            }
+            if ("pairing_pending".equals(text(first, "error"))) {
+                err.println("A confirmation of a new device is awaited already: confirm or decline it in a Crawdad"
+                        + " client of a paired device, or wait until its code expires.");
+                return FAILED;
+            }
+            if ("no_confirmer".equals(text(first, "error"))) {
+                err.println("No paired device is left to confirm a new one. " + RESET);
+                return FAILED;
             }
             if ("invalid_name".equals(text(first, "error"))) {
                 err.println("The device name must be 1 to " + ControlSocket.MAX_NAME_LENGTH
@@ -229,7 +242,17 @@ public final class Cli {
                 out.println("On another device, scan the code or open: " + LogText.safe(link));
             }
             out.println("Waiting for the code to be used; Ctrl+C stops waiting and the code stays valid.");
-            return outcome(connection.next());
+            JsonNode line = connection.next();
+            JsonNode waiting = line == null ? null : line.get("waiting");
+            if (waiting != null) {
+                String address = text(waiting, "address");
+                out.println("A device at " + LogText.safe(address == null ? "an unknown address" : address)
+                        + " entered the code. Confirm it in a Crawdad client open now on a paired device;");
+                out.println("a client page opened before the service was updated shows the request only after a"
+                        + " reload.");
+                line = connection.next();
+            }
+            return outcome(line);
         } catch (IOException e) {
             return stopped();
         }
@@ -255,6 +278,16 @@ public final class Cli {
             err.println("The code was replaced by a newer pair command.");
         } else if (line.has("failed")) {
             err.println("Pairing failed: the service could not save the device; see the service log");
+        } else if (line.has("declined")) {
+            String device = text(line.get("declined"), "device");
+            err.println("The new device was declined on " + LogText.safe(device == null ? "a paired device" : device)
+                    + ".");
+        } else if (line.has("unconfirmed")) {
+            err.println("The new device was not confirmed in time; run pair again for a new code.");
+        } else if (line.has("left")) {
+            err.println("The new device left before it was confirmed; the code is used up, run pair again.");
+        } else if (line.has("no_confirmer")) {
+            err.println("No paired device is left to confirm the new one. " + RESET);
         } else {
             throw new UnexpectedAnswerException(line);
         }

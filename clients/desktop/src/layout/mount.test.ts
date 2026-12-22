@@ -7,6 +7,7 @@ import { mountPage } from "./mount";
 
 /** A connection whose conversation the test sets. */
 class FakeConnection implements ChatConnection {
+  readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,

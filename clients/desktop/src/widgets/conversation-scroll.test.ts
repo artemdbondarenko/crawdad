@@ -8,6 +8,7 @@ const yes = (): boolean => true;
 
 /** Plays the connection: the page only listens to it here. */
 class FakeConnection implements ChatConnection {
+  readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,

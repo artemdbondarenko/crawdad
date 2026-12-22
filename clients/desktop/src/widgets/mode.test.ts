@@ -53,6 +53,10 @@ class FakeConnection implements ChatConnection {
   send(): boolean {
     return true;
   }
+  answerPairing(): boolean {
+    return true;
+  }
+
   start(): void {}
   stop(): boolean {
     return true;
