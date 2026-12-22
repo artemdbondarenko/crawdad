@@ -22,10 +22,26 @@ export type MarkdownInline =
   /** `href` is the serialized address, the one shown and the one opened (`MD-10`). */
   | { kind: "link"; href: string; children: MarkdownInline[] };
 
+/** A fenced block of code (`MD-7`). */
+export interface CodeBlock {
+  kind: "code";
+  /** The lines, joined; it ends with a line break only when the last line is blank, `"\n"` being one blank line. */
+  text: string;
+  /** The first word of the info string as it is written; what else stands there is not kept. */
+  language?: string;
+  /** Whether its closing fence is there. */
+  closed: boolean;
+  /**
+   * Whether no more text can change it: its closing fence has its line break, or something else follows. The end
+   * of the answer ends it too, which only the caller knows.
+   */
+  ended: boolean;
+}
+
 export type MarkdownBlock =
   | { kind: "paragraph"; children: MarkdownInline[] }
   | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; children: MarkdownInline[] }
-  | { kind: "code"; text: string }
+  | CodeBlock
   | { kind: "quote"; children: MarkdownBlock[] }
   | { kind: "list"; ordered: boolean; start: number; items: MarkdownBlock[][] };
 
@@ -81,11 +97,23 @@ export function parseAnswer(
   if (version === undefined || !MARKDOWN_VERSIONS.includes(version)) return undefined;
   if (new TextEncoder().encode(text).length > MAX_BYTES) return undefined;
   try {
-    return blocks(marked.lexer(text), 0);
+    const tree = blocks(marked.lexer(text), 0);
+    const last = lastBlock(tree);
+    // A fence without a line break may still get longer, or turn out to be a line of the code.
+    if (last?.kind === "code") last.ended = last.closed && /[\n\r]$/.test(text);
+    return tree;
   } catch {
     // Text that the lexer cannot take, such as nesting too deep for the stack, is shown as it is.
     return undefined;
   }
+}
+
+/** The block at the very end of the text, inside the quotes and lists that end there. */
+function lastBlock(tree: readonly MarkdownBlock[]): MarkdownBlock | undefined {
+  const last = tree.at(-1);
+  const inside =
+    last?.kind === "quote" ? last.children : last?.kind === "list" ? last.items.at(-1) : undefined;
+  return inside?.length ? lastBlock(inside) : last;
 }
 
 /** A destination as the address of a link, serialized, or `undefined` when it stays text (`MD-9`). */
@@ -120,7 +148,7 @@ function blocks(tokens: readonly Token[], depth: number): MarkdownBlock[] {
           { kind: "heading", level: token.depth, children: inlines(token.tokens ?? [], token.raw) },
         ];
       case "code":
-        return [{ kind: "code", text: token.text }];
+        return [codeBlock(token as Tokens.Code)];
       case "blockquote":
         if (depth >= MAX_DEPTH) return [textBlock(token.raw)];
         return [{ kind: "quote", children: blocks(token.tokens ?? [], depth + 1) }];
@@ -135,6 +163,17 @@ function blocks(tokens: readonly Token[], depth: number): MarkdownBlock[] {
         return [textBlock(token.raw)];
     }
   });
+}
+
+/** `ended` is right for every block but the last one of the text, which `parseAnswer` corrects. */
+function codeBlock({ raw, text, lang = "" }: Tokens.Code): CodeBlock {
+  const [language] = /[^\p{White_Space}]+/u.exec(lang) ?? [];
+  const lines = raw.replace(/\n+$/, "").split("\n");
+  const fence = /^ {0,3}(`+|~+)/.exec(lines[0] ?? "")?.[1] ?? "";
+  // The same line that `marked` takes for the closing fence.
+  const [, closing = ""] = /^ {0,3}([`~]+) *$/.exec(lines.at(-1) ?? "") ?? [];
+  const closed = lines.length > 1 && closing.startsWith(fence);
+  return { kind: "code", text, ...(language && { language }), closed, ended: true };
 }
 
 /** The marker that would open a level past the limit is text; what follows it is read as a paragraph (`MD-13`). */

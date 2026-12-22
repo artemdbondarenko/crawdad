@@ -81,6 +81,7 @@ export {
   MARKDOWN_VERSIONS,
   parseAnswer,
   webAddress,
+  type CodeBlock,
   type MarkdownBlock,
   type MarkdownInline,
 } from "./markdown";

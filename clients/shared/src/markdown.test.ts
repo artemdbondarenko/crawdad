@@ -5,6 +5,7 @@ import {
   MARKDOWN_VERSIONS,
   parseAnswer,
   webAddress,
+  type CodeBlock,
   type MarkdownBlock,
   type MarkdownInline,
 } from "./markdown";
@@ -98,7 +99,7 @@ const EXAMPLES: Record<string, MarkdownBlock[]> = {
     },
   ],
   "2) second": [{ kind: "list", ordered: true, start: 2, items: [[paragraph(text("second"))]] }],
-  "```sh\nls\n```": [{ kind: "code", text: "ls" }],
+  "```sh\nls\n```": [{ kind: "code", text: "ls", language: "sh", closed: true, ended: false }],
   "line one\nline two": [paragraph(text("line one\nline two"))],
   "Title\n---": [paragraph(text("Title\n---"))],
   "    indented": [paragraph(text("    indented"))],
@@ -317,13 +318,100 @@ describe("text", () => {
       { kind: "quote", children: [paragraph(text("c"))] },
       { kind: "list", ordered: false, start: 1, items: [[paragraph(text("d"))]] },
       { kind: "list", ordered: true, start: 1, items: [[paragraph(text("e"))]] },
-      { kind: "code", text: "f" },
+      { kind: "code", text: "f", closed: true, ended: false },
     ]);
   });
 
   it("MD-7: a code block holds its lines as they are, with nothing recognised inside", () => {
     expect(parse("~~~\n  *x* <b>\n\n[a](https://e.example/)\n~~~")).toEqual([
-      { kind: "code", text: "  *x* <b>\n\n[a](https://e.example/)" },
+      {
+        kind: "code",
+        text: "  *x* <b>\n\n[a](https://e.example/)",
+        closed: true,
+        ended: false,
+      },
+    ]);
+  });
+});
+
+/** Every fenced block of a parse, wherever it is. */
+function codes(blocks: readonly MarkdownBlock[]): CodeBlock[] {
+  return blocks.flatMap((block) => {
+    if (block.kind === "code") return [block];
+    if (block.kind === "quote") return codes(block.children);
+    return block.kind === "list" ? block.items.flatMap(codes) : [];
+  });
+}
+
+describe("the language of a block of code", () => {
+  for (const [info, language] of [
+    ["js", "js"],
+    ["  C++ title=a.cpp", "C++"],
+    ["js\u00a0evil", "js"],
+    ["js\u2003evil", "js"],
+    ["js\u0085evil", "js"],
+    ["js\tevil", "js"],
+    ["\u3164", "\u3164"],
+    ["<b>x</b> y", "<b>x</b>"],
+    ["", undefined],
+    ["  ", undefined],
+  ] as const) {
+    it(`MD-7: ${JSON.stringify(info)} names ${JSON.stringify(language)}`, () => {
+      const [code] = codes(parse(`~~~${info}\nx\n~~~\n`));
+      expect(code?.language).toBe(language);
+      // What stands after the word is not kept anywhere.
+      expect(JSON.stringify(code)).not.toMatch(/evil|title/);
+    });
+  }
+
+  it("MD-7: a block without a word has no language at all", () => {
+    expect(codes(parse("```\nx\n```\n"))[0]).not.toHaveProperty("language");
+  });
+});
+
+describe("the end of a block of code", () => {
+  /** Of the first block: its text, whether its closing fence is there and whether it has ended. */
+  for (const [answer, text, closed, ended] of [
+    ["```\na\n```\n", "a", true, true],
+    ["```\na\n```", "a", true, false],
+    ["```\na\n```  \n", "a", true, true],
+    ["```\na\n", "a", false, false],
+    ["```\na\n``", "a\n``", false, false],
+    ["```", "", false, false],
+    ["```\n", "", false, false],
+    ["```\n```\n", "", true, true],
+    ["```\n\n```\n", "\n", true, true],
+    ["```\na\n\n```\n", "a\n\n", true, true],
+    ["```\na\n\n\n```\n", "a\n\n\n", true, true],
+    ["````\na\n```\nb\n````\n", "a\n```\nb", true, true],
+    ["````\na\n```\n", "a\n```", false, false],
+    ["```\na\n`````\n", "a", true, true],
+    ["~~~\na\n```\n", "a\n```", false, false],
+    ["```\na\n```\nb", "a", true, true],
+    ["```\na\n```\n```\nb", "a", true, true],
+    ["```\na\n```\n- ", "a", true, true],
+    ["   ```\n   a\n   ```\n", "a", true, true],
+    ["> ```\n> a\n> ```\n", "a", true, true],
+    ["> ```\n> a\n> ```", "a", true, false],
+    ["> ```\n> a\n", "a", false, false],
+    ["> ```\n> a\n\nb", "a", false, true],
+    ["- ```\n  a\n  ```\n", "a", true, true],
+    ["- ```\n  a\n  ```", "a", true, false],
+    ["- ```\n  a\n- b", "a", false, true],
+    ["1. > ```\n   > a\n   > ```\n", "a", true, true],
+    ["```\r\na\r\n```\r\n", "a", true, true],
+  ] as const) {
+    it(`MD-7, UI-49: ${JSON.stringify(answer)}`, () => {
+      expect(codes(parse(answer))[0]).toEqual({ kind: "code", text, closed, ended });
+    });
+  }
+
+  it("UI-49: only the last block of a text can still grow", () => {
+    const all = codes(parse("```\na\n```\n\n> ```\n> b\n\n- ```\n  c"));
+    expect(all.map(({ text, ended }) => [text, ended])).toEqual([
+      ["a", true],
+      ["b", true],
+      ["c", false],
     ]);
   });
 });
@@ -379,7 +467,7 @@ describe("an answer under way", () => {
   it("MD-21, MD-7: a code block that is not closed yet is already code", () => {
     expect(parse("text\n```sh\nls")).toEqual([
       paragraph(text("text")),
-      { kind: "code", text: "ls" },
+      { kind: "code", text: "ls", language: "sh", closed: false, ended: false },
     ]);
   });
 });
