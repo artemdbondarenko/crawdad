@@ -303,7 +303,7 @@ describe("the language", () => {
   ];
 
   for (const [word, title, added] of [
-    ["", "Plain text", []],
+    ["", "Java", []],
     ["TS", "TypeScript", []],
     ["java title=x", "Java", []],
     ["rust", "rust", ["rust"]],
@@ -351,6 +351,42 @@ describe("the language", () => {
     expect(first?.selectedOptions[0]?.text).toBe("Plain text");
     expect(second?.selectedOptions[0]?.text).toBe("Java");
     expect(tokens()).toEqual(["keyword class", "name B"]);
+  });
+
+  it("UI-44, UI-49: a language that nobody named is guessed once the block has ended", () => {
+    show("```\nconst a = 1;", "growing");
+    highlight();
+    expect(chosen()).toBe("Plain text");
+    expect(tokens()).toEqual([]);
+    show("```\nconst a = 1;\nlet b: string;\n```\n", "growing");
+    expect(chosen()).toBe("TypeScript");
+    expect(titles()).toEqual(KNOWN);
+    highlight();
+    expect(tokens()).toContain("keyword const");
+    expect(code()).toBe("const a = 1;\nlet b: string;");
+  });
+
+  it("UI-44: a block without signs of a language is Plain text, and so is one with a word that says so", () => {
+    show("```\nHello, world\n```\n\n```text\nconst a = 1;\n```\n");
+    for (const each of all("code-language") as HTMLSelectElement[]) {
+      expect(each.selectedOptions[0]?.text).toBe("Plain text");
+    }
+  });
+
+  it("UI-44: the choice of the owner stays when the block ends and has a guess", () => {
+    show("```\nconst a = 1;", "growing");
+    choose("Python");
+    show("```\nconst a = 1;\n```\n");
+    expect(chosen()).toBe("Python");
+  });
+
+  it("UI-44: other code in the same block gets a guess of its own", () => {
+    show("```\nconst a = 1;\n```\n");
+    expect(chosen()).toBe("JavaScript");
+    show("```\ndef f():\n```\n");
+    expect(chosen()).toBe("Python");
+    show("```\nHello\n```\n");
+    expect(chosen()).toBe("Plain text");
   });
 
   it("UI-44: a word that is still arriving names its language once it is whole", () => {

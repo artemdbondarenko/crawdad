@@ -1033,4 +1033,3 @@ an entry in the client's table of languages.
 |---|---|---|
 | `MSG-3`, `UI-28`, `UI-55` | A mode has no `hides_paths`, and there is no reason `keys_unprotected`; the client says nothing about device keys. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
 | `UI-29` | The warning has no line about device keys. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
-| `UI-44` | The language of a block that the agent did not name is not guessed: it is **Plain text**. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
