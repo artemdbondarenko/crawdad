@@ -1,0 +1,89 @@
+import { examineCode, type CodePiece, type ExaminedCode } from "./invisible";
+import { place, same, setText } from "./place";
+import { mark } from "./widgets/marks";
+
+/** The pieces of a code as nodes in an element; pieces that did not change stay on the page (`UI-49`). */
+class ShownPieces {
+  private shown: Array<{ piece: CodePiece; node: Node }> = [];
+
+  constructor(readonly element: HTMLElement) {}
+
+  update(pieces: readonly CodePiece[]): void {
+    this.shown = pieces.map((piece, index) => {
+      const before = this.shown[index];
+      if (before && same(before.piece, piece)) return before;
+      if (before?.node instanceof Text && piece.kind === "text") {
+        setText(before.node, piece.text);
+        return { piece, node: before.node };
+      }
+      return { piece, node: this.build(piece) };
+    });
+    place(
+      this.element,
+      this.shown.map(({ node }) => node),
+    );
+  }
+
+  private build(piece: CodePiece): Node {
+    const doc = this.element.ownerDocument;
+    return piece.kind === "text"
+      ? doc.createTextNode(piece.text)
+      : mark(doc, "invisible", piece.label);
+  }
+}
+
+/**
+ * The code itself: its text, with marks in place of what cannot be seen (`UI-46`). In a long block each line is an
+ * element of its own, which the CSS numbers (`UI-51`): the numbers are no part of the page, so nobody copies them.
+ */
+export class ShownCode {
+  readonly element: HTMLElement;
+  private readonly code: HTMLElement;
+  private whole: ShownPieces | undefined;
+  private lines: ShownPieces[] = [];
+
+  constructor(private readonly doc: Document) {
+    this.element = doc.createElement("pre");
+    this.code = doc.createElement("code");
+    this.element.append(this.code);
+  }
+
+  update(text: string, numbered: boolean): ExaminedCode {
+    const examined = examineCode(text);
+    if (numbered) {
+      this.whole = undefined;
+      this.lines = linesOfPieces(examined.pieces).map((pieces, index) => {
+        const line = this.lines[index] ?? new ShownPieces(mark(this.doc, "code-line", ""));
+        line.update(pieces);
+        return line;
+      });
+      place(
+        this.code,
+        this.lines.map(({ element }) => element),
+      );
+    } else {
+      this.lines = [];
+      this.whole ??= new ShownPieces(this.code);
+      this.whole.update(examined.pieces);
+    }
+    return examined;
+  }
+}
+
+/** The pieces of each line. A line break stays at the end of its line, so that the lines joined are the code. */
+export function linesOfPieces(pieces: readonly CodePiece[]): CodePiece[][] {
+  const lines: CodePiece[][] = [[]];
+  for (const piece of pieces) {
+    if (piece.kind !== "text") {
+      lines.at(-1)?.push(piece);
+      continue;
+    }
+    // Each part but the last one ends with its line break.
+    for (const [index, text] of piece.text.split(/(?<=\n)/).entries()) {
+      if (index > 0) lines.push([]);
+      lines.at(-1)?.push({ ...piece, text });
+    }
+    if (piece.text.endsWith("\n")) lines.push([]);
+  }
+  return lines;
+}

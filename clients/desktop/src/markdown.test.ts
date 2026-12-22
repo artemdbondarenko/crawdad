@@ -106,6 +106,7 @@ describe("ShownBlocks", () => {
     for (const file of [
       "markdown.ts",
       "code-block.ts",
+      "code-lines.ts",
       "invisible.ts",
       "place.ts",
       join("widgets", "conversation.ts"),
