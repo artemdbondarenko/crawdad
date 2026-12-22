@@ -212,9 +212,9 @@ Covers: `PAGE-3`.
   | `data-role="chat-name"` | the title of the chat that is shown (`UI-40`) | — |
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
   | `data-role="chat-listening"` | the microphone in the row of a chat | — |
-  | `data-role="voice"`, `data-voice-state` | the microphone button in the message field | `off`, `starting`, `recording`, `recognizing` |
+  | `data-role="voice"`, `data-voice-state` | the microphone button in the message field | `off`, `starting`, `waiting`, `recording`, `recognizing` |
   | `data-role="voice-cancel"` | the button that cancels a recording | — |
-  | `data-role="voice-status"`, `data-voice-kind` | the line at the field about the recording | `recording`, `warning`, `recognizing`, `check`, `error` |
+  | `data-role="voice-status"`, `data-voice-kind` | the line at the field about the recording | `waiting`, `recording`, `warning`, `recognizing`, `check`, `error` |
   | `data-role="dictated"` | the text under the field that is highlighted | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |

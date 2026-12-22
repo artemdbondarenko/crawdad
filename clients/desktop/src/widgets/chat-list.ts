@@ -1,4 +1,5 @@
 import type { ChatList, ChatSort, Conversation, SessionSummary } from "@crawdad/shared";
+import { isMicrophoneOn } from "../voice/dictation";
 import { pictureOf } from "./icons";
 import { mark } from "./marks";
 import { scrollerOf } from "./scroll";
@@ -78,7 +79,7 @@ export class ChatListWidget extends Widget {
     box.append(controls, items, none);
     this.append(box);
 
-    const listens = (): boolean => dictation.state.phase === "recording";
+    const listens = (): boolean => isMicrophoneOn(dictation.state);
     this.listening = listens();
     dictation.subscribe(() => {
       if (listens() === this.listening) return;
