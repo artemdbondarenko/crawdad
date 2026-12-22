@@ -80,7 +80,7 @@ async function start(): Promise<void> {
   app.on("web-contents-created", (_event, contents) => {
     guardContents(contents, service, openLink);
   });
-  guardSession(session.defaultSession, service, VERSION);
+  guardSession(session.defaultSession, service, presses, VERSION);
   await forgetPages(session.defaultSession);
   const opened = openWindow();
   remindToBuild(opened);

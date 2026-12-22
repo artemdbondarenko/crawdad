@@ -9,7 +9,7 @@ import { explainFailure, LEADS_AWAY } from "./failure.ts";
 import { Opener } from "./opener.ts";
 import type { PortOwner } from "./port-owner.ts";
 import type { Presses } from "./press.ts";
-import { externalAddress, isOnService, mayUse } from "./rules.ts";
+import { asksToListen, externalAddress, isOnService, mayUse } from "./rules.ts";
 
 /** The window gives the page nothing but the engine (APP-11). */
 export const WINDOW_OPTIONS: BrowserWindowConstructorOptions = {
@@ -97,15 +97,24 @@ export function openPage(
 }
 
 /** Puts the rules for requests, permissions and downloads on the session of the window. */
-export function guardSession(session: Session, service: Service, version: string): void {
+export function guardSession(
+  session: Session,
+  service: Service,
+  presses: Presses,
+  version: string,
+): void {
   // Every request passes here: the page itself, what it loads, fetches and its WebSocket.
   session.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !mayRequest(details.url, service) });
   });
   // Electron grants what has no handler, and asks and checks apart from each other (APP-12).
   session.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    callback(mayUse(permission, details, service.url));
+    callback(
+      mayUse(permission, details, service.url) ||
+        (asksToListen(permission, details, service.url) && presses.takeForMicrophone()),
+    );
   });
+  // Refuses the microphone also when a request for it would be granted: the page learns no names of devices.
   session.setPermissionCheckHandler((_contents, permission, _origin, details) =>
     mayUse(permission, details, service.url),
   );

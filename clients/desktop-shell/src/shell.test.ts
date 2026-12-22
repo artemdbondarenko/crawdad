@@ -23,7 +23,7 @@ function servedBy(owner: PortOwner): Service {
 
 /** A window the owner has just pressed in, or has not. */
 function pressed(recent: boolean): Presses {
-  return { takeForLink: () => recent } as Presses;
+  return { takeForLink: () => recent, takeForMicrophone: () => recent } as Presses;
 }
 
 /** Records the handlers the shell sets, as the session of Electron would keep them. */
@@ -44,9 +44,12 @@ class FakeSession extends EventEmitter {
   };
 }
 
-function guardedSession(service: Service = servedBy("own")): FakeSession {
+function guardedSession(
+  service: Service = servedBy("own"),
+  presses: Presses = pressed(false),
+): FakeSession {
   const session = new FakeSession();
-  guardSession(session as unknown as Session, service, "1.2.3");
+  guardSession(session as unknown as Session, service, presses, "1.2.3");
   return session;
 }
 
@@ -152,6 +155,43 @@ describe("guardSession", () => {
 
     expect(callback).toHaveBeenCalledWith(may);
     expect(check(null, permission, LOOPBACK, page)).toBe(may);
+  });
+
+  it("APP-12: gives the microphone right after a press, and never says so when checked", () => {
+    const microphone = { requestingUrl: LOOPBACK, isMainFrame: true, mediaTypes: ["audio"] };
+    const ask = (session: FakeSession, details: unknown): unknown => {
+      const callback = vi.fn();
+      const handler = session.setPermissionRequestHandler.mock.calls[0]?.[0] as (
+        ...args: unknown[]
+      ) => void;
+      handler(null, "media", callback, details);
+      return callback.mock.calls[0]?.[0];
+    };
+    const afterPress = guardedSession(servedBy("own"), pressed(true));
+    const check = afterPress.setPermissionCheckHandler.mock.calls[0]?.[0] as (
+      ...args: unknown[]
+    ) => boolean;
+
+    expect(ask(guardedSession(), microphone)).toBe(false);
+    expect(ask(afterPress, microphone)).toBe(true);
+    expect(ask(afterPress, { ...microphone, mediaTypes: ["audio", "video"] })).toBe(false);
+    expect(check(null, "media", LOOPBACK, microphone)).toBe(false);
+  });
+
+  it("APP-12: a refused request leaves the press for the page", () => {
+    const presses = { takeForMicrophone: vi.fn(() => true) } as unknown as Presses;
+    const session = guardedSession(servedBy("own"), presses);
+    const handler = session.setPermissionRequestHandler.mock.calls[0]?.[0] as (
+      ...args: unknown[]
+    ) => void;
+
+    handler(null, "media", vi.fn(), {
+      requestingUrl: LOOPBACK,
+      isMainFrame: false,
+      mediaTypes: ["audio"],
+    });
+
+    expect(presses.takeForMicrophone).not.toHaveBeenCalled();
   });
 
   it("APP-12: refuses devices, capturing the screen and downloads", () => {
