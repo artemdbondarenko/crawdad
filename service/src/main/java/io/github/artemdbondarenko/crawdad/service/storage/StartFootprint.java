@@ -22,7 +22,8 @@ import java.util.stream.Stream;
 /**
  * What was on disk before a start, so that a refused start leaves the disk as it found it ({@code START-2}): every
  * file and directory of the service and the parents it creates for them. Whatever a refused start added is deleted
- * again, whatever its name; what was there before is left alone.
+ * again, whatever its name; what was there before is left alone, and so is the recognizer, which another process may
+ * be installing meanwhile.
  */
 public final class StartFootprint {
 
@@ -120,17 +121,24 @@ public final class StartFootprint {
     }
 
     /**
-     * Everything in {@code root}, without following links inside it; {@code root} itself is followed when it is a
-     * link, as the service follows it when it writes there.
+     * Everything in {@code root} but the recognizer, without following links inside it; {@code root} itself is
+     * followed when it is a link, as the service follows it when it writes there.
      */
     private static List<Path> walk(Path root) throws IOException {
         if (!exists(root)) {
             return List.of();
         }
         Path start = Files.isSymbolicLink(root) ? root.toRealPath() : root;
-        try (Stream<Path> paths = Files.walk(start)) {
-            return paths.toList();
+        Path speech = start.resolve(DataDirectory.SPEECH);
+        List<Path> found = new ArrayList<>(List.of(start));
+        try (Stream<Path> children = Files.isDirectory(start) ? Files.list(start) : Stream.empty()) {
+            for (Path child : children.filter(path -> !path.equals(speech)).toList()) {
+                try (Stream<Path> paths = Files.walk(child)) {
+                    paths.forEach(found::add);
+                }
+            }
         }
+        return found;
     }
 
     private static boolean exists(Path path) {

@@ -18,11 +18,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
@@ -33,15 +36,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 class SpeechInstallerTest {
+
+    private static final Runnable NOTHING = () -> {};
 
     @TempDir
     Path data;
 
     private final Map<String, byte[]> served = new LinkedHashMap<>();
     private final AtomicInteger requests = new AtomicInteger();
+    private final CountDownLatch ended = new CountDownLatch(1);
     private HttpServer server;
     private byte[] engine;
     private byte[] model;
@@ -63,6 +70,12 @@ class SpeechInstallerTest {
                 exchange.sendResponseHeaders(302, -1);
             } else if (content == null) {
                 exchange.sendResponseHeaders(404, -1);
+            } else if (path.equals("/silent")) {
+                // Sends a part, then nothing, and keeps the connection.
+                exchange.sendResponseHeaders(200, content.length);
+                exchange.getResponseBody().write(content, 0, 10);
+                exchange.getResponseBody().flush();
+                awaitEnd();
             } else if (path.equals("/broken")) {
                 // Says more than it sends, then the connection ends.
                 exchange.sendResponseHeaders(200, content.length + 1);
@@ -77,8 +90,17 @@ class SpeechInstallerTest {
         server.start();
     }
 
+    private void awaitEnd() {
+        try {
+            ended.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     @AfterEach
     void stop() {
+        ended.countDown();
         server.stop(0);
     }
 
@@ -111,7 +133,7 @@ class SpeechInstallerTest {
     }
 
     private Archive archive(String path, byte[] content, InstalledFile... files) {
-        return new Archive(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path), content.length,
+        return new Archive(path, URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path), content.length,
                 sha256(content), List.of(files));
     }
 
@@ -141,7 +163,7 @@ class SpeechInstallerTest {
     void installsOnlyTheFilesOfTheListAndTheLicensesForTheOwnerOnly() throws Exception {
         SpeechFiles files = files("1");
 
-        assertThat(installer(files).install()).isTrue();
+        assertThat(installer(files).install(NOTHING)).isTrue();
 
         assertThat(files.firstDamaged()).isEmpty();
         assertThat(onDisk()).containsExactlyInAnyOrder("speech", "speech/1", "speech/1/engine.so",
@@ -160,10 +182,10 @@ class SpeechInstallerTest {
     @Test
     @Tag("SPEECH-19")
     void downloadsNothingWhenEverythingIsInPlace() throws Exception {
-        installer(files("1")).install();
+        installer(files("1")).install(NOTHING);
         requests.set(0);
 
-        assertThat(installer(files("1")).install()).isFalse();
+        assertThat(installer(files("1")).install(NOTHING)).isFalse();
 
         assertThat(requests).hasValue(0);
     }
@@ -171,14 +193,14 @@ class SpeechInstallerTest {
     @Test
     @Tag("SPEECH-19")
     void replacesAnOlderVersionAndADamagedFile() throws Exception {
-        installer(files("1")).install();
+        installer(files("1")).install(NOTHING);
 
         SpeechFiles newer = files("2");
-        assertThat(installer(newer).install()).isTrue();
+        assertThat(installer(newer).install(NOTHING)).isTrue();
         assertThat(onDisk()).contains("speech/2/engine.so").noneMatch(path -> path.startsWith("speech/1"));
 
         Files.writeString(newer.folder().resolve("model.onnx"), "MODEL");
-        assertThat(installer(newer).install()).isTrue();
+        assertThat(installer(newer).install(NOTHING)).isTrue();
         assertThat(newer.firstDamaged()).isEmpty();
         assertThat(onDisk()).noneMatch(path -> path.contains(".installing"));
     }
@@ -186,14 +208,14 @@ class SpeechInstallerTest {
     @Test
     @Tag("SPEECH-17")
     void aWrongChecksumOfAnArchiveIsNamedAndLeavesTheOlderVersion() throws Exception {
-        installer(files("1")).install();
+        installer(files("1")).install(NOTHING);
         List<String> before = onDisk();
         SpeechFiles newer = files("2");
         byte[] changed = engine.clone();
         changed[changed.length - 1] ^= 1;
         served.put("/engine", changed);
 
-        assertThatThrownBy(() -> installer(newer).install()).isInstanceOf(InstallException.class)
+        assertThatThrownBy(() -> installer(newer).install(NOTHING)).isInstanceOf(InstallException.class)
                 .hasMessageContaining("/engine").hasMessageContaining("checksum");
 
         assertThat(onDisk()).isEqualTo(before);
@@ -205,11 +227,11 @@ class SpeechInstallerTest {
     void aLongerOrShorterArchiveIsNotAccepted() throws Exception {
         SpeechFiles files = files("1");
         served.put("/engine", Arrays.copyOf(engine, engine.length + 100_000));
-        assertThatThrownBy(() -> installer(files).install()).isInstanceOf(InstallException.class)
+        assertThatThrownBy(() -> installer(files).install(NOTHING)).isInstanceOf(InstallException.class)
                 .hasMessageContaining("checksum");
 
         served.put("/engine", Arrays.copyOf(engine, engine.length - 1));
-        assertThatThrownBy(() -> installer(files).install()).isInstanceOf(InstallException.class)
+        assertThatThrownBy(() -> installer(files).install(NOTHING)).isInstanceOf(InstallException.class)
                 .hasMessageContaining("checksum");
         assertThat(onDisk()).containsExactly("speech");
     }
@@ -218,11 +240,11 @@ class SpeechInstallerTest {
     @Tag("SPEECH-17")
     void aWrongOrMissingFileInAnArchiveIsNamedAndLeavesNothing() throws Exception {
         assertThatThrownBy(() -> installer(files("1", archive("/engine", engine, file("engine.so", "ENGINE"))))
-                .install()).isInstanceOf(InstallException.class).hasMessageContaining("engine.so")
+                .install(NOTHING)).isInstanceOf(InstallException.class).hasMessageContaining("engine.so")
                 .hasMessageContaining("checksum");
         // Only a link has this name in the archive of the engine.
         assertThatThrownBy(() -> installer(files("1", archive("/engine", engine, file("model.onnx", "model"))))
-                .install()).isInstanceOf(InstallException.class).hasMessageContaining("does not contain model.onnx");
+                .install(NOTHING)).isInstanceOf(InstallException.class).hasMessageContaining("does not contain model.onnx");
         assertThat(onDisk()).containsExactly("speech");
     }
 
@@ -231,10 +253,25 @@ class SpeechInstallerTest {
     void aBrokenDownloadSaysWhichAndLeavesNothing() throws Exception {
         served.put("/broken", engine);
         assertThatThrownBy(() -> installer(files("1", archive("/broken", engine, file("engine.so", "engine"))))
-                .install()).isInstanceOf(InstallException.class).hasMessageContaining("Could not download")
+                .install(NOTHING)).isInstanceOf(InstallException.class).hasMessageContaining("Could not download")
                 .hasMessageContaining("/broken");
         assertThatThrownBy(() -> installer(files("1", archive("/missing", engine, file("engine.so", "engine"))))
-                .install()).isInstanceOf(InstallException.class).hasMessageContaining("answered 404");
+                .install(NOTHING)).isInstanceOf(InstallException.class).hasMessageContaining("answered 404");
+        assertThat(onDisk()).containsExactly("speech");
+    }
+
+    @Test
+    @Timeout(20)
+    @Tag("SPEECH-17")
+    void aDownloadThatStallsWithoutBreakingOffFails() throws Exception {
+        served.put("/silent", engine);
+        SpeechFiles files = files("1", archive("/silent", engine, file("engine.so", "engine")));
+
+        assertThatThrownBy(() -> new SpeechInstaller(files,
+                address -> SpeechInstaller.get(address, Duration.ofSeconds(1))).install(NOTHING))
+                .isInstanceOf(InstallException.class).hasMessageContaining("Could not download")
+                .hasMessageContaining("/silent").hasMessageContaining("sent nothing for 1 seconds");
+
         assertThat(onDisk()).containsExactly("speech");
     }
 
@@ -242,11 +279,11 @@ class SpeechInstallerTest {
     @Tag("SPEECH-17")
     void followsARedirectButDownloadsOverHttpsOnly() throws Exception {
         SpeechFiles files = files("1", archive("/moved", engine, file("engine.so", "engine")));
-        assertThatThrownBy(() -> new SpeechInstaller(files).install()).isInstanceOf(InstallException.class)
-                .hasMessageContaining("not https");
+        assertThatThrownBy(() -> new SpeechInstaller(files, SpeechInstaller::overHttps).install(NOTHING))
+                .isInstanceOf(InstallException.class).hasMessageContaining("not https");
         assertThat(requests).hasValue(0);
 
-        assertThat(installer(files).install()).isTrue();
+        assertThat(installer(files).install(NOTHING)).isTrue();
         assertThat(files.firstDamaged()).isEmpty();
     }
 
@@ -256,7 +293,7 @@ class SpeechInstallerTest {
         Path left = Files.createDirectories(data.resolve("speech/.installing-123"));
         Files.writeString(left.resolve("archive"), "half");
 
-        installer(files("1")).install();
+        installer(files("1")).install(NOTHING);
 
         assertThat(left).doesNotExist();
     }
@@ -266,11 +303,11 @@ class SpeechInstallerTest {
     void refusesToRunNextToAnotherInstallation() throws Exception {
         SpeechFiles files = files("1");
         try (InstanceLock other = InstanceLock.acquire(files.root())) {
-            assertThatThrownBy(() -> installer(files).install()).isInstanceOf(InstallException.class)
+            assertThatThrownBy(() -> installer(files).install(NOTHING)).isInstanceOf(InstallException.class)
                     .hasMessage("Another installation of the recognizer is running");
         }
         assertThat(requests).hasValue(0);
 
-        assertThat(installer(files).install()).isTrue();
+        assertThat(installer(files).install(NOTHING)).isTrue();
     }
 }

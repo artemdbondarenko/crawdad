@@ -1,5 +1,6 @@
 package io.github.artemdbondarenko.crawdad.service.speech;
 
+import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -26,7 +27,8 @@ public final class SpeechFiles {
      * checksums here, the version, and the license texts in {@code speech/licenses} of the resources.
      */
     static final FileSet CURRENT = new FileSet("1", List.of(
-            new Archive(
+            new Archive("the engine sherpa-onnx 2.0.4 (Apache-2.0) with onnxruntime 1.28.2 (MIT), parts of which have"
+                    + " licenses of their own, such as Eigen (MPL-2.0)",
                     URI.create("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/"
                             + "sherpa-onnx-v2.0.4-linux-x64-shared-no-tts-lib.tar.bz2"),
                     10_496_079, "dcf27991f0c4becbc631087df6bb7459ebd9a87cbf7d92d5fbd4c77a7ba61293",
@@ -35,7 +37,7 @@ public final class SpeechFiles {
                                     "4b3607aebd1784b26b6f9b20e4bd974c7ab8287043e4d095cb7d2cb40b5e566e"),
                             new InstalledFile("libsherpa-onnx-c-api.so", 7_299_880,
                                     "a01f09f095921f3c920d4ab9034d91a8517970741eac6e818fbb8385ce921a3f"))),
-            new Archive(
+            new Archive("the model GigaAM-v4 (MIT)",
                     URI.create("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
                             + "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2"),
                     166_999_918, "e4221f872c942dd8b552df3c855eb7a7a01ab11893a0aceae7578bef2b5b2b23",
@@ -55,8 +57,12 @@ public final class SpeechFiles {
     /** A file kept from an archive, under the name it has there; the folders of the archive are left out. */
     record InstalledFile(String name, long size, String sha256) {}
 
-    /** An archive {@code .tar.bz2} to download, and what is kept from it. */
-    record Archive(URI address, long size, String sha256, List<InstalledFile> files) {}
+    /**
+     * An archive {@code .tar.bz2} to download, and what is kept from it.
+     *
+     * @param contents what it is and under which licenses, for the owner
+     */
+    record Archive(String contents, URI address, long size, String sha256, List<InstalledFile> files) {}
 
     /** Everything the recognizer needs, installed as a whole. */
     record FileSet(String version, List<Archive> archives) {
@@ -75,7 +81,7 @@ public final class SpeechFiles {
     }
 
     SpeechFiles(Path dataDirectory, FileSet set) {
-        this.root = Objects.requireNonNull(dataDirectory, "dataDirectory").toAbsolutePath().resolve("speech");
+        this.root = Objects.requireNonNull(dataDirectory, "dataDirectory").toAbsolutePath().resolve(DataDirectory.SPEECH);
         this.set = Objects.requireNonNull(set, "set");
     }
 

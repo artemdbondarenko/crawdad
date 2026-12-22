@@ -95,7 +95,7 @@ class CliTest {
     @Test
     @Tag("CMD-1")
     void onlyTheFirstWordPicksACommandAndEverythingElseStartsTheService() {
-        for (String command : List.of("pair", "devices", "revoke", "tls")) {
+        for (String command : List.of("pair", "devices", "revoke", "tls", "speech")) {
             assertThat(Cli.handles(new String[] {command})).as(command).isTrue();
         }
         assertThat(Cli.handles(new String[0])).isFalse();
@@ -498,13 +498,17 @@ class CliTest {
                 List.of("revoke"),
                 List.of("revoke", "phone", "laptop"),
                 List.of("tls"),
-                List.of("tls", "import-ca"));
+                List.of("tls", "import-ca"),
+                List.of("speech"),
+                List.of("speech", "remove"),
+                List.of("speech", "install", "now"));
 
         for (List<String> args : wrong) {
             errBytes.reset();
             assertThat(run(args.toArray(String[]::new))).as(args.toString()).isEqualTo(2);
             assertThat(err()).as(args.toString()).isEqualTo(lines(
-                    "Usage: pair [--name <name>] | devices [--all] | revoke <name> | tls export-ca"));
+                    "Usage: pair [--name <name>] | devices [--all] | revoke <name> | tls export-ca"
+                            + " | speech install"));
         }
         assertThat(out()).isEmpty();
     }

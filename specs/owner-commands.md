@@ -579,6 +579,5 @@ both ends ship in the same program.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CMD-1`, `FILE-3` | There is no command `speech` and no folder `speech/`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
 | `PAIRCMD-2`–`PAIRCMD-4`, `PAIRCMD-9`–`PAIRCMD-11` | A right code pairs at once: there is no wait for a confirmation, its outcomes and its line, and `crawdad pair` always gets a code. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

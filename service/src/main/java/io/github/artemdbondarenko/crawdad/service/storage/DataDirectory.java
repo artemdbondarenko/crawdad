@@ -26,6 +26,9 @@ import java.util.Set;
  */
 public record DataDirectory(Path data, Path runtime) {
 
+    /** The folder with the recognizer in the data directory; only its installation writes there ({@code FILE-3}). */
+    public static final String SPEECH = "speech";
+
     private static final Logger LOG = System.getLogger(DataDirectory.class.getName());
 
     private static final Set<PosixFilePermission> OWNER_DIRECTORY = PosixFilePermissions.fromString("rwx------");
