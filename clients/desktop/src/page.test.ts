@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatRegistry,
   NOTES,
@@ -877,6 +877,26 @@ describe("tool calls, requests and Stop", () => {
     show("ab");
     optionButtons()[0]?.click();
     expect(connection.answers).toEqual([["r1", "allow"]]);
+  });
+
+  it("UI-39, UI-48: a request that unfolding a block has moved holds its buttons back", async () => {
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 300, reload: () => {} });
+    const code = `\`\`\`\n${"x\n".repeat(30)}\`\`\`\n`;
+    connection.change({
+      state: "connected",
+      markdownVersion: "1.0",
+      entries: [{ kind: "user", text: code }, answer([request()])],
+    });
+    const [button] = optionButtons();
+    await vi.waitFor(() => expect(button?.hasAttribute("data-held")).toBe(true));
+    await vi.waitFor(() => expect(button?.hasAttribute("data-held")).toBe(false));
+
+    root.querySelector<HTMLElement>('[data-role="code-more"]')?.click();
+    if (button) button.getBoundingClientRect = () => ({ top: 300, left: 0 }) as DOMRect;
+
+    await vi.waitFor(() => expect(button?.hasAttribute("data-held")).toBe(true));
+    await vi.waitFor(() => expect(button?.hasAttribute("data-held")).toBe(false));
   });
 
   it("STYLE-4, UI-12: every button of a request carries data-option-kind and no class", () => {

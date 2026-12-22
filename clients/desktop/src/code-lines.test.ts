@@ -51,6 +51,20 @@ describe("ShownCode", () => {
     expect(code.element.textContent).toBe("a\nbc\nd");
   });
 
+  it("UI-48: the lines after the 20th are in an element that is hidden while the block is folded", () => {
+    const code = new ShownCode(document);
+    const source = Array.from({ length: 30 }, (_, index) => index).join("\n");
+    code.update(source, true);
+    code.fold(true);
+    const [rest] = code.element.querySelectorAll<HTMLElement>("code > [data-role=code-rest]");
+    expect(rest?.hidden).toBe(true);
+    expect(rest?.childElementCount).toBe(10);
+    expect(linesIn(code)).toHaveLength(20);
+    expect(code.element.textContent).toBe(source);
+    code.fold(false);
+    expect(rest?.hidden).toBe(false);
+  });
+
   it("UI-51: takes the lines apart and puts them together again", () => {
     const code = new ShownCode(document);
     code.update("a\nb", false);

@@ -3,6 +3,8 @@
  * Every colour, size, radius, spacing and border comes from a token of base (STYLE-3).
  */
 [data-role="code-block"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   margin: calc(var(--cd-space) / 2) 0;
   border: var(--cd-border-width) solid var(--cd-color-border);
   border-radius: var(--cd-radius);
@@ -11,6 +13,7 @@
 
 /* The explanation of the sign is placed by the header, so that it is as wide as the block at most. */
 [data-role="code-header"] {
+  grid-column: 1 / -1;
   position: relative;
   display: flex;
   flex-wrap: wrap;
@@ -60,6 +63,7 @@
 /* The area has the border and the background; the code in it needs none of its own. */
 li[data-kind="agent"] [data-role="code-block"] > pre,
 li[data-kind="user"] [data-role="code-block"] > pre {
+  grid-column: 2;
   margin: 0;
 }
 
@@ -91,6 +95,7 @@ li[data-kind="user"] [data-role="code-block"] > pre {
 
 /* UI-47: the blank lines at the end, which are not copied. */
 [data-role="code-end"] {
+  grid-column: 2;
   display: block;
   width: fit-content;
   margin: 0 var(--cd-space) var(--cd-space);
@@ -99,4 +104,39 @@ li[data-kind="user"] [data-role="code-block"] > pre {
   border-radius: var(--cd-radius);
   color: var(--cd-color-muted);
   font-size: calc(var(--cd-font-size) * 0.85);
+}
+
+/* UI-48: the strip is as high as the code; its arrow stays in sight while the code scrolls by. */
+[data-role="code-fold"] {
+  grid-column: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: calc(var(--cd-space) * 2.5);
+  padding: 0;
+  border: 0;
+  border-right: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: 0;
+  background: var(--cd-color-surface);
+  color: var(--cd-color-muted);
+  cursor: pointer;
+}
+
+[data-role="code-fold-arrow"] {
+  position: sticky;
+  top: var(--cd-space);
+  padding: var(--cd-space) 0;
+}
+
+[data-role="code-more"] {
+  grid-column: 1 / -1;
+  border: 0;
+  border-top: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: 0 0 var(--cd-radius) var(--cd-radius);
+  cursor: pointer;
+}
+
+[data-role="code-fold"]:hover,
+[data-role="code-more"]:hover {
+  color: var(--cd-color-accent);
 }

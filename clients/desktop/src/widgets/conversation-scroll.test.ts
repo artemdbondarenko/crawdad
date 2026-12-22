@@ -185,6 +185,46 @@ describe("following the answer", () => {
     expect(main.scrollTop).toBe(180);
   });
 
+  const code = (lines: number): string => `\`\`\`\n${"x\n".repeat(lines)}`;
+  const press = (role: string): void => {
+    next = role === "code-more" ? 1500 : 900;
+    main.querySelector<HTMLElement>(`[data-role="${role}"]`)?.click();
+  };
+
+  it("UI-38, UI-48: unfolding moves nothing, and the end is followed again only from the end", () => {
+    connection.change({ markdownVersion: "1.0" });
+    show(900, user("a"), agent(code(40)));
+    expect(main.scrollTop).toBe(400);
+    press("code-more");
+    expect(main.scrollTop).toBe(400);
+    show(1600, user("a"), agent(code(50)));
+    expect(main.scrollTop).toBe(400);
+    main.scrollTop = 1100;
+    show(1700, user("a"), agent(code(60)));
+    expect(main.scrollTop).toBe(1200);
+  });
+
+  it("UI-48: after folding, the beginning of the block is in sight", () => {
+    connection.change({ markdownVersion: "1.0" });
+    show(900, user("a"), agent(code(40)));
+    press("code-more");
+    const block = main.querySelector('[data-role="code-block"]') as HTMLElement;
+    const rect = (y: number) => () => ({ top: y, left: 0 }) as DOMRect;
+    main.getBoundingClientRect = rect(50);
+    main.scrollTop = 900;
+    // It began 700 above the edge of what scrolls.
+    block.getBoundingClientRect = rect(-650);
+    content = next = 1500;
+    main.querySelector<HTMLElement>('[data-role="code-fold"]')?.click();
+    expect(main.scrollTop).toBe(200);
+
+    // A beginning that is in sight stays where it is.
+    press("code-more");
+    block.getBoundingClientRect = rect(60);
+    main.querySelector<HTMLElement>('[data-role="code-fold"]')?.click();
+    expect(main.scrollTop).toBe(200);
+  });
+
   it("UI-38: a window that got lower does not end the following", () => {
     show(900, user("a"), agent("1"));
     room = 300;
