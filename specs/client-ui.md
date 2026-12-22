@@ -220,6 +220,8 @@ Covers: `PAGE-3`.
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |
   | `data-role="tool"`, `data-tool-kind`, `data-status` | the line of a tool call | kind and status of the call |
+  | `data-role="tool-status"` | the status in the line of a tool call | — |
+  | `data-role="adapter-message"` | a message of the adapter, apart from the line that says so ([`LANG-13`](language.md)) | — |
   | `data-role="request"`, `data-state`, `data-tool-kind` | a request | its state and kind |
   | `data-role="request-size"`, `"request-title"`, `"request-details"`, `"request-options"` | parts of a request | — |
   | `data-option-kind` | a button of a request | `allow_once`, `allow_always`, `reject_once`, `reject_always` |

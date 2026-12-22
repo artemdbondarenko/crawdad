@@ -31,6 +31,9 @@ Each file covers one part of the behaviour and has these sections, in this order
 
 Each file also says briefly what its rules protect against.
 
+A text of the interface in bold, such as **New chat**, is the English one. What the client shows in another
+language is its translation ([The language of the interface](language.md)). Translations are not repeated here.
+
 ### Requirement levels
 
 The words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as described in
@@ -88,6 +91,8 @@ the same pull request.
 - [Voice input](voice-input.md) — dictating a message: recording, the signs that the microphone is on,
   when it goes off by itself, inserting the text; the requests with sound; the recognizer on the service
   machine and installing it.
+- [The language of the interface](language.md) — which texts of the client are translated, how the language is
+  chosen from the browser and the system, errors by their code, and what a translation keeps.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; confirming a new
   device on one that is paired already, with a check value on both screens; the device key in a
   cookie; the device check; the pairing screen of the client.

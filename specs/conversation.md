@@ -118,7 +118,7 @@ Covers: `MSG-12`, `MSG-13`.
 
 ```
 client  → {"type":"user.message","session_id":"3f2b9c1e","text":"","mode_id":"ask"}
-service → {"type":"error","session_id":"3f2b9c1e","message":"…"}
+service → {"type":"error","session_id":"3f2b9c1e","code":"invalid_message","message":"…"}
 ```
 
 ### S-WS-1. A page from another origin
@@ -523,8 +523,9 @@ Covers: `HTTP-3`.
   and keep the connection open. The cause MUST stay in the service log; the client MUST NOT be told
   the details. An answer that had already started MAY stop without its `agent.message.end`. An
   answer the owner stopped (`MSG-18`) has not failed.
-- **MSG-10.** The `message` of an `error` is for people to read; its wording is not part of the
-  contract.
+- **MSG-10.** Every `error` MUST carry a `code` of [Codes of errors](#codes-of-errors). The `message` is in English
+  and for people to read; its wording is not part of the contract. A client shows the `error` by its code
+  ([`LANG-12`](language.md)).
 - **MSG-11.** The connection can end in these ways:
 
   | Close code | When | The client |
@@ -626,9 +627,9 @@ How the page is put together from widgets, and what a UI package may change, is 
   client showed but had not sent a text in yet stays as it was (`UI-23`).
 - **UI-6.** The client MUST remove whitespace at both ends of the typed text before sending it. If
   nothing is left, it MUST send nothing and keep the input as it is.
-- **UI-7.** When the service answers with `error`, the client MUST show its `message` in the
-  conversation and accept input again. A text that comes back because the folder is not trusted is the
-  exception: the question is shown instead (`UI-34`).
+- **UI-7.** When the service answers with `error`, the client MUST show it in the conversation, as
+  [`LANG-12`](language.md) says, and accept input again. A text that comes back because the folder is
+  not trusted is the exception: the question is shown instead (`UI-34`).
 - **UI-8.** When the connection is closed with `4001`, the client MUST show
   **This device was unpaired** and the pairing screen, and MUST NOT try to connect again by itself.
 - **UI-9.** When the connection ends, the messages already shown MUST stay on the page until the
@@ -642,6 +643,8 @@ How the page is put together from widgets, and what a UI package may change, is 
   [The Markdown of the chat](markdown.md) and by nothing else: the
   client builds the elements itself and never from a string of HTML ([`MD-16`](markdown.md)), and what
   the dialect does not hold is shown as text.
+  In the title of a tool call, the label of a mode or of an option and the name of the adapter, characters that
+  change the direction of text MUST be shown as the marks of `UI-12`.
 - **UI-12.** The client MUST show a request inside its answer: its title, its details and one button
   per option, with the option's label, in the order given. Buttons of the kinds `allow_once` and
   `allow_always` MUST look different from those of `reject_once` and `reject_always`. While the
@@ -668,9 +671,10 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-13.** When the owner presses a button, the client MUST send `approval.answer` with its option
   and disable the buttons of that request, showing which one was chosen. When the request is closed
   otherwise (`MSG-17`), its buttons MUST be disabled.
-- **UI-14.** The client MUST show each tool call inside its answer as one line with its title and
-  status, updated in place by later `agent.tool` with the same `tool_id`. A `kind` the client does
-  not know MUST be shown as `other`.
+- **UI-14.** The client MUST show each tool call inside its answer as one line with its title and its status in
+  words, updated in place by later `agent.tool` with the same `tool_id`. The status MUST be an element of its own
+  that looks different from the title, so that a title cannot pass for a status. A `kind` the client
+  does not know MUST be shown as `other`.
 - **UI-15.** When `can_stop` is `true`, the client MUST show **Stop** while an answer is under way, in the
   place of **Send**; pressing it sends `turn.stop`. An answer that ends with `agent.message.stopped` MUST be marked
   **Stopped**, and input is accepted again.
@@ -784,7 +788,8 @@ These rules say how the client asks what [Trust in the working folder](folder-tr
   - the items of every page of `folder.trust.page`, in two groups: **Can run or allow commands** for the kinds
     `hook`, `mcp_server`, `rule`, `environment` and `settings`, then **Instructions and skills**; each with its path,
     kind, name and change, and **→ outside the repository** when it leads there, and **Not checked** when it is not;
-  - the changed lines of instructions;
+  - the changed lines of instructions; the line `[The rest of the changes was cut.]` that the service adds at their
+    end ([`TRUST-7`](folder-trust.md)) is shown as a mark;
   - the number of unchanged items, or, when there are no items at all, **The agent found no configuration here.**;
   - always: **Not checked: scripts, imports and files that these refer to, instructions in subfolders, Git
     hooks and build scripts. The agent may run them.**
@@ -799,7 +804,8 @@ These rules say how the client asks what [Trust in the working folder](folder-tr
 - **UI-37.** When `folder.trust.give` is answered with `error`, or `folder.trust.changed` says that the folder is
   not trusted, the client MUST read the question anew. When it says that the folder is trusted, the
   client MUST close the question, whichever device answered it. When `folder.trust.get` is answered with
-  `error`, the client MUST show its `message` in the question, with a button to try again instead of **Trust**.
+  `error`, the client MUST show it in the question, as [`LANG-12` and `LANG-13`](language.md) say, with a
+  button to try again instead of **Trust**.
 
 #### Blocks of code
 
@@ -990,7 +996,7 @@ The exact format of each message is the JSON Schema
 | `"agent.tool"` | service → client | `session_id`, `message_id`, `tool_id`, `kind`, `title`, `status` | a tool call of the agent starts or changes its status |
 | `"agent.approval.request"` | service → client | `session_id`, `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details` (may be empty), `options` (at least one `{id, label, kind}`, with `mode_id` when the option changes the mode, [`SES-33`](sessions.md)) | the agent asks the owner |
 | `"agent.approval.closed"` | service → client | `session_id`, `message_id`, `request_id` | a request was closed without the owner's answer |
-| `"error"` | service → client | `session_id` or `draft_id` (may be absent, `MSG-8`), `message` | the last message from the client was rejected |
+| `"error"` | service → client | `session_id` or `draft_id` (may be absent, `MSG-8`), `code` ([Codes of errors](#codes-of-errors)), `item_kind` (only for `configuration_item_too_long`), `message` | the last message from the client was rejected |
 | `"pairing.request"` | service → client | `request_id`, `name`, `address`, `user_agent` (may be `null`), `check`, `expires_in` (seconds) | a new device waits for a confirmation (`MSG-22`) |
 | `"pairing.answer"` | client → service | `request_id`, `confirm` (boolean) | the owner confirms or declines the new device (`MSG-23`) |
 | `"pairing.closed"` | service → client | `request_id`, `outcome` (`confirmed`, `declined`, `expired`, `left`, `no_confirmer`, `failed`), `device` (only for `confirmed` and `declined`) | the wait ended (`MSG-24`) |
@@ -1013,6 +1019,44 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `available` | boolean ([`SES-31`](sessions.md)) |
 | `unavailable_because` | when `available` is `false`: `data_directory`, `home_folder` or `keys_unprotected` |
 
+### Codes of errors
+
+| `code` | When |
+|---|---|
+| `invalid_message` | the text is not a message a client may send |
+| `unknown_cursor` | the cursor of a list, a timeline or the question about trust is not one the service gave |
+| `unknown_chat` | no chat has this `session_id` |
+| `chat_not_open` | this connection does not have the chat open |
+| `unknown_request` | the request was never sent to this connection, or is closed |
+| `unknown_option` | the option is not one of the request |
+| `cannot_stop` | the agent cannot stop an answer |
+| `folder_untrusted` | the owner has not trusted the working folder |
+| `new_chat_mode_changed` | the mode of new chats is not the one the client showed |
+| `chat_mode_changed` | the mode of the chat is not the one the client showed |
+| `too_many_new_chats` | the limit of new chats from one device |
+| `too_many_answers` | every live session is busy |
+| `chat_not_created` | the chat could not be written |
+| `timeline_unreadable` | the timeline of the chat could not be read |
+| `text_not_kept` | the text could not be written to the timeline and was not sent to the agent |
+| `agent_not_released` | the agent has not let go of an answer that was stopped |
+| `agent_failed` | the agent could not answer |
+| `agent_mode_not_changed` | the agent could not change its mode for this text |
+| `mode_unavailable` | the mode is unknown or not available |
+| `mode_changes_too_often` | the limit of changes of the mode of a chat |
+| `mode_not_saved` | the mode of the chat could not be written |
+| `new_chat_mode_not_saved` | the mode of new chats could not be written |
+| `device_unpaired` | the device was unpaired meanwhile |
+| `folder_changed` | what is trusted is not what the folder holds now |
+| `folder_replaced` | the working folder became another one while it was read |
+| `folder_unreadable` | the working folder cannot be read |
+| `trust_not_saved` | the trust could not be written |
+| `configuration_unlisted` | the adapter failed to list the configuration and gave no reason |
+| `configuration_item_too_long` | an item does not fit a page; `item_kind` is its kind ([Item](folder-trust.md#item)) |
+| `adapter_message` | the adapter gave the reason, and `message` holds it ([`LANG-13`](language.md)) |
+| `pairing_request_closed` | the request to confirm a new device was never sent to this connection, or is closed (`MSG-23`) |
+
+A code MUST NOT be reused with another meaning. A new kind of failure gets a new code in the same pull request.
+
 ### Languages of code
 
 The languages of `UI-44`, in the order of the list, after **Plain text**. A language is added by a row here and
@@ -1034,3 +1078,5 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `MSG-10`, `UI-7`, `UI-37` | An `error` has no `code`; its `message` is shown. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
+| `UI-11`, `UI-14`, `UI-35` | The title and the status of a tool call are one text without marks, as are the labels of modes and options and the name of the adapter; the line about cut changes is not a mark. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
