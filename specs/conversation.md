@@ -1023,6 +1023,7 @@ an entry in the client's table of languages.
 |---|---|---|
 | `HTTP-1` | There are no requests to `/speech`; they are answered with `404`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `UI-39` | There are no buttons of a recording. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
-| `UI-43`–`UI-49` | A block of code is shown whole, without a header, a language, colours or **Copy**, and so without the exclamation mark of `UI-46`. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `UI-44`, `UI-45` | A block of code has no language and no colours. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `UI-48` | A long block of code is shown whole; it cannot be folded. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `UI-51` | Lines of code have no numbers. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `MSG-8`, `MSG-22`–`MSG-25`, `UI-52`–`UI-54` | There are no messages and no requests about a new device; a valid code pairs it at once. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

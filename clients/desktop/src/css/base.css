@@ -24,6 +24,7 @@
   --cd-color-request-bg: var(--cd-color-surface);
   --cd-color-trust-bg: var(--cd-color-surface);
   --cd-color-confirm-bg: var(--cd-color-surface);
+  --cd-color-code-bg: var(--cd-color-surface);
   --cd-font-body: system-ui, sans-serif;
   --cd-font-mono: ui-monospace, monospace;
   --cd-font-size: 1rem;

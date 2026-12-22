@@ -1,7 +1,9 @@
-import type { MarkdownBlock, MarkdownInline } from "@crawdad/shared";
-import { examineCode, type CodePiece } from "./invisible";
-import { place, same, setText } from "./place";
-import { mark } from "./widgets/marks";
+import type { CodeBlock, MarkdownBlock, MarkdownInline } from "@crawdad/shared";
+import { ShownCode, ShownCodeBlock, type CodeTools, type TextEnd } from "./code-block";
+import { place, same } from "./place";
+
+/** Blocks of code after this many of one text have no header (`UI-43`). */
+const MAX_HEADERS = 200;
 
 /** A block on the page, and what of it can change in place. */
 interface ShownBlock {
@@ -9,7 +11,7 @@ interface ShownBlock {
   readonly element: HTMLElement;
   /** The blocks inside a quote, or inside each item of a list. */
   readonly inside: ShownItem[];
-  readonly code?: ShownCode;
+  readonly code?: ShownCodeBlock;
 }
 
 interface ShownItem {
@@ -17,43 +19,66 @@ interface ShownItem {
   readonly blocks: ShownBlocks;
 }
 
+/** What the blocks of a text need to know of the rest of it. */
+interface Around {
+  readonly end: TextEnd;
+  /** The blocks of code that come after the last one with a header. */
+  readonly bare: ReadonlySet<CodeBlock>;
+}
+
 /**
- * The blocks of a parsed text on the page. A new tree of the same text, as an answer grows, changes only what is
- * different in it (`UI-49`): an equal block is not touched, a quote, a list and a block of code change inside, and
- * any other block is built anew.
+ * A parsed text on the page, as elements built one by one, never from a string of HTML (`MD-16`). They carry no
+ * class and no style, so their look is the style's alone (`STYLE-5`); a link has only what makes it open in a new tab
+ * without access to the page, and its address follows it as text (`MD-10`). A block of code has the hooks of `STYLE-4`.
+ *
+ * A new tree of the same text, as an answer grows, changes only what is different in it (`UI-49`): an equal block
+ * is not touched, a quote, a list and a block of code change inside, and any other block is built anew.
  */
 export class ShownBlocks {
   private shown: ShownBlock[] = [];
+  private end: TextEnd | undefined;
 
-  constructor(private readonly doc: Document) {}
+  constructor(
+    private readonly doc: Document,
+    private readonly tools: CodeTools,
+  ) {}
 
   /** The elements of the blocks, in order; the caller puts them on the page. */
   get nodes(): Node[] {
     return this.shown.map(({ element }) => element);
   }
 
-  update(blocks: readonly MarkdownBlock[]): void {
+  /** Shows the tree of a text that was shown before and only grew. */
+  update(blocks: readonly MarkdownBlock[], end: TextEnd): void {
+    this.show(blocks, { end, bare: new Set(codeBlocks(blocks).slice(MAX_HEADERS)) });
+  }
+
+  private show(blocks: readonly MarkdownBlock[], around: Around): void {
+    const sameEnd = around.end === this.end;
+    this.end = around.end;
     this.shown = blocks.map((block, index) => {
       const before = this.shown[index];
-      if (before && (same(before.block, block) || this.changed(before, block))) return before;
-      return this.build(block);
+      if (!before) return this.build(block, around);
+      const equal = same(before.block, block);
+      if ((equal && sameEnd) || this.changed(before, block, around) || equal) return before;
+      return this.build(block, around);
     });
   }
 
   /** Changes a block in place, when it is still the same kind of block. */
-  private changed(shown: ShownBlock, block: MarkdownBlock): boolean {
+  private changed(shown: ShownBlock, block: MarkdownBlock, around: Around): boolean {
     const before = shown.block;
     if (block.kind === "code" && shown.code) {
-      shown.code.update(block.text);
+      shown.code.update(block, around.end);
     } else if (block.kind === "quote" && before.kind === "quote") {
-      this.fill(shown, [block.children]);
+      this.fill(shown, [block.children], around);
     } else if (
       block.kind === "list" &&
       before.kind === "list" &&
       block.ordered === before.ordered &&
       block.start === before.start
     ) {
-      this.fill(shown, block.items);
+      this.fill(shown, block.items, around);
     } else {
       return false;
     }
@@ -61,31 +86,37 @@ export class ShownBlocks {
     return true;
   }
 
-  private build(block: MarkdownBlock): ShownBlock {
+  private build(block: MarkdownBlock, around: Around): ShownBlock {
     const doc = this.doc;
     if (block.kind === "code") {
-      const pre = doc.createElement("pre");
-      const code = doc.createElement("code");
-      const shown = new ShownCode(code);
-      shown.update(block.text);
-      pre.append(code);
-      return { block, element: pre, inside: [], code: shown };
+      if (around.bare.has(block)) {
+        const code = new ShownCode(doc);
+        code.update(block.text);
+        return { block, element: code.element, inside: [] };
+      }
+      const code = new ShownCodeBlock(doc, this.tools);
+      code.update(block, around.end);
+      return { block, element: code.element, inside: [], code };
     }
     const shown: ShownBlock = { block, element: blockElement(doc, block), inside: [] };
-    if (block.kind === "quote") this.fill(shown, [block.children]);
-    if (block.kind === "list") this.fill(shown, block.items);
+    if (block.kind === "quote") this.fill(shown, [block.children], around);
+    if (block.kind === "list") this.fill(shown, block.items, around);
     return shown;
   }
 
   /** Puts the blocks of a quote into it, or those of each item of a list into its item. */
-  private fill({ block, element, inside }: ShownBlock, parts: readonly MarkdownBlock[][]): void {
+  private fill(
+    { block, element, inside }: ShownBlock,
+    parts: readonly MarkdownBlock[][],
+    around: Around,
+  ): void {
     inside.length = Math.min(inside.length, parts.length);
     parts.forEach((blocks, index) => {
       const item = (inside[index] ??= {
         element: block.kind === "list" ? this.doc.createElement("li") : element,
-        blocks: new ShownBlocks(this.doc),
+        blocks: new ShownBlocks(this.doc, this.tools),
       });
-      item.blocks.update(blocks);
+      item.blocks.show(blocks, around);
       place(item.element, item.blocks.nodes);
     });
     if (block.kind === "list")
@@ -96,46 +127,13 @@ export class ShownBlocks {
   }
 }
 
-/** The content of a block of code: its text, with marks in place of what cannot be seen (`UI-46`). */
-class ShownCode {
-  private shown: Array<{ piece: CodePiece; node: Node }> = [];
-
-  constructor(private readonly element: HTMLElement) {}
-
-  update(code: string): void {
-    this.shown = examineCode(code).pieces.map((piece, index) => {
-      const before = this.shown[index];
-      if (before && same(before.piece, piece)) return before;
-      if (before?.node instanceof Text && piece.kind === "text") {
-        setText(before.node, piece.text);
-        return { piece, node: before.node };
-      }
-      return { piece, node: this.build(piece) };
-    });
-    place(
-      this.element,
-      this.shown.map(({ node }) => node),
-    );
-  }
-
-  private build(piece: CodePiece): Node {
-    const doc = this.element.ownerDocument;
-    return piece.kind === "text"
-      ? doc.createTextNode(piece.text)
-      : mark(doc, "invisible", piece.label);
-  }
-}
-
-/**
- * A parsed answer as elements of the page (`STYLE-5`): built one by one, never from a string of HTML
- * (`MD-16`). The elements carry no class and no style, so their look is the style's alone; a link has only
- * what makes it open in a new tab without access to the page, and its address follows it as text (`MD-10`).
- * A mark of invisible characters in code carries the hook of `STYLE-4`.
- */
-export function answerNodes(doc: Document, blocks: readonly MarkdownBlock[]): Node[] {
-  const shown = new ShownBlocks(doc);
-  shown.update(blocks);
-  return shown.nodes;
+/** The blocks of code of a text, wherever they are, in order. */
+function codeBlocks(blocks: readonly MarkdownBlock[]): CodeBlock[] {
+  return blocks.flatMap((block) => {
+    if (block.kind === "code") return [block];
+    if (block.kind === "quote") return codeBlocks(block.children);
+    return block.kind === "list" ? block.items.flatMap(codeBlocks) : [];
+  });
 }
 
 /** The element of a block; that of a quote or a list is still empty. */

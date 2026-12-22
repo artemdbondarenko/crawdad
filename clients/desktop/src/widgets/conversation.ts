@@ -8,6 +8,7 @@ import {
   type Mode,
 } from "@crawdad/shared";
 import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
+import { browserTools, type CodeTools, type TextEnd } from "../code-block";
 import { ShownBlocks } from "../markdown";
 import { align, place, same, setText } from "../place";
 import { mark, pieceNodes } from "./marks";
@@ -59,6 +60,7 @@ export class ConversationWidget extends Widget {
   private confirming: Choices["confirming"];
   /** The first entry is an answer whose beginning is not here yet (`UI-50`). */
   private loading = false;
+  private readonly tools = browserTools(this.ownerDocument.defaultView ?? window);
   /** The entries on the page, in order. */
   private entries: Array<{ key: string; view: EntryView }> = [];
 
@@ -178,7 +180,7 @@ export class ConversationWidget extends Widget {
     );
     this.entries = entries.map((entry, index) => {
       const known = this.entries[was[index] ?? -1];
-      const view = known?.view ?? new EntryView(this.ownerDocument, entry.kind);
+      const view = known?.view ?? new EntryView(this.ownerDocument, entry.kind, this.tools);
       view.update(entry, markdownVersion, choices);
       return { key: keys[index] ?? "", view };
     });
@@ -249,18 +251,26 @@ class ShownText {
   private version: string | undefined;
   private blocks: ShownBlocks | undefined;
   private plain: Text | undefined;
+  private end: TextEnd | undefined;
 
-  constructor(private readonly doc: Document) {}
+  constructor(
+    private readonly doc: Document,
+    private readonly tools: CodeTools,
+  ) {}
 
-  update(text: string, version: string | undefined): void {
-    if (this.text === text && this.version === version) return;
+  update(text: string, version: string | undefined, end: TextEnd): void {
+    const known = this.text === text && this.version === version;
+    if (known && this.end === end) return;
+    // The state of a block is for the same block only: in a text that did not just grow, all of them are new.
+    if (!text.startsWith(this.text ?? "") || this.version !== version) this.blocks = undefined;
     this.text = text;
     this.version = version;
+    this.end = end;
     const tree = parseAnswer(text, version);
     if (tree) {
       this.plain = undefined;
-      this.blocks ??= new ShownBlocks(this.doc);
-      this.blocks.update(tree);
+      this.blocks ??= new ShownBlocks(this.doc, this.tools);
+      this.blocks.update(tree, end);
       this.nodes = this.blocks.nodes;
     } else {
       this.blocks = undefined;
@@ -299,11 +309,12 @@ class EntryView {
   constructor(
     private readonly doc: Document,
     kind: ConversationEntry["kind"],
+    tools: CodeTools,
   ) {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
     this.label = mark(doc, "kind-label", KIND_LABELS[kind]);
-    this.text = new ShownText(doc);
+    this.text = new ShownText(doc, tools);
     this.loading = mark(doc, "answer-loading", LOADING_LINE);
   }
 
@@ -311,7 +322,7 @@ class EntryView {
     const rendered = entry.kind === "user" || entry.kind === "agent";
     const loading = entry.kind === "agent" && entry.beginningMissing === true;
     // UI-50: a part of a text may read quite unlike the whole, so it is not shown.
-    if (!loading) this.text.update(entry.text, rendered ? version : undefined);
+    if (!loading) this.text.update(entry.text, rendered ? version : undefined, textEnd(entry));
     if (entry.kind === "agent") {
       this.showItems(entry.items, choices);
       // UI-9: cut off by a lost connection, it is no longer shown as still arriving. UI-15: the owner stopped it.
@@ -351,6 +362,12 @@ class EntryView {
     const word = ending === "interrupted" ? "Interrupted" : "Stopped";
     this.endingNodes = ending ? [this.doc.createTextNode(" "), mark(this.doc, ending, word)] : [];
   }
+}
+
+function textEnd(entry: ConversationEntry): TextEnd {
+  if (entry.kind !== "agent") return "whole";
+  if (entry.interrupted || entry.stopped) return "cut";
+  return entry.complete ? "whole" : "growing";
 }
 
 /** What a request shows and does besides what it says itself: the modes of its options, and the one to confirm. */

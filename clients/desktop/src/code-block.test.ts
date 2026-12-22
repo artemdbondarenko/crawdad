@@ -1,0 +1,316 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseAnswer } from "@crawdad/shared";
+import { browserTools, linesOf, type CodeTools, type TextEnd } from "./code-block";
+import { ShownBlocks } from "./markdown";
+
+/** Plays the browser: records what is copied, refuses when told to, and runs timers when told to. */
+class FakeTools implements CodeTools {
+  readonly copied: string[] = [];
+  refuses = false;
+  hovering = true;
+  timers: Array<{ run: () => void; ms: number }> = [];
+
+  copy(text: string): Promise<void> {
+    this.copied.push(text);
+    return this.refuses ? Promise.reject(new Error("denied")) : Promise.resolve();
+  }
+  hovers(): boolean {
+    return this.hovering;
+  }
+  later(run: () => void, ms: number): void {
+    this.timers.push({ run, ms });
+  }
+  runTimer(): number | undefined {
+    const timer = this.timers.shift();
+    timer?.run();
+    return timer?.ms;
+  }
+}
+
+let tools: FakeTools;
+let box: HTMLElement;
+let blocks: ShownBlocks;
+
+function show(text: string, end: TextEnd = "whole"): void {
+  blocks.update(parseAnswer(text, "1.0") ?? [], end);
+  box.replaceChildren(...blocks.nodes);
+}
+
+const all = (role: string): HTMLElement[] => [
+  ...box.querySelectorAll<HTMLElement>(`[data-role="${role}"]`),
+];
+const one = (role: string): HTMLElement => {
+  const [found, second] = all(role);
+  if (!found || second) throw new Error(`not one ${role}`);
+  return found;
+};
+const copy = (): HTMLButtonElement => one("code-copy") as HTMLButtonElement;
+/** The words of the button, without its sign. */
+const words = (): string | undefined => copy().firstChild?.textContent ?? undefined;
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const press = (): Promise<unknown> => {
+  copy().click();
+  return settled();
+};
+const code = (): string | null | undefined => box.querySelector("pre > code")?.textContent;
+
+beforeEach(() => {
+  tools = new FakeTools();
+  blocks = new ShownBlocks(document, tools);
+  box = document.createElement("div");
+  document.body.replaceChildren(box);
+});
+afterEach(() => document.body.replaceChildren());
+
+describe("linesOf", () => {
+  for (const [text, lines, blank] of [
+    ["", [], []],
+    ["\n", [], [""]],
+    ["\n\n", [], ["", ""]],
+    ["a", ["a"], []],
+    ["a\n\n", ["a"], [""]],
+    ["a\n\nb", ["a", "", "b"], []],
+    ["a\n \t\n\n", ["a"], [" \t", ""]],
+    ["  ", [], ["  "]],
+    ["a\n\u00a0", ["a", "\u00a0"], []],
+  ] as const) {
+    it(`UI-47: ${JSON.stringify(text)}`, () => {
+      expect(linesOf(text)).toEqual({ lines, blank });
+    });
+  }
+});
+
+describe("a block of code", () => {
+  it("UI-43: is an area with a header and the code, in an answer, a quote and a list", () => {
+    show("a\n\n```\nb\n```\n\n> ```\n> c\n> ```\n\n- ```\n  d\n  ```\n");
+    expect(all("code-block")).toHaveLength(3);
+    for (const block of all("code-block")) {
+      expect([...block.children].map((child) => child.getAttribute("data-role"))).toEqual([
+        "code-header",
+        null,
+        "code-end",
+      ]);
+      expect(block.querySelector(":scope > pre > code")).not.toBeNull();
+    }
+  });
+
+  it("STYLE-5: its elements have no class and no style", () => {
+    show("```\na\u200b\n\n```\n");
+    for (const element of box.querySelectorAll("*")) {
+      expect(element.hasAttribute("class") || element.hasAttribute("style")).toBe(false);
+    }
+  });
+
+  it("UI-43: after the 200th block of a text, code has no header but still its marks", () => {
+    const block = "```\na\u200b\n\n```\n\n";
+    show(
+      `${block.repeat(150)}> ${block.trimEnd().replaceAll("\n", "\n> ")}\n\n${block.repeat(51)}`,
+    );
+    expect(all("code-block")).toHaveLength(200);
+    const bare = [...box.querySelectorAll("div > pre:not([data-role] > pre)")];
+    expect(bare).toHaveLength(2);
+    expect(bare[0]?.outerHTML).toBe(
+      '<pre><code>a<span data-role="invisible">⟨U+200B⟩</span>\n\n</code></pre>',
+    );
+  });
+});
+
+describe("Copy", () => {
+  for (const [text, end, says] of [
+    ["```\na\nb\n```\n", "whole", "Copy 2 lines"],
+    ["```\na\n\n\n```\n", "whole", "Copy 1 line"],
+    ["```\n```\n", "whole", "Copy 0 lines"],
+    ["```\n\n```\n", "whole", "Copy 0 lines"],
+    ["```\na\nb\n```\n", "growing", "Copy 2 lines"],
+    ["```\na\n\nb\n```\nc", "growing", "Copy 3 lines"],
+    // An answer that is whole ends the block, also without a closing fence.
+    ["```\na\nb", "whole", "Copy 2 lines"],
+    ["```\na\nb", "cut", "Copy 2 lines of incomplete code"],
+    ["```\na", "cut", "Copy 1 line of incomplete code"],
+    // The answer was cut off after the block, not inside it.
+    ["```\na\n```", "cut", "Copy 1 line"],
+    ["> ```\n> a\n\nb", "cut", "Copy 1 line"],
+  ] as const) {
+    it(`UI-47: ${JSON.stringify(text)} of a text that is ${end}: ${says}`, () => {
+      show(text, end);
+      expect(words()).toBe(says);
+      expect(copy().disabled).toBe(false);
+    });
+  }
+
+  for (const text of ["```\na\nb", "```\na\nb\n```", "> ```\n> a"]) {
+    it(`UI-47, UI-49: ${JSON.stringify(text)} may still grow, so nothing can be copied`, async () => {
+      show(text, "growing");
+      expect(words()).toBe("Copy");
+      expect(copy().disabled).toBe(true);
+      await press();
+      expect(tools.copied).toEqual([]);
+    });
+  }
+
+  it("UI-47: copies the code as it was written, without the word, control characters and blank lines at the end", async () => {
+    show("```java\n\tif (a)\u200b {\n\n  \u001b[1mb  \n}\n \t\n\n```\n");
+    await press();
+    expect(tools.copied).toEqual(["\tif (a)\u200b {\n\n  [1mb  \n}"]);
+  });
+
+  it("UI-47: the blank lines at the end are a mark once the block has ended", () => {
+    show("```\na\n\n\n", "growing");
+    expect(code()).toBe("a\n\n");
+    expect(one("code-end").hidden).toBe(true);
+
+    show("```\na\n\n\n```\n", "growing");
+    expect(code()).toBe("a");
+    expect(one("code-end").hidden).toBe(false);
+    expect(one("code-end").textContent).toBe("⏎ ×2");
+  });
+
+  it("UI-47: says for two seconds that the code is copied", async () => {
+    show("```\na\nb\n```\n");
+    await press();
+    expect(words()).toBe("Copied");
+    expect(copy().dataset["copied"]).toBe("yes");
+
+    expect(tools.runTimer()).toBe(2000);
+    expect(words()).toBe("Copy 2 lines");
+    expect(copy().dataset["copied"]).toBeUndefined();
+  });
+
+  it("UI-47: says when the clipboard refused", async () => {
+    tools.refuses = true;
+    show("```\na\u200b\n```\n");
+    await press();
+    expect(words()).toBe("Not copied");
+    expect(copy().dataset["copied"]).toBe("no");
+    tools.runTimer();
+    expect(words()).toBe("Copy 1 line");
+  });
+
+  it("UI-47: a second press starts the two seconds anew", async () => {
+    show("```\na\n```\n");
+    await press();
+    await press();
+    tools.runTimer();
+    expect(words()).toBe("Copied");
+    tools.runTimer();
+    expect(words()).toBe("Copy 1 line");
+  });
+
+  it("UI-47: what it says of a press stays while the rest of the answer grows", async () => {
+    show("```\na\n```\nb", "growing");
+    await press();
+    show("```\na\n```\nb c", "whole");
+    expect(words()).toBe("Copied");
+    tools.runTimer();
+    expect(words()).toBe("Copy 1 line");
+  });
+
+  it("UI-46, UI-47: without a pointer that hovers it says after the press how many are invisible", async () => {
+    tools.hovering = false;
+    show("```\na\u200b\u200b\u001b\n```\n\n");
+    await press();
+    expect(words()).toBe("Copied, 3 invisible");
+
+    show("```\na\u200b\u200b\u001b\n```\n\n```\nb\n```\n");
+    all("code-copy")[1]?.click();
+    await settled();
+    expect(all("code-copy")[1]?.firstChild?.textContent).toBe("Copied");
+  });
+});
+
+describe("the sign of invisible characters", () => {
+  it("UI-46: is there only when the code has any, and is told to a screen reader", () => {
+    show("```\na\n```\n");
+    expect(one("code-warning").hidden).toBe(true);
+    expect(copy().hasAttribute("aria-describedby")).toBe(false);
+
+    show("```\na\n```\n\n```\nb\u200b\n```\n");
+    const [first, second] = all("code-copy");
+    const warning = second?.querySelector<HTMLElement>("[data-role=code-warning]");
+    expect(second?.lastChild).toBe(warning);
+    expect(warning?.hidden).toBe(false);
+    expect(warning?.textContent).toBe("!");
+    const described = document.getElementById(second?.getAttribute("aria-describedby") ?? "");
+    expect(described).toBe(all("code-warning-text")[1]);
+    expect(first?.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  for (const [text, says] of [
+    [
+      "a\u200b",
+      "This code has 1 invisible character. It is shown in the code in a colour of its own.",
+    ],
+    [
+      "a\u001b",
+      "This code has 1 invisible character. It is shown in the code in a colour of its own. " +
+        "It is a control character, which is not copied.",
+    ],
+    [
+      "a\u200b\u200b\u001b",
+      "This code has 3 invisible characters. They are shown in the code in a colour of their own. " +
+        "1 of them is a control character, which is not copied.",
+    ],
+    [
+      "\u001b\u200b\u001b",
+      "This code has 3 invisible characters. They are shown in the code in a colour of their own. " +
+        "2 of them are control characters, which are not copied.",
+    ],
+  ] as const) {
+    it(`UI-46: explains ${JSON.stringify(text)}`, () => {
+      show(`\`\`\`\n${text}\n\`\`\`\n`);
+      expect(one("code-warning-text").textContent).toBe(says);
+    });
+  }
+});
+
+describe("a block that grows", () => {
+  it("UI-49: keeps its elements and the focus, and ends without being built anew", () => {
+    show("```\na\n```\n\n```\nb", "growing");
+    const before = [...all("code-block"), ...all("code-copy")];
+
+    show("```\na\n```\n\n```\nb\nc\n```\n", "growing");
+    show("```\na\n```\n\n```\nb\nc\n```\n\nd", "whole");
+
+    expect([...all("code-block"), ...all("code-copy")]).toEqual(before);
+    expect(all("code-copy").map((button) => button.firstChild?.textContent)).toEqual([
+      "Copy 1 line",
+      "Copy 2 lines",
+    ]);
+  });
+
+  it("UI-47, UI-49: a block in a quote or a list learns that the answer has ended", () => {
+    for (const text of ["> ```\n> a", "- b\n\n  ```\n  a"]) {
+      show(text, "growing");
+      expect(words(), text).toBe("Copy");
+      const button = copy();
+      show(text, "cut");
+      expect(copy(), text).toBe(button);
+      expect(words(), text).toBe("Copy 1 line of incomplete code");
+      blocks = new ShownBlocks(document, tools);
+    }
+  });
+});
+
+describe("browserTools", () => {
+  it("UI-47: a page without a clipboard refuses to copy instead of failing", async () => {
+    const { copy: put } = browserTools({ navigator: {} } as unknown as Window);
+    await expect(put("a")).rejects.toThrow();
+  });
+
+  it("takes the clipboard, the pointer and the time from the window", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    const matchMedia = vi.fn(() => ({ matches: true }));
+    const setTimeout = vi.fn();
+    const view = { navigator: { clipboard: { writeText } }, matchMedia, setTimeout };
+    const real = browserTools(view as unknown as Window);
+    const run = (): void => {};
+
+    await real.copy("a");
+    real.later(run, 5);
+
+    expect(real.hovers()).toBe(true);
+    expect(matchMedia).toHaveBeenCalledWith("(any-hover: hover)");
+    expect(writeText).toHaveBeenCalledWith("a");
+    expect(setTimeout).toHaveBeenCalledWith(run, 5);
+  });
+});
