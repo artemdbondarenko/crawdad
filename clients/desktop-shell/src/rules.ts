@@ -14,8 +14,8 @@ export function isOnService(address: string, service: string): boolean {
 }
 
 /**
- * What the page may use right after a press of the owner; everything else is refused (APP-12). The
- * engine itself asks for these two only after a press: without one it asks for `clipboard-read` and
+ * What the page may use right after a press of the owner; everything but these and the microphone is
+ * refused (APP-12). The engine itself asks for these two only after a press: without one it asks for `clipboard-read` and
  * `automatic-fullscreen`. The smoke test holds it to that. The app must not refuse `fullscreen` for a
  * late press: the page would get no answer, and no full screen until it loads again.
  */
@@ -25,11 +25,31 @@ const AFTER_A_PRESS = ["clipboard-sanitized-write", "fullscreen"];
 export interface PermissionSource {
   requestingUrl?: string;
   isMainFrame: boolean;
+  /** What a request for `media` asks for. */
+  mediaTypes?: readonly string[];
 }
 
 export function mayUse(permission: string, source: PermissionSource, service: string): boolean {
   return (
     AFTER_A_PRESS.includes(permission) &&
+    source.isMainFrame &&
+    isOnService(source.requestingUrl ?? "", service)
+  );
+}
+
+/**
+ * Whether a request is for the microphone alone and comes from the page itself (APP-12). The engine asks
+ * for it also without a press, so the caller has to look at the presses.
+ */
+export function asksToListen(
+  permission: string,
+  source: PermissionSource,
+  service: string,
+): boolean {
+  return (
+    permission === "media" &&
+    source.mediaTypes?.length === 1 &&
+    source.mediaTypes[0] === "audio" &&
     source.isMainFrame &&
     isOnService(source.requestingUrl ?? "", service)
   );

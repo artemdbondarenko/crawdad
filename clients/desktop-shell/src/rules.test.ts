@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { externalAddress, isOnService, mayUse } from "./rules.ts";
+import { asksToListen, externalAddress, isOnService, mayUse } from "./rules.ts";
 
 const LOOPBACK = "http://127.0.0.1:8460/";
 const NETWORK = "https://laptop.example/";
@@ -60,6 +60,37 @@ describe("mayUse", () => {
     "new-in-2030",
   ])("APP-12: refuses %s", (permission) => {
     expect(mayUse(permission, page, LOOPBACK)).toBe(false);
+  });
+});
+
+describe("asksToListen", () => {
+  const page = { requestingUrl: LOOPBACK, isMainFrame: true, mediaTypes: ["audio"] };
+
+  it("APP-12: knows a request of the page for the microphone alone", () => {
+    expect(asksToListen("media", page, LOOPBACK)).toBe(true);
+  });
+
+  it.each([
+    ["the camera", { mediaTypes: ["video"] }],
+    ["the microphone with the camera", { mediaTypes: ["audio", "video"] }],
+    ["nothing in particular", { mediaTypes: [] }],
+    ["media it does not name", { mediaTypes: undefined }],
+    ["a frame", { isMainFrame: false }],
+    ["another address", { requestingUrl: "https://evil.example/" }],
+    ["no address", { requestingUrl: undefined }],
+  ])("APP-12: refuses a request for or from %s", (_, change) => {
+    const { requestingUrl, mediaTypes, isMainFrame } = { ...page, ...change };
+    const source = {
+      isMainFrame,
+      ...(requestingUrl !== undefined && { requestingUrl }),
+      ...(mediaTypes !== undefined && { mediaTypes }),
+    };
+
+    expect(asksToListen("media", source, LOOPBACK)).toBe(false);
+  });
+
+  it("APP-12: takes no other permission for the microphone", () => {
+    expect(asksToListen("display-capture", page, LOOPBACK)).toBe(false);
   });
 });
 

@@ -78,4 +78,27 @@ describe("Presses", () => {
     input("mouseUp", "left");
     expect(presses.takeForLink()).toBe(true);
   });
+
+  it("APP-12: gives the microphone once for one press, within a second of it", () => {
+    const { presses, clock, input } = watched();
+
+    expect(presses.takeForMicrophone()).toBe(false);
+    input("mouseUp", "left");
+    clock.time += 1_000;
+    expect(presses.takeForMicrophone()).toBe(true);
+    expect(presses.takeForMicrophone()).toBe(false);
+    input("mouseUp", "left");
+    clock.time += 1_001;
+    expect(presses.takeForMicrophone()).toBe(false);
+  });
+
+  it("APP-12, APP-13: counts a press for the microphone and for a link apart", () => {
+    const { presses, input } = watched();
+
+    input("mouseUp", "left");
+
+    expect(presses.takeForLink()).toBe(true);
+    expect(presses.takeForMicrophone()).toBe(true);
+    expect(presses.takeForLink()).toBe(false);
+  });
 });

@@ -190,4 +190,3 @@ Covers: `APP-12`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `APP-12` | The microphone is always refused. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

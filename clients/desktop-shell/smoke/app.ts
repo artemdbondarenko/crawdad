@@ -31,6 +31,8 @@ export async function openApp(address: string): Promise<{ app: ElectronApplicati
       address,
       "--ozone-platform=headless",
       "--ozone-override-screen-size=1280,800",
+      // A microphone and a camera Chromium plays itself. Not the switch that also answers for them.
+      "--use-fake-device-for-media-stream",
     ],
     // Playwright turns the sandbox off without this.
     chromiumSandbox: true,
