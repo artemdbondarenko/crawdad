@@ -393,7 +393,10 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
   adapter, whose modes it does not know, which `SES-32` then reads as the safe mode. It MUST stop every
   answer under way in a chat whose mode it changed, and append to the timeline of each such chat a
   `mode` entry with `by` `reset`. At start, the service MUST do the same for every mode set before the
-  latest revocation of a device, so that a reset that could not be saved is done then.
+  latest revocation of a device, so that a reset that could not be saved is done then. A service that
+  starts with no device registry, or an empty one, MUST do the same for every mode, as if a device
+  had been revoked at that moment: the owner reset the device list by hand
+  ([`FILE-6`](owner-commands.md)).
 
 ### Limits
 
@@ -466,4 +469,5 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `SES-35` | A service that starts with no device registry resets no mode. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |

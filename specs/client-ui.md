@@ -115,7 +115,8 @@ Covers: `PAGE-3`.
   | `new-chat` | **New chat** (`UI-16`) | — |
   | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`) | `data-role="chats"`, see `STYLE-4` |
   | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
-  | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
+  | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
+  | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
   | `conversation` | the entries of the conversation with tool calls, requests and blocks of code (`UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
@@ -391,5 +392,6 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `PAGE-2` | There is no waiting screen in `pairing` and no widget `pairing-request`, and the built-in layout does not place one. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
 | `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code is a plain `pre` with `code`; its hooks do not exist. Its color tokens, for the background of code, the kinds of `STYLE-8` and the mark of an invisible character, join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
