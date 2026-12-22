@@ -118,7 +118,7 @@ Covers: `PAGE-3`.
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"` |
   | `conversation` | the entries of the conversation with tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
-  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"` |
+  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
   What a widget builds inside itself is its own business, except for the hooks it lists.
@@ -201,6 +201,11 @@ Covers: `PAGE-3`.
   | `data-role="chat-choice"`, `data-chat-state` | a chat in the list; `aria-current` marks the one that is shown | the state of the chat ([`SES-8`](sessions.md)) |
   | `data-role="chat-name"` | the title of the chat that is shown (`UI-40`) | — |
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
+  | `data-role="chat-listening"` | the microphone in the row of a chat | — |
+  | `data-role="voice"`, `data-voice-state` | the microphone button in the message field | `off`, `starting`, `recording`, `recognizing` |
+  | `data-role="voice-cancel"` | the button that cancels a recording | — |
+  | `data-role="voice-status"`, `data-voice-kind` | the line at the field about the recording | `recording`, `warning`, `recognizing`, `check`, `error` |
+  | `data-role="dictated"` | the text under the field that is highlighted | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |
   | `data-role="tool"`, `data-tool-kind`, `data-status` | the line of a tool call | kind and status of the call |
@@ -272,9 +277,9 @@ Covers: `PAGE-3`.
   **New chat** and the list of chats under it; a line above the conversation with the title of the chat
   (`UI-40`) and the state of the connection; the conversation, which scrolls on its own; and at the bottom the
   mode of the chat and the message field under it. The field MUST have one line at first, grow with its text to
-  five and then scroll, where the browser can size a field by its text; both numbers are tokens. **Send** and
-  **Stop** MUST be icons inside the field at its lower right, with their names for a screen reader and as a
-  tooltip. What is at the bottom MUST NOT take more than half of the height of the window: the list of modes
+  five and then scroll, where the browser can size a field by its text; both numbers are tokens. The
+  microphone, **Send** and **Stop** MUST be icons inside the field at its lower right, with their names for a
+  screen reader and as a tooltip; the line about a recording is directly above the field. What is at the bottom MUST NOT take more than half of the height of the window: the list of modes
   and the question about trust scroll, the field does not. In a narrow window the list of chats MUST be above the
   conversation, limited in height, and scroll on its own. Either way the list MUST stay in sight while the
   conversation is scrolled. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
@@ -357,3 +362,4 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

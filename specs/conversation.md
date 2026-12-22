@@ -340,12 +340,13 @@ Covers: `HTTP-3`.
   | `GET /ui/<path>` | a file of the active UI package, see [`UIPKG-4`](client-ui.md) |
   | `GET /ws` with a WebSocket upgrade | the WebSocket of the conversation, see `WS-1`–`WS-6` |
   | `POST /pair`, `GET /device` | pairing and the device check, see [Pairing](pairing.md) |
+  | `POST /speech`, `PUT /speech/<id>`, `DELETE /speech/<id>` | recognizing dictated text, see [Voice input](voice-input.md) |
   | anything else, including `GET /ws` without an upgrade | `404` |
 
 - **HTTP-2.** A directory, such as `GET /assets/`, MUST be answered with `403` and no listing;
   `GET /assets` MUST redirect to `/assets/`.
-- **HTTP-3.** Every HTTP answer of the service — the page, its files, `/pair`, `/device` and errors
-  such as `404` — MUST carry these headers; only the answer to a WebSocket handshake MAY lack them:
+- **HTTP-3.** Every HTTP answer of the service — the page, its files, `/pair`, `/device`, `/speech` and
+  errors such as `404` — MUST carry these headers; only the answer to a WebSocket handshake MAY lack them:
 
   | Header | Value |
   |---|---|
@@ -570,6 +571,7 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-18.** The text field MUST take several lines: Enter inserts a line break, and Ctrl+Enter or
   the **Send** button sends the text as `UI-6` says. The browser MUST NOT keep what was typed or put
   it back after a reload. **New chat** and choosing another chat MUST leave the text field empty.
+  Dictating into the field is in [Voice input](voice-input.md).
 - **UI-19.** Every entry of the conversation MUST carry a label of its kind — **You**, **Agent**,
   **Notice** or **Error** — as an element of its own, outside the text of the entry, and entries of
   each kind MUST have a border of their own. The kind comes from the type of the message, never from
@@ -579,8 +581,8 @@ How the page is put together from widgets, and what a UI package may change, is 
   client MUST NOT move the conversation by itself when the owner has scrolled away from the end, nor while a
   request that is already shown is open, so that its buttons stay where they are.
 - **UI-39.** A button that allows something, sends or stops — every option of a request, **Trust**, the
-  confirmation of a free mode, **Send** and **Stop** — MUST do nothing for about 500 milliseconds after it has
-  appeared, has taken the place of another one or was moved by anything but the owner's own scrolling, and
+  confirmation of a free mode, **Send**, **Stop**, and ending or cancelling a recording
+  ([`VOICE-4`](voice-input.md)) — MUST do nothing for about 500 milliseconds after it has appeared, has taken the place of another one or was moved by anything but the owner's own scrolling, and
   MUST look inactive meanwhile. This holds for the mouse, touch and the keys that press a button; Ctrl+Enter or
   Cmd+Enter in the text field (`UI-18`) is not held back. Drawing the same request again as its answer grows
   MUST NOT start the time anew. The client MUST NOT move the focus to a button that allows something.
@@ -670,6 +672,7 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
   `session.list` and every `session.changed` — and show for each its title, only as text (`UI-11`),
   and the time of its last turn. A chat that is `answering`, `waiting` or `interrupted` MUST carry a
   mark of its state; the mark of `waiting` MUST be visible wherever the list is shown.
+  The chat the microphone listens for carries one more mark ([`VOICE-6`](voice-input.md)).
 - **UI-21.** The list MUST be sorted by the time of the last turn, newest first, unless the owner
   chooses to sort by the time of creation, newest first, or by title. A switch **Waiting for me**, on
   when the page loads, MUST put the chats that are `waiting` above the others, sorted the same way
@@ -784,3 +787,5 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `HTTP-1` | There are no requests to `/speech`; they are answered with `404`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
+| `UI-39` | There are no buttons of a recording. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

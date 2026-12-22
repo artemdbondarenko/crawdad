@@ -1,6 +1,7 @@
 # ADR-0005: Licenses of dependencies and build tools
 
 - **Status:** Accepted; amended by [ADR-0015](0015-desktop-app.md) (the Electron runtime, decision 4)
+  and by [ADR-0017](0017-voice-input.md) (weights of models, decision 6)
 - **Date:** 2026-10-27
 - **Supersedes:** decision 3 of [ADR-0003](0003-api-key-adapters.md)
 
@@ -43,6 +44,11 @@ only run during the build, and are neither modified nor shipped, are not distrib
 5. **Enforcement.** The automated license check in the build covers runtime and production
    dependencies, fails on any license outside the allow-list, and lists the Java platform and the
    Electron runtime as explicit exceptions. Test and build scopes are not checked.
+
+6. **Weights of models.** A model that Crawdad ships or installs for the owner must have weights under a
+   license decision 1 allows. The same holds for an engine it installs. The command that installs them
+   names the licenses and keeps their texts next to the files. The automated check does not see them; the
+   pull request that changes a model or an engine names its license.
 
 ## Consequences
 

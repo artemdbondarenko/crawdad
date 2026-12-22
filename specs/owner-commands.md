@@ -1,7 +1,8 @@
 # Owner's commands
 
 The owner manages the service with commands run on the service machine: getting a pairing code,
-listing devices, revoking one, exporting the service's own root certificate. This file says how a
+listing devices, revoking one, exporting the service's own root certificate, and installing the
+recognizer of voice input ([Voice input](voice-input.md), `SPEECH-16`). This file says how a
 command reaches the running service, who may use the commands, that one OS user runs one service,
 where the service keeps its files, how the owner gets a pairing code, lists and revokes devices,
 and exports the root certificate.
@@ -325,8 +326,8 @@ Covers: `CA-5`.
 ### Reaching the service
 
 - **CMD-1.** The commands MUST be subcommands of the program that runs the service:
-  `crawdad <command> [<arguments>]`. When the first argument is `pair`, `devices`, `revoke` or
-  `tls`, the program MUST run the command; otherwise the arguments are the options of the service
+  `crawdad <command> [<arguments>]`. When the first argument is `pair`, `devices`, `revoke`,
+  `tls` or `speech`, the program MUST run the command; otherwise the arguments are the options of the service
   ([Addresses and TLS](network.md)). A command with arguments it does not take MUST print its usage
   to the error output and exit with code `2`.
 - **CMD-2.** A command that needs the service MUST talk to the running service of the same OS user
@@ -386,6 +387,8 @@ Covers: `CA-5`.
   paths and output, also of an answer still under way —, the modes of new chats ([`SES-34`](sessions.md)), the folders the owner
   trusted with what the agent reads there ([`TRUST-9`](folder-trust.md)) and, once created ([`TLS-7`](network.md)), the service's own root certificate
   and its private key in `tls/`.
+  The engine and the model of voice input are in `speech/`, put there by `crawdad speech install`
+  ([`SPEECH-16`](voice-input.md)); the owner may delete that folder.
   Deleting `tls/` deletes the root ([`TLS-10`](network.md)). The format of the files and the names
   of the files are not part of the contract.
 - **FILE-4.** Every directory of the service — the data directory, the directory of the socket and
@@ -506,4 +509,5 @@ both ends ship in the same program.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `CMD-1`, `FILE-3` | There is no command `speech` and no folder `speech/`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |

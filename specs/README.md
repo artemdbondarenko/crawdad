@@ -85,6 +85,9 @@ the same pull request.
 - [The desktop app](desktop-app.md) — the client page in a window of its own: which address the app
   opens, what it shows when it cannot open it, what the page may do in its window, the check of the
   owner of the port, certificates, building and installing the app.
+- [Voice input](voice-input.md) — dictating a message: recording, the signs that the microphone is on,
+  when it goes off by itself, inserting the text; the requests with sound; the recognizer on the service
+  machine and installing it.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; the device
   key in a cookie; the device check; the pairing screen of the client.
 - [Owner's commands](owner-commands.md) — how the owner's commands reach the service and who may use
