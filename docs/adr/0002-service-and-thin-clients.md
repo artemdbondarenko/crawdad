@@ -3,7 +3,8 @@
 - **Status:** Accepted; decision 5 refined by [ADR-0006](0006-tls-on-private-network-addresses.md)
   and [ADR-0014](0014-folder-trust.md),
   decision 3 by [ADR-0010](0010-client-ui-widgets-layouts-styles.md)
-  and [ADR-0015](0015-desktop-app.md)
+  and [ADR-0015](0015-desktop-app.md);
+  decision 7 superseded by [ADR-0017](0017-voice-input.md)
 - **Date:** 2026-10-26
 
 ## Context

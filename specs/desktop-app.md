@@ -17,6 +17,8 @@ Area of this file: `APP`.
   the window never shows any other address (`APP-10`).
 - **A page that does more than a page of Crawdad needs.** Everything not on a short list is refused
   (`APP-12`), and the page gets nothing of the app itself (`APP-11`).
+- **A page that listens.** The page gets the microphone only right after a press of the owner (`APP-12`),
+  and the title of the window shows that it is on ([`VOICE-5`](voice-input.md)).
 - **A page left behind by someone else.** What a page stored in the app, except cookies, is gone at the
   next start (`APP-15`).
 - **Control of the window from outside.** The app does not start with options that open a debugging port
@@ -32,6 +34,9 @@ Not protected against:
   with `crawdad revoke`.
 - **A stolen root key.** Whoever has `ca.key` of the service can impersonate it to the app as to a
   browser that trusts the root.
+- **A script in the page that waits for a press.** The app is not told when the microphone is on, so the
+  sign in the title comes from the page. How such scripts are kept out is in
+  [Conversation](conversation.md).
 - **An old browser engine.** The app does not update itself; it only reminds the owner to build it
   again (`APP-21`).
 
@@ -93,6 +98,15 @@ Covers: `APP-3`, `APP-4`.
    and keeps its address; no second window appears.
 2. The owner closes the window. The app ends, on macOS too.
 
+### S-APP-7. Dictating in the app
+
+Covers: `APP-12`.
+
+1. The owner presses the microphone button of the page. The app asks nothing, the recording starts, and the
+   title of the window shows the microphone.
+2. A script of a page asks for the microphone without a press of the owner, or for the microphone together
+   with the camera. Both are refused.
+
 ## Requirements
 
 ### The window
@@ -134,10 +148,12 @@ Covers: `APP-3`, `APP-4`.
   whatever leads there: a link, a script, a redirect, a frame or a new window.
 - **APP-11.** The page MUST run in the sandbox of the browser engine. It MUST have no access to the app,
   to Node.js or to files, and the app MUST NOT offer the page any interface of its own.
-- **APP-12.** The page MAY write to the clipboard and go full screen, both only right after a press of
-  the owner in the window. Everything else that needs a permission MUST be refused without asking,
-  including reading the clipboard from a script, downloads, the camera, the microphone, notifications,
-  devices and capturing the screen.
+- **APP-12.** The page MAY write to the clipboard, go full screen and use the microphone, each only right
+  after a press of the owner in the window. The microphone MUST be allowed at most once for one press, only
+  to the page of the service itself and not to a frame in it, and only alone: a request that also asks for
+  the camera MUST be refused. Everything else that needs a permission MUST be refused without asking,
+  including reading the clipboard from a script, downloads, the camera, notifications, devices and capturing
+  the screen.
 - **APP-13.** An `http` or `https` address the page wants to open elsewhere MUST be opened in the default
   browser of the system, only right after a press of the owner, one address for one press. Any other
   address MUST NOT be opened.
@@ -174,3 +190,4 @@ Covers: `APP-3`, `APP-4`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `APP-12` | The microphone is always refused. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

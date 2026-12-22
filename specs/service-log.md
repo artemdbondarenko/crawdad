@@ -111,6 +111,9 @@ Covers: `LOG-3`.
   `kind` of the call or the request and, for an answer, the `id` and the `kind` of the option. It
   MUST NOT hold a title, details, a label, a command or a path: they are content of the repository,
   and a command line may hold a secret.
+- **LOG-9.** An entry about a recording MUST hold only the device, the length of the sound, the time it took
+  and, for a failure, its kind. It MUST NOT hold sound, recognized text, the id of the recording, or the text
+  of an exception that may contain any of them.
 
 ## Messages
 
@@ -141,6 +144,7 @@ Covers: `LOG-3`.
 | The mode of a new chat, a reset of free modes, or the trust in the working folder cannot be saved | WARNING | the failure | — | `SES-34`, `SES-35`, `TRUST-8` |
 | Trust taken back cannot be saved | WARNING | the failure | — | `TRUST-10` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
+| A recording is recognized | INFO | device name, seconds of sound, milliseconds it took | — | `SPEECH-9`, `LOG-9` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
 | `POST /pair` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `PAIR-7` |
@@ -152,6 +156,10 @@ Covers: `LOG-3`.
 | Several UI packages and no `current` | WARNING | the folder of packages | — | `UIPKG-2` |
 | A file of the UI package is a link or too large | WARNING | package, path, why | yes | `UIPKG-5` |
 | The layout of the UI package is not valid | WARNING | package, file, reason | yes | `UIPKG-8` |
+| A request to `/speech` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `SPEECH-4` |
+| A request to `/speech` is refused for its key | WARNING | address | yes | `SPEECH-4` |
+| A recording is not recognized | WARNING | device name, seconds of sound, why: the process ended, time limit, not started | — | `SPEECH-13`, `LOG-9` |
+| A file of the recognizer does not match its checksum | WARNING | file | yes | `SPEECH-18` |
 | A control socket connection of another OS user | WARNING | that user | yes | `CMD-5` |
 | The last connection of a device cannot be recorded | WARNING | device name, address, cause | — | `LOG-7` |
 | The agent fails to answer | WARNING | session, cause | — | `MSG-9` |
@@ -169,3 +177,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `LOG-9` | There are no recordings, and none of their events is written. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
