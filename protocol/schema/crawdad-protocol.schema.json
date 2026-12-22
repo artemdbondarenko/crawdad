@@ -80,7 +80,7 @@
         "bounded_by": { "enum": ["os_sandbox", "agent_rules", "none", null] },
         "safe": { "type": "boolean" },
         "available": { "type": "boolean" },
-        "unavailable_because": { "enum": ["data_directory", "home_folder", "pairing_unconfirmed"] }
+        "unavailable_because": { "enum": ["data_directory", "home_folder"] }
       },
       "required": ["id", "label", "description", "unasked", "decides", "bounded_by", "safe", "available"],
       "if": { "properties": { "available": { "const": false } } },

@@ -81,7 +81,7 @@ public sealed interface ProtocolMessage {
     Set<String> BOUNDS = Set.of("os_sandbox", "agent_rules", "none");
 
     /** Why a mode is not available. */
-    Set<String> UNAVAILABLE_REASONS = Set.of("data_directory", "home_folder", "pairing_unconfirmed");
+    Set<String> UNAVAILABLE_REASONS = Set.of("data_directory", "home_folder");
 
     /** How a wait for the confirmation of a new device ended. */
     Set<String> PAIRING_OUTCOMES = Set.of("confirmed", "declined", "expired", "left", "no_confirmer", "failed");

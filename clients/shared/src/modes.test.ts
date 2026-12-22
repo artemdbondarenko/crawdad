@@ -62,7 +62,6 @@ describe("modes", () => {
     expect(whyUnavailable(ASK)).toBeUndefined();
     expect(because("data_directory")).toContain("the data of Crawdad");
     expect(because("home_folder")).toContain("home folder");
-    expect(because("pairing_unconfirmed")).toContain("paired without your confirmation");
     expect(whyUnavailable({ ...ASK, available: false })).toBe("Not available.");
   });
 

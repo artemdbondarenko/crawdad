@@ -531,7 +531,7 @@ class ProtocolMessageTest {
     @Test
     @Tag("MSG-3")
     void onlyAModeThatIsNotAvailableSaysWhy() {
-        for (String reason : List.of("data_directory", "home_folder", "pairing_unconfirmed")) {
+        for (String reason : List.of("data_directory", "home_folder")) {
             assertThat(mode(null, null, null, false, reason).unavailableBecause()).isEqualTo(reason);
         }
         assertThatThrownBy(() -> mode(null, null, null, false, "other"))

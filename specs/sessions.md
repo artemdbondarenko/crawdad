@@ -368,10 +368,9 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
   after the drop of `SES-29`, the service MUST compare it with the mode of the chat, and when they
   differ answer with `error` and start no turn.
 - **SES-31.** A free mode MUST be unavailable when the working folder holds the data directory, is the
-  home folder of the OS user, or holds that home folder. While a new device is paired without a
-  confirmation from a paired one ([Pairing](pairing.md)), these MUST be unavailable too: a mode in
-  which `edit` goes without asking, and a mode whose `bounded_by` is not `os_sandbox` in which
-  `change_command` goes without asking or `decides` is `model`. A free mode that does not hide the
+  home folder of the OS user, or holds that home folder. Nothing else in its properties closes a free
+  mode: a device the agent pairs needs a confirmation from a paired one ([`PAIR-16`](pairing.md)). A
+  free mode that does not hide the
   places of device keys ([`ADAPTER-46`](agent-adapters.md)) MUST be unavailable as well. The one mode of
   an adapter that reports none ([`ADAPTER-38`](agent-adapters.md)) is always available, and so is the
   safe mode. `service.ready` MUST mark every unavailable mode with the reason.

@@ -73,9 +73,10 @@ reviews of the scheme preceded this decision; their measures are decisions 5 to 
 
 7. **Free modes are offered only where they cannot reach Crawdad.** They are unavailable when the
    working folder holds the data directory of Crawdad, is the home folder, or contains it. While a new
-   device can be paired without a confirmation from a paired one, modes in which edits go without
+   device could be paired without a confirmation from a paired one, modes in which edits go without
    asking, and modes without a sandbox in which changing commands go without asking or a model decides,
-   are unavailable too. A mode of a chat or of the setting that is missing or unavailable is the safe
+   were unavailable too; since pairing needs that confirmation (#130), this condition is met and those
+   modes are offered. A mode of a chat or of the setting that is missing or unavailable is the safe
    mode. [ADR-0019](0019-agent-cannot-read-device-keys.md) adds a reason: a free mode in which the agent can
    read where clients keep their device keys.
 
@@ -105,8 +106,8 @@ in the agent's own clients. Crawdad does not see them and accepts them.
 - Revoking a device changes chats of other adapters and folders, an exception to `SES-3`.
 - Each adapter's spec gives its modes and how they map onto its agent. An adapter that drops what was
   allowed for a session by resuming it offers free modes no earlier than resuming sessions (#109), and
-  until pairing a new device needs a confirmation (#130) most free modes are unavailable, so until then
-  the service behaves as before; dropping may make the next turn wait.
+  until pairing a new device needed a confirmation (#130) most free modes were unavailable; dropping may
+  make the next turn wait.
 
 ## Alternatives considered
 
