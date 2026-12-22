@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service.cli;
 
 import io.github.artemdbondarenko.crawdad.service.control.ControlSocket;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
+import io.github.artemdbondarenko.crawdad.service.speech.InstallCommand;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory.NoDataHomeException;
 import io.github.artemdbondarenko.crawdad.service.tls.LocalCa;
@@ -38,9 +39,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The owner's commands {@code pair [--name <name>]}, {@code devices [--all]}, {@code revoke <name>} and
- * {@code tls export-ca}, run from the service jar. All but {@code tls export-ca} are clients of the control
- * socket of the running service. Exit codes: 0 done, 1 failed or not done, 2 wrong arguments. Values from
+ * The owner's commands {@code pair [--name <name>]}, {@code devices [--all]}, {@code revoke <name>},
+ * {@code tls export-ca} and {@code speech install}, run from the service jar. All but the last two are clients of the
+ * control socket of the running service. Exit codes: 0 done, 1 failed or not done, 2 wrong arguments. Values from
  * the service, such as device names, browsers and addresses, are printed through {@link LogText}.
  */
 public final class Cli {
@@ -49,9 +50,10 @@ public final class Cli {
     static final int FAILED = 1;
     static final int USAGE = 2;
 
-    private static final Set<String> COMMANDS = Set.of("pair", "devices", "revoke", "tls");
+    private static final Set<String> COMMANDS = Set.of("pair", "devices", "revoke", "tls", "speech");
     private static final String USAGE_LINE =
-            "Usage: pair [--name <name>] | devices [--all] | revoke <name> | tls export-ca";
+            "Usage: pair [--name <name>] | devices [--all] | revoke <name> | tls export-ca"
+                    + " | speech install";
     private static final Pattern CODE = Pattern.compile("[0-9]{6}");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String[] COLUMNS = {"NAME", "PAIRED", "LAST SEEN", "ADDRESS", "BROWSER", "LISTENER"};
@@ -126,6 +128,7 @@ public final class Cli {
                 case "devices" -> devicesCommand(options);
                 case "revoke" -> options.size() == 1 ? revoke(options.getFirst()) : usage();
                 case "tls" -> options.equals(List.of("export-ca")) ? exportCa() : usage();
+                case "speech" -> options.equals(List.of("install")) ? installSpeech() : usage();
                 default -> usage();
             };
         } catch (UnexpectedAnswerException | UnreachableSocketException | NoDataHomeException e) {
@@ -357,6 +360,10 @@ public final class Cli {
                     + LogText.safe(String.valueOf(e.getMessage())));
         }
         return FAILED;
+    }
+
+    private int installSpeech() {
+        return InstallCommand.run(directory().data(), out, err) ? DONE : FAILED;
     }
 
     private int notRunning() {

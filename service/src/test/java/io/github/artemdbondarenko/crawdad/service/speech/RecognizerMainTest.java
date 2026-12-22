@@ -187,7 +187,7 @@ class RecognizerMainTest {
     @Tag("SPEECH-18")
     void aDamagedFileIsNamedAndTheEngineIsNotLoaded() throws Exception {
         SpeechFiles files = new SpeechFiles(data, new FileSet("1", List.of(
-                new Archive(URI.create("https://example.com/engine"), 1, "", List.of(
+                new Archive("an archive", URI.create("https://example.com/engine"), 1, "", List.of(
                         new InstalledFile("engine.so", 6,
                                 HexFormat.of().formatHex(SpeechFiles.sha256().digest("engine".getBytes()))))))));
         Files.createDirectories(files.folder());

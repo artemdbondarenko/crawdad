@@ -245,8 +245,8 @@ Covers: `SPEECH-16`–`SPEECH-19`.
   under which licenses. It MUST work whether the service is running or not, and a running service MUST use what was
   installed without a restart. Nothing else in Crawdad may download it.
 - **SPEECH-17.** The command MUST download only over HTTPS, and MUST take only files whose SHA-256 is written in the
-  program. It MUST keep only the libraries, the files of the model and the license texts, never a script. When anything
-  fails, it MUST say what, leave what was installed before, remove what it downloaded and exit with code `1`.
+  program. It MUST keep only the libraries, the files of the model and the license texts, never a script. A download that
+  gets nothing for a minute MUST fail, also when its connection does not break. When anything fails, it MUST say what, leave what was installed before, remove what it downloaded and exit with code `1`.
 - **SPEECH-18.** Whenever the recognizer starts, the SHA-256 of every file it loads MUST be checked. The files MUST be
   loaded from the data directory by their full path. A file that does not match counts as not installed.
 - **SPEECH-19.** The command MUST download nothing when everything is in place, and MUST replace an older version. On a
@@ -258,4 +258,3 @@ Covers: `SPEECH-16`–`SPEECH-19`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `VOICE-1`–`VOICE-13` | There is no microphone button; the page does not record. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
-| `SPEECH-16`, `SPEECH-17`, `SPEECH-19` | There is no command `crawdad speech install`, so the service always answers `not_installed`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |

@@ -5,6 +5,7 @@ import io.github.artemdbondarenko.crawdad.service.speech.SpeechFiles.InstalledFi
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.InstanceLock;
 import java.io.BufferedInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -27,6 +28,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -38,7 +43,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
  * checked in a temporary folder next to the installed ones, which then takes their place. Only files of the list are
  * written, under the names of the list, so nothing else in an archive reaches the disk.
  */
-public final class SpeechInstaller {
+final class SpeechInstaller {
 
     /**
      * The licenses of the engine, kept next to it: its archive has none. They are the files of these names in the
@@ -47,6 +52,7 @@ public final class SpeechInstaller {
     static final List<String> ENGINE_LICENSES = List.of("sherpa-onnx-LICENSE.txt", "onnxruntime-LICENSE.txt",
             "onnxruntime-ThirdPartyNotices.txt");
 
+    private static final Duration LONGEST_SILENCE = Duration.ofMinutes(1);
     private static final String TEMPORARY = ".installing-";
 
     /** Opens what is at an address; tests give one that reads from a server of their own. */
@@ -56,7 +62,7 @@ public final class SpeechInstaller {
     }
 
     /** The files could not be installed; the message is for the owner. */
-    public static final class InstallException extends IOException {
+    static final class InstallException extends IOException {
 
         private static final long serialVersionUID = 1L;
 
@@ -72,10 +78,6 @@ public final class SpeechInstaller {
     private final SpeechFiles files;
     private final Source source;
 
-    public SpeechInstaller(SpeechFiles files) {
-        this(files, SpeechInstaller::overHttps);
-    }
-
     SpeechInstaller(SpeechFiles files, Source source) {
         this.files = Objects.requireNonNull(files, "files");
         this.source = Objects.requireNonNull(source, "source");
@@ -85,15 +87,17 @@ public final class SpeechInstaller {
      * Installs what is missing or damaged and removes other versions. When it fails, what was installed stays and what
      * was downloaded is removed; what a killed installation left is removed by the next one.
      *
+     * @param beforeDownload called before the first download, and not at all when everything is in place
      * @return whether anything was downloaded: false when everything is in place
      * @throws InstallException when a download fails, a checksum is wrong or another installation is running
      */
-    public boolean install() throws IOException {
+    boolean install(Runnable beforeDownload) throws IOException {
         // Also creates the folder, open to the owner only.
         try (InstanceLock lock = InstanceLock.acquire(files.root())) {
             deleteLeftovers();
             boolean download = files.firstDamaged().isPresent();
             if (download) {
+                beforeDownload.run();
                 Path temporary = Files.createTempDirectory(files.root(), TEMPORARY);
                 try {
                     gather(temporary);
@@ -248,15 +252,23 @@ public final class SpeechInstaller {
         });
     }
 
-    private static InputStream overHttps(URI address) throws IOException {
+    static InputStream overHttps(URI address) throws IOException {
         if (!"https".equals(address.getScheme())) {
             throw new IOException("the address is not https");
         }
         return get(address);
     }
 
-    /** Follows redirects, except from {@code https} to {@code http}. */
     static InputStream get(URI address) throws IOException {
+        return get(address, LONGEST_SILENCE);
+    }
+
+    /**
+     * Follows redirects, except from {@code https} to {@code http}.
+     *
+     * @param silence how long the server may send nothing before the download fails
+     */
+    static InputStream get(URI address, Duration silence) throws IOException {
         HttpRequest request = HttpRequest.newBuilder(address).timeout(Duration.ofMinutes(1)).build();
         // Closed by the end of the process: closing it here would wait for the body, which is read later.
         HttpClient client = HttpClient.newBuilder().followRedirects(Redirect.NORMAL)
@@ -272,6 +284,54 @@ public final class SpeechInstaller {
             response.body().close();
             throw new IOException("the server answered " + response.statusCode());
         }
-        return response.body();
+        return new WatchedStream(response.body(), silence);
+    }
+
+    /** A download that ends with a failure when nothing comes for too long, though the connection does not break. */
+    private static final class WatchedStream extends FilterInputStream {
+
+        private final Duration silence;
+        private final ScheduledExecutorService watch = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("speech-download").factory());
+        private volatile boolean silent;
+
+        WatchedStream(InputStream body, Duration silence) {
+            super(body);
+            this.silence = silence;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            ScheduledFuture<?> alarm = watch.schedule(this::giveUp, silence.toMillis(), TimeUnit.MILLISECONDS);
+            try {
+                int read = super.read(buffer, offset, length);
+                if (!silent) {
+                    return read;
+                }
+            } catch (IOException e) {
+                if (!silent) {
+                    throw e;
+                }
+            } finally {
+                alarm.cancel(false);
+            }
+            throw new IOException("the server sent nothing for " + silence.toSeconds() + " seconds");
+        }
+
+        /** Closing the body wakes the read that waits for it. */
+        private void giveUp() {
+            silent = true;
+            try {
+                in.close();
+            } catch (IOException e) {
+                // The read tells the owner why.
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            watch.shutdownNow();
+            super.close();
+        }
     }
 }

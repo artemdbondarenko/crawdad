@@ -33,8 +33,10 @@ class SpeechFilesTest {
 
     private static FileSet set(String version) {
         return new FileSet(version, List.of(
-                new Archive(URI.create("https://example.com/engine"), 1, "", List.of(file("engine.so", "engine"))),
-                new Archive(URI.create("https://example.com/model"), 1, "", List.of(file("model.onnx", "model")))));
+                new Archive("the engine", URI.create("https://example.com/engine"), 1, "",
+                        List.of(file("engine.so", "engine"))),
+                new Archive("the model", URI.create("https://example.com/model"), 1, "",
+                        List.of(file("model.onnx", "model")))));
     }
 
     private static InstalledFile file(String name, String content) {
