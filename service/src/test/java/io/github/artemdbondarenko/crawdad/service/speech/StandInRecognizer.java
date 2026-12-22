@@ -64,7 +64,8 @@ final class StandInRecognizer {
 
     private static void answer(Frame recording) throws InterruptedException {
         long number = recording.number();
-        switch (recording.text()) {
+        // A request with sound must have an even length, so a word may have a space after it.
+        switch (recording.text().strip()) {
             case "pid" -> send(Frame.of(Type.TEXT, number, String.valueOf(ProcessHandle.current().pid())));
             case "crash" -> Runtime.getRuntime().halt(1);
             case "hang" -> Thread.sleep(Long.MAX_VALUE);

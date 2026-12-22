@@ -20,6 +20,7 @@ import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.session.UnusableSessionRegistryException;
+import io.github.artemdbondarenko.crawdad.service.speech.Speech;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory.NoDataHomeException;
 import io.github.artemdbondarenko.crawdad.service.storage.InstanceLock;
@@ -287,7 +288,8 @@ public final class CrawdadService {
             ControlSocket control = ControlSocket.open(data.runtime(), codes, devices, connections);
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
-                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats, trust, stores);
+                        connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats, trust, stores,
+                        Speech.in(data.data()));
             } catch (Exception e) {
                 control.close();
                 throw e;

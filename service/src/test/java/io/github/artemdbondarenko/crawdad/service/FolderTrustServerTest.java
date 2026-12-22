@@ -38,6 +38,7 @@ import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
+import io.github.artemdbondarenko.crawdad.service.speech.Speech;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderTrust;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderTrustStore;
@@ -108,7 +109,7 @@ class FolderTrustServerTest {
                 FolderTrustStore.in(data, devices.lastRevocation()), Clock.systemUTC());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", agent, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats, trust, CrawdadServer.ChatStores.in(data));
+                newChats, trust, CrawdadServer.ChatStores.in(data), Speech.in(data.data()));
     }
 
     @AfterEach
