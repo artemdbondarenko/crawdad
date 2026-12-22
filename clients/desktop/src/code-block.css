@@ -63,6 +63,32 @@ li[data-kind="user"] [data-role="code-block"] > pre {
   margin: 0;
 }
 
+/*
+ * UI-51: the numbers of the lines of a long block, left of the code and out of its flow, so that a line that wraps
+ * has one. They are drawn by the CSS alone: nobody selects or copies them, and the empty text after the slash
+ * keeps a screen reader from reading them. There is room for five digits.
+ */
+[data-role="code-block"] > pre:has([data-role="code-line"]) {
+  position: relative;
+  padding-left: calc(var(--cd-space) * 8);
+  counter-reset: code-line;
+}
+
+[data-role="code-line"] {
+  counter-increment: code-line;
+}
+
+[data-role="code-line"]::before {
+  content: counter(code-line);
+  content: counter(code-line) / "";
+  position: absolute;
+  left: 0;
+  width: calc(var(--cd-space) * 7);
+  color: var(--cd-color-muted);
+  text-align: right;
+  user-select: none;
+}
+
 /* UI-47: the blank lines at the end, which are not copied. */
 [data-role="code-end"] {
   display: block;

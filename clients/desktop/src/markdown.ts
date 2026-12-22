@@ -1,5 +1,6 @@
 import type { CodeBlock, MarkdownBlock, MarkdownInline } from "@crawdad/shared";
-import { ShownCode, ShownCodeBlock, type CodeTools, type TextEnd } from "./code-block";
+import { ShownCodeBlock, type CodeTools, type TextEnd } from "./code-block";
+import { ShownCode } from "./code-lines";
 import { place, same } from "./place";
 
 /** Blocks of code after this many of one text have no header (`UI-43`). */
@@ -91,7 +92,7 @@ export class ShownBlocks {
     if (block.kind === "code") {
       if (around.bare.has(block)) {
         const code = new ShownCode(doc);
-        code.update(block.text);
+        code.update(block.text, false);
         return { block, element: code.element, inside: [] };
       }
       const code = new ShownCodeBlock(doc, this.tools);

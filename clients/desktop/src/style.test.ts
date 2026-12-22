@@ -273,6 +273,16 @@ describe("the page CSS", () => {
     }
   });
 
+  it("UI-51: the numbers of lines are drawn beside the code, and no screen reader reads them", () => {
+    const line = ruleFor(sheets, '[data-role="code-line"]').toString();
+    expect(line).toContain("counter-increment: code-line");
+    const number = ruleFor(sheets, '[data-role="code-line"]::before').toString();
+    // The second value wins where the browser knows it.
+    expect(number).toMatch(/content: counter\(code-line\);\s*content: counter\(code-line\) \/ "";/);
+    expect(number).toContain("position: absolute");
+    expect(number).toContain("user-select: none");
+  });
+
   it("the contrast is counted as WCAG does", () => {
     expect(contrast("#000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrast("#93a1a1", "#002b36")).toBeCloseTo(5.61, 2);

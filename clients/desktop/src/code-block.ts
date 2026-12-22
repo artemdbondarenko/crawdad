@@ -1,6 +1,7 @@
 import type { CodeBlock } from "@crawdad/shared";
-import { examineCode, type CodePiece, type ExaminedCode } from "./invisible";
-import { place, same, setText } from "./place";
+import { ShownCode } from "./code-lines";
+import { examineCode, type ExaminedCode } from "./invisible";
+import { setText } from "./place";
 import { mark } from "./widgets/marks";
 
 /** What a block of code takes from the browser. */
@@ -25,6 +26,9 @@ export function browserTools(view: Window): CodeTools {
     later: (run, ms) => view.setTimeout(run, ms),
   };
 }
+
+/** A block of more lines than this is long: its lines are numbered (`UI-51`). */
+const SHORT_LINES = 25;
 
 /** Of how many blocks this page has explained the invisible characters: each explanation needs an id. */
 let explained = 0;
@@ -56,7 +60,7 @@ export class ShownCodeBlock {
     const { lines, blank } = linesOf(block.text);
     // UI-47: the blank lines at the end are a mark once no more code can follow them.
     const all = ended ? lines : [...lines, ...blank];
-    const code = this.code.update(all.join("\n"));
+    const code = this.code.update(all.join("\n"), all.length > SHORT_LINES);
     this.end.hidden = !ended || blank.length === 0;
     setContent(this.end, this.end.hidden ? "" : `⏎ ×${blank.length}`);
     const incomplete = textEnd === "cut" && !block.closed && !block.ended;
@@ -160,41 +164,4 @@ function explain({ invisible, control }: ExaminedCode): string {
     );
   }
   return sentences.join(" ");
-}
-
-/** The code itself: its text, with marks in place of what cannot be seen (`UI-46`). */
-export class ShownCode {
-  readonly element: HTMLElement;
-  private readonly code: HTMLElement;
-  private shown: Array<{ piece: CodePiece; node: Node }> = [];
-
-  constructor(private readonly doc: Document) {
-    this.element = doc.createElement("pre");
-    this.code = doc.createElement("code");
-    this.element.append(this.code);
-  }
-
-  update(text: string): ExaminedCode {
-    const examined = examineCode(text);
-    this.shown = examined.pieces.map((piece, index) => {
-      const before = this.shown[index];
-      if (before && same(before.piece, piece)) return before;
-      if (before?.node instanceof Text && piece.kind === "text") {
-        setText(before.node, piece.text);
-        return { piece, node: before.node };
-      }
-      return { piece, node: this.build(piece) };
-    });
-    place(
-      this.code,
-      this.shown.map(({ node }) => node),
-    );
-    return examined;
-  }
-
-  private build(piece: CodePiece): Node {
-    return piece.kind === "text"
-      ? this.doc.createTextNode(piece.text)
-      : mark(this.doc, "invisible", piece.label);
-  }
 }

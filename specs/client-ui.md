@@ -397,4 +397,4 @@ And the `layout.css` that places its slots:
 |---|---|---|
 | `PAGE-2` | There is no waiting screen in `pairing` and no widget `pairing-request`, and the built-in layout does not place one. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
 | `PAGE-2`, `STYLE-4`, `UIPKG-9` | The microphone button, the line about a recording and their hooks do not exist; their color tokens join `STYLE-3` with the code. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
-| `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code has no list of languages, no highlighted pieces, no numbered lines and cannot be folded; their hooks do not exist. The color tokens of the kinds of `STYLE-8` join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `STYLE-3`–`STYLE-5`, `STYLE-8`, `UIPKG-10` | A block of code has no list of languages, no highlighted pieces and cannot be folded; their hooks do not exist. The color tokens of the kinds of `STYLE-8` join the table of `STYLE-3` with the code. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |

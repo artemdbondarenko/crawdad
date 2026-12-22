@@ -263,6 +263,35 @@ describe("the sign of invisible characters", () => {
   }
 });
 
+describe("the numbers of lines", () => {
+  const lines = (count: number): string =>
+    Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
+
+  it("UI-51: only a block of more than 25 lines has them", () => {
+    show(`\`\`\`\n${lines(25)}\n\`\`\`\n`);
+    expect(all("code-line")).toHaveLength(0);
+    show(`\`\`\`\n${lines(26)}\n\`\`\`\n`);
+    expect(all("code-line")).toHaveLength(26);
+    expect(code()).toBe(lines(26));
+  });
+
+  it("UI-48, UI-51: the blank lines at the end count until the block has ended", () => {
+    show(`\`\`\`\n${lines(24)}\n\n\n`, "growing");
+    expect(all("code-line")).toHaveLength(26);
+    show(`\`\`\`\n${lines(24)}\n\n\n\`\`\`\n`, "growing");
+    expect(all("code-line")).toHaveLength(0);
+    expect(code()).toBe(lines(24));
+    expect(one("code-end").textContent).toBe("⏎ ×2");
+  });
+
+  it("UI-47, UI-51: what is copied has no numbers", async () => {
+    show(`\`\`\`\n${lines(30)}\n\`\`\`\n`);
+    expect(words()).toBe("Copy 30 lines");
+    await press();
+    expect(tools.copied).toEqual([lines(30)]);
+  });
+});
+
 describe("a block that grows", () => {
   it("UI-49: keeps its elements and the focus, and ends without being built anew", () => {
     show("```\na\n```\n\n```\nb", "growing");
