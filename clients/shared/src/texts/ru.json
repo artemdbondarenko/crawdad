@@ -1,0 +1,11 @@
+{
+  "chat.new": "Новый чат",
+  "more-below": "Ниже есть ещё ↓",
+  "status.connecting": "Подключение…",
+  "status.connected": "Подключено",
+  "status.lost": "Связь потеряна",
+  "status.unpaired": "Это устройство не сопряжено",
+  "status.revoked": "Сопряжение этого устройства отменено",
+  "status.wrong_address": "Откройте эту страницу по адресу, который Crawdad печатает при запуске",
+  "title.microphone-on": "🎤 Микрофон включён – {title}"
+}

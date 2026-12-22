@@ -1,4 +1,4 @@
-import { appTitle, type PairFetch } from "@crawdad/shared";
+import { appTitle, textsOf, type PairFetch, type Texts } from "@crawdad/shared";
 import { Dictation, isMicrophoneOn } from "../voice/dictation";
 import { ButtonGuard } from "../widgets/guard";
 import { defineWidgets, WIDGETS } from "../widgets/registry";
@@ -22,6 +22,8 @@ export interface PageOptions {
   readonly dictation?: Dictation;
   /** How long a new or moved button does nothing (`UI-39`); half a second by default. */
   readonly buttonPauseMs?: number;
+  /** Everything the page says; in English by default. */
+  readonly texts?: Texts;
 }
 
 /** The containers of one slot with sub-screens, and the widgets of each (`LAYOUT-5`). */
@@ -44,11 +46,14 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   if (view) defineWidgets(view.customElements);
 
   const { connection } = options;
+  const texts = options.texts ?? textsOf("en");
   const dictation = options.dictation ?? new Dictation(connection);
   // The title of the tab and of the app's window says that the microphone is on (VOICE-5).
   const showTitle = (): void => {
     const title = appTitle("desktop");
-    doc.title = isMicrophoneOn(dictation.state) ? `🎤 Microphone on – ${title}` : title;
+    doc.title = isMicrophoneOn(dictation.state)
+      ? texts.say("title.microphone-on", { title })
+      : title;
   };
   dictation.subscribe(showTitle);
   showTitle();
@@ -59,6 +64,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     fetch: options.fetch,
     guard,
     reload: options.reload ?? (() => view?.location.reload()),
+    texts,
   };
 
   // Whatever moves a button changes the size of a widget or of the window.

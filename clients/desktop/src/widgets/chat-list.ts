@@ -149,10 +149,7 @@ export class ChatListWidget extends Widget {
     const time = doc.createElement("time");
     time.dataset["role"] = "chat-time";
     time.dateTime = chat.last_turn_at;
-    time.textContent = new Date(chat.last_turn_at).toLocaleString(undefined, {
-      dateStyle: "short",
-      timeStyle: "short",
-    });
+    time.textContent = this.texts.dateTime(new Date(chat.last_turn_at));
     // The title is the owner's text, shown as text only (UI-11).
     choice.replaceChildren(mark(doc, "chat-title", chat.title), " ", time);
     const state = STATE_MARKS[chat.state];

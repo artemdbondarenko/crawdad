@@ -26,7 +26,7 @@ export class ChatNameWidget extends Widget {
     // A chat the list does not tell of yet has no name to show, and it is not a new one.
     this.name =
       current === undefined
-        ? "New chat"
+        ? this.texts.say("chat.new")
         : (chats.find((chat) => chat.session_id === current)?.title ?? "");
     this.draw();
   }

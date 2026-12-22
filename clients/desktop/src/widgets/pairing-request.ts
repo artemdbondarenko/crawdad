@@ -157,7 +157,7 @@ export class PairingRequestWidget extends Widget {
       return;
     }
     this.noticeId = notice.id;
-    const at = new Date(notice.at).toLocaleTimeString();
+    const at = this.texts.time(new Date(notice.at));
     this.noticeText.replaceChildren(
       "Paired ",
       ...pieceNodes(this.ownerDocument, detailsPieces(notice.name)),

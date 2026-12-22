@@ -9,7 +9,7 @@ export class NewChatWidget extends Widget {
     // UI-16: asks nothing and stops nothing; the chat that was shown goes on in the service.
     this.button.type = "button";
     this.button.dataset["role"] = "new-chat";
-    this.button.textContent = "New chat";
+    this.button.textContent = this.texts.say("chat.new");
     this.button.addEventListener("click", () => connection.newChat());
     this.append(this.button);
   }

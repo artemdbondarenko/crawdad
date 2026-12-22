@@ -48,7 +48,7 @@ export class ModeWidget extends Widget {
     const drawing = JSON.stringify([state, mode, this.open, this.confirming]);
     if (drawing === this.drawn) return;
     this.drawn = drawing;
-    this.scrolled.fill(this.parts(mode, state === "connected"));
+    this.scrolled.fill(this.parts(mode, state === "connected"), this.texts.say("more-below"));
   }
 
   private parts(mode: ChatMode, connected: boolean): HTMLElement[] {
