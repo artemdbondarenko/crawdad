@@ -1,4 +1,99 @@
 import type { MarkdownBlock, MarkdownInline } from "@crawdad/shared";
+import { place, same, setText } from "./place";
+
+/** A block on the page, and what of it can change in place. */
+interface ShownBlock {
+  block: MarkdownBlock;
+  readonly element: HTMLElement;
+  /** The blocks inside a quote, or inside each item of a list. */
+  readonly inside: ShownItem[];
+  /** The text of a block of code. */
+  readonly code?: Text;
+}
+
+interface ShownItem {
+  readonly element: HTMLElement;
+  readonly blocks: ShownBlocks;
+}
+
+/**
+ * The blocks of a parsed text on the page. A new tree of the same text, as an answer grows, changes only what is
+ * different in it (`UI-49`): an equal block is not touched, a quote, a list and a block of code change inside, and
+ * any other block is built anew.
+ */
+export class ShownBlocks {
+  private shown: ShownBlock[] = [];
+
+  constructor(private readonly doc: Document) {}
+
+  /** The elements of the blocks, in order; the caller puts them on the page. */
+  get nodes(): Node[] {
+    return this.shown.map(({ element }) => element);
+  }
+
+  update(blocks: readonly MarkdownBlock[]): void {
+    this.shown = blocks.map((block, index) => {
+      const before = this.shown[index];
+      if (before && (same(before.block, block) || this.changed(before, block))) return before;
+      return this.build(block);
+    });
+  }
+
+  /** Changes a block in place, when it is still the same kind of block. */
+  private changed(shown: ShownBlock, block: MarkdownBlock): boolean {
+    const before = shown.block;
+    if (block.kind === "code" && shown.code) {
+      setText(shown.code, block.text);
+    } else if (block.kind === "quote" && before.kind === "quote") {
+      this.fill(shown, [block.children]);
+    } else if (
+      block.kind === "list" &&
+      before.kind === "list" &&
+      block.ordered === before.ordered &&
+      block.start === before.start
+    ) {
+      this.fill(shown, block.items);
+    } else {
+      return false;
+    }
+    shown.block = block;
+    return true;
+  }
+
+  private build(block: MarkdownBlock): ShownBlock {
+    const doc = this.doc;
+    if (block.kind === "code") {
+      const pre = doc.createElement("pre");
+      const code = doc.createElement("code");
+      const text = doc.createTextNode(block.text);
+      code.append(text);
+      pre.append(code);
+      return { block, element: pre, inside: [], code: text };
+    }
+    const shown: ShownBlock = { block, element: blockElement(doc, block), inside: [] };
+    if (block.kind === "quote") this.fill(shown, [block.children]);
+    if (block.kind === "list") this.fill(shown, block.items);
+    return shown;
+  }
+
+  /** Puts the blocks of a quote into it, or those of each item of a list into its item. */
+  private fill({ block, element, inside }: ShownBlock, parts: readonly MarkdownBlock[][]): void {
+    inside.length = Math.min(inside.length, parts.length);
+    parts.forEach((blocks, index) => {
+      const item = (inside[index] ??= {
+        element: block.kind === "list" ? this.doc.createElement("li") : element,
+        blocks: new ShownBlocks(this.doc),
+      });
+      item.blocks.update(blocks);
+      place(item.element, item.blocks.nodes);
+    });
+    if (block.kind === "list")
+      place(
+        element,
+        inside.map((item) => item.element),
+      );
+  }
+}
 
 /**
  * A parsed answer as elements of the page (`STYLE-5`): built one by one, never from a string of HTML
@@ -6,30 +101,23 @@ import type { MarkdownBlock, MarkdownInline } from "@crawdad/shared";
  * what makes it open in a new tab without access to the page, and its address follows it as text (`MD-10`).
  */
 export function answerNodes(doc: Document, blocks: readonly MarkdownBlock[]): Node[] {
-  return blocks.map((block) => blockElement(doc, block));
+  const shown = new ShownBlocks(doc);
+  shown.update(blocks);
+  return shown.nodes;
 }
 
-function blockElement(doc: Document, block: MarkdownBlock): HTMLElement {
+/** The element of a block; that of a quote or a list is still empty. */
+function blockElement(doc: Document, block: Exclude<MarkdownBlock, { kind: "code" }>): HTMLElement {
   switch (block.kind) {
     case "paragraph":
       return withChildren(doc.createElement("p"), inlineNodes(doc, block.children));
     case "heading":
       return withChildren(doc.createElement(`h${block.level}`), inlineNodes(doc, block.children));
-    case "code": {
-      const pre = doc.createElement("pre");
-      const code = doc.createElement("code");
-      code.textContent = block.text;
-      pre.append(code);
-      return pre;
-    }
     case "quote":
-      return withChildren(doc.createElement("blockquote"), answerNodes(doc, block.children));
+      return doc.createElement("blockquote");
     case "list": {
       const list = doc.createElement(block.ordered ? "ol" : "ul");
       if (block.ordered && block.start !== 1) list.setAttribute("start", String(block.start));
-      for (const item of block.items) {
-        list.append(withChildren(doc.createElement("li"), answerNodes(doc, item)));
-      }
       return list;
     }
   }

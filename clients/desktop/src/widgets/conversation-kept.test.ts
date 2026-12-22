@@ -1,0 +1,304 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  ChatRegistry,
+  type AnswerItem,
+  type Conversation,
+  type ConversationEntry,
+  type Mode,
+} from "@crawdad/shared";
+import { BUILTIN_LAYOUT } from "../layout/builtin";
+import { mountPage } from "../layout/mount";
+import type { ChatConnection } from "./widget";
+
+const yes = (): boolean => true;
+
+/** Plays the connection: the page only listens to it, and its answers to requests are recorded. */
+class FakeConnection implements ChatConnection {
+  readonly chats = new ChatRegistry();
+  readonly answers: string[] = [];
+  conversation: Conversation = {
+    visit: 0,
+    state: "connected",
+    entries: [],
+    canSend: true,
+    canStop: false,
+    markdownVersion: "1.0",
+  };
+  private readonly listeners = new Set<(conversation: Conversation) => void>();
+  readonly start = (): void => {};
+  readonly send = yes;
+  readonly stop = yes;
+  readonly setMode = yes;
+  readonly setNewChatMode = yes;
+  readonly giveTrust = yes;
+  readonly askAgain = yes;
+  readonly newChat = yes;
+  readonly openChat = yes;
+  readonly loadOlder = yes;
+
+  answer(requestId: string, optionId: string): boolean {
+    this.answers.push(`${requestId} ${optionId}`);
+    return true;
+  }
+  subscribe(listener: (conversation: Conversation) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  /** Tells of a change; like the real one, it hands out new objects every time. */
+  change(update: Partial<Conversation>): void {
+    this.conversation = structuredClone({ ...this.conversation, ...update });
+    for (const listener of this.listeners) listener(this.conversation);
+  }
+}
+
+type Agent = Extract<ConversationEntry, { kind: "agent" }>;
+
+const user = (text: string): ConversationEntry => ({ kind: "user", text });
+const agent = (id: string, text: string, more: Partial<Agent> = {}): Agent => ({
+  kind: "agent",
+  id,
+  text,
+  items: [],
+  complete: false,
+  ...more,
+});
+const tool = (toolId: string, status: "running" | "done" = "done"): AnswerItem =>
+  ({ kind: "tool", toolId, toolKind: "read", title: `Read ${toolId}`, status }) as AnswerItem;
+const request = (requestId: string, more: object = {}): AnswerItem => ({
+  kind: "request",
+  requestId,
+  toolKind: "execute",
+  title: "Run",
+  details: "ls",
+  options: [
+    { id: "allow", label: "Allow", kind: "allow_once" },
+    { id: "free", label: "Allow all", kind: "allow_always", mode_id: "free" },
+  ],
+  state: "open",
+  ...more,
+});
+
+let connection: FakeConnection;
+let root: HTMLElement;
+let list: HTMLElement;
+
+const show = (...entries: ConversationEntry[]): void => connection.change({ entries });
+const all = (selector: string): HTMLElement[] => [...list.querySelectorAll<HTMLElement>(selector)];
+function one(selector: string): HTMLElement {
+  const [found, ...others] = all(selector);
+  if (!found || others.length > 0) throw new Error(`${others.length + 1} or no ${selector}`);
+  return found;
+}
+
+/** The elements that a change took off the page, even for a moment. */
+function removedBy(change: () => void): Node[] {
+  const observer = new MutationObserver(() => {});
+  observer.observe(list, { childList: true, subtree: true });
+  change();
+  const removed = observer.takeRecords().flatMap((record) => [...record.removedNodes]);
+  observer.disconnect();
+  return removed;
+}
+
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.replaceChildren(root);
+  connection = new FakeConnection();
+  mountPage(root, BUILTIN_LAYOUT, { connection, buttonPauseMs: 0, reload: () => {} });
+  list = root.querySelector('[data-role="messages"]') as HTMLElement;
+});
+afterEach(() => document.body.replaceChildren());
+
+describe("what stays on the page while an answer grows", () => {
+  it("UI-49: the entries before it, and its finished blocks, are never taken off", () => {
+    const start = "# Plan\n\nfirst\n\n```\na\n```\n\nsec";
+    show(
+      user("**hi**"),
+      agent("m0", "old\n\n> quoted", { stopped: true }),
+      user("again"),
+      agent("m1", start),
+    );
+    const kept = all("li[data-kind], h1, blockquote, pre, strong").concat(all("p").slice(0, -1));
+
+    const removed = removedBy(() => {
+      show(
+        user("**hi**"),
+        agent("m0", "old\n\n> quoted", { stopped: true }),
+        user("again"),
+        agent("m1", `${start}ond`),
+      );
+    });
+
+    // Only the paragraph that grew is built anew.
+    expect(removed.map((node) => node.textContent)).toEqual(["sec"]);
+    expect(kept.every((element) => element.isConnected)).toBe(true);
+    expect(all("p").at(-1)?.textContent).toBe("second");
+  });
+
+  it("UI-49: the items of a list and the blocks of a quote stay, and the last ones grow", () => {
+    show(agent("m1", "- one\n- two\n\n  > a\n  >\n  > b"));
+    const items = all("li[data-kind] li");
+    const [, , a] = all("p");
+
+    const removed = removedBy(() =>
+      show(agent("m1", "- one\n- two\n\n  > a\n  >\n  > b c\n- three")),
+    );
+
+    expect(removed.map((node) => node.textContent)).toEqual(["b"]);
+    expect(all("li[data-kind] li").slice(0, 2)).toEqual(items);
+    expect(a?.isConnected).toBe(true);
+    expect(one("blockquote").textContent).toBe("ab c");
+    expect(one("ul").textContent).toBe("onetwoab cthree");
+  });
+
+  it("UI-49: a list that becomes shorter or another list shows what the text says", () => {
+    show(agent("m1", "- a\n- b"));
+    show(agent("m1", "- a"));
+    expect(one("ul").textContent).toBe("a");
+    show(agent("m1", "2. a"));
+    expect(all("ul")).toHaveLength(0);
+    expect(one("ol").getAttribute("start")).toBe("2");
+    show(agent("m1", "3. a"));
+    expect(one("ol").getAttribute("start")).toBe("3");
+    show(agent("m1", "1. a"));
+    show(agent("m1", "- a"));
+    expect(all("ol")).toHaveLength(0);
+  });
+
+  it("UI-49: a block of code that grows keeps its elements and what is selected in it", () => {
+    show(agent("m1", "```\none two"));
+    const code = one("code");
+    const text = code.firstChild as Text;
+    getSelection()?.setBaseAndExtent(text, 0, text, 3);
+
+    const removed = removedBy(() => show(agent("m1", "```\none two\nthree\n```\n")));
+
+    expect(removed).toEqual([]);
+    expect(one("code")).toBe(code);
+    expect(code.textContent).toBe("one two\nthree");
+    expect(getSelection()?.toString()).toBe("one");
+
+    show(agent("m1", "```\none two"));
+    expect(code.textContent).toBe("one two");
+  });
+
+  it("UI-39, UI-49: the button of a request keeps the focus, and presses once", () => {
+    show(agent("m1", "a", { items: [tool("t1"), request("r1")] }));
+    const button = one('[data-option="allow"]') as HTMLButtonElement;
+    button.focus();
+
+    const removed = removedBy(() => {
+      show(agent("m1", "a", { items: [tool("t1"), request("r1"), tool("t2", "running")] }));
+      show(agent("m1", "a\n\nb", { items: [tool("t1"), request("r1"), tool("t2")] }));
+    });
+
+    expect(removed.map((node) => node.textContent)).toEqual(["Read t2 — running"]);
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(connection.answers).toEqual(["r1 allow"]);
+  });
+
+  it("UI-13, UI-15, UI-49: what a request and the end of an answer change is shown", () => {
+    show(agent("m1", "a", { items: [request("r1")] }));
+    show(
+      agent("m1", "a", {
+        items: [request("r1", { state: "chosen", chosenOptionId: "allow" })],
+        complete: true,
+        stopped: true,
+      }),
+    );
+    expect(one("[data-chosen]").textContent).toBe("Allow");
+    const entry = one("[data-kind=agent]");
+    expect(entry.hasAttribute("data-stopped")).toBe(true);
+    expect(entry.hasAttribute("data-pending")).toBe(false);
+    expect(entry.lastElementChild?.textContent).toBe("Stopped");
+
+    show(agent("m1", "a", { interrupted: true }));
+    expect(entry.hasAttribute("data-stopped")).toBe(false);
+    expect(entry.lastElementChild?.textContent).toBe("Interrupted");
+
+    show(agent("m1", "a"));
+    expect(entry.hasAttribute("data-interrupted")).toBe(false);
+    expect(entry.hasAttribute("data-pending")).toBe(true);
+    expect(entry.textContent).toBe("Agenta");
+  });
+});
+
+describe("what is drawn again", () => {
+  it("UI-25, UI-49: a page before puts only its entries on the page, above the others", () => {
+    show(user("yes"), agent("m1", "```\na\n```\n"));
+    const [first, second] = all("li[data-kind]");
+
+    const removed = removedBy(() => {
+      show(user("yes"), agent("m0", "older"), user("yes"), agent("m1", "```\na\n```\n"));
+    });
+
+    expect(removed).toEqual([]);
+    // The older of two equal texts is a new element, not the one that was here.
+    expect(all("li[data-kind]").slice(2)).toEqual([first, second]);
+  });
+
+  it("MD-20, UI-49: another version of the dialect shows every text anew", () => {
+    show(user("**a**"), agent("m1", "**b**"));
+    connection.change({ markdownVersion: "2.0" });
+    expect(all("strong")).toHaveLength(0);
+    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual([
+      "You**a**",
+      "Agent**b**",
+    ]);
+
+    connection.change({ markdownVersion: "1.0" });
+    expect(all("strong").map((element) => element.textContent)).toEqual(["a", "b"]);
+  });
+
+  it("UI-29, UI-31, UI-49: the modes and the question about a free mode change only the request", () => {
+    const mode = (label: string): Mode => ({
+      id: "free",
+      label,
+      description: "Runs commands.",
+      unasked: ["change_command"],
+      decides: "owner",
+      bounded_by: "os_sandbox",
+      safe: false,
+      available: true,
+    });
+    const modes = (label: string) => ({
+      modes: [mode(label)],
+      current: mode(label),
+      newChat: mode(label),
+    });
+    connection.change({
+      mode: modes("Free"),
+      entries: [agent("m1", "a\n\nb", { items: [request("r1")] })],
+    });
+    const paragraphs = all("li > p");
+    expect(one("[data-role=option-mode]").textContent).toContain("Mode: Free");
+
+    connection.change({ mode: modes("Freer") });
+    expect(one("[data-role=option-mode]").textContent).toContain("Mode: Freer");
+
+    one('[data-option="free"]').click();
+    expect(connection.answers).toEqual([]);
+    expect(one("[data-role=mode-confirm-title]").textContent).toBe("Switch to Freer?");
+    one("[data-role=mode-confirm-no]").click();
+    expect(all("[data-role=mode-confirm]")).toHaveLength(0);
+
+    one('[data-option="free"]').click();
+    one("[data-role=mode-confirm-yes]").click();
+    expect(connection.answers).toEqual(["r1 free"]);
+    expect(all("li > p")).toEqual(paragraphs);
+  });
+
+  it("UI-22, UI-49: nothing of a chat stays when another one is shown, not even for an equal text", () => {
+    show(user("a"), agent("m1", "b"));
+    const before = all("li[data-kind]");
+    connection.change({ visit: 1, entries: [user("a"), agent("m1", "b")] });
+    expect(all("li[data-kind]")).toHaveLength(2);
+    expect(before.some((element) => element.isConnected)).toBe(false);
+  });
+
+  it("MD-21, UI-49: two equal texts of the owner do not share elements", () => {
+    show(user("**yes**"), agent("m1", "a"), user("**yes**"));
+    expect(all("strong").map((element) => element.textContent)).toEqual(["yes", "yes"]);
+  });
+});
