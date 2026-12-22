@@ -76,7 +76,8 @@ reviews of the scheme preceded this decision; their measures are decisions 5 to 
    device can be paired without a confirmation from a paired one, modes in which edits go without
    asking, and modes without a sandbox in which changing commands go without asking or a model decides,
    are unavailable too. A mode of a chat or of the setting that is missing or unavailable is the safe
-   mode.
+   mode. [ADR-0019](0019-agent-cannot-read-device-keys.md) adds a reason: a free mode in which the agent can
+   read where clients keep their device keys.
 
 8. **Revoking a device resets every free mode.** Revoking any device sets every free mode of every chat,
    of every adapter and folder, and every setting for new chats back to the safe mode, and stops the

@@ -24,6 +24,12 @@ protocol of `codex app-server`.
   (`approvals_reviewer` `auto_review`), and the configuration of a repository the owner trusts can
   turn that on; the adapter sets the owner as the reviewer over it (`CODEX-5`). A request to change
   files shows the change (`CODEX-13`).
+- **An agent that reads the keys of the owner's devices.** Codex works under a permission profile that
+  forbids reading the places where clients on this machine keep their device keys (`CODEX-20`), and the
+  adapter checks that Codex took it (`CODEX-21`). Its sandbox also keeps commands from connecting to
+  Unix sockets and from seeing other processes, so neither the control socket nor a running browser
+  gives the key away. The protection rests on the sandbox of Codex CLI `0.172.0`; a server of tools or a
+  hook of Codex runs outside it.
 - **A rule that outlives the session.** The adapter offers no answer that leaves a rule behind for
   later commands or network hosts, even when Codex proposes one (`CODEX-12`); such rules are made in
   Codex CLI itself.
@@ -244,20 +250,32 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
 
 ### Sessions and texts
 
+- **CODEX-20.** The permission profile of a thread MUST be named `crawdad-default`, extend
+  `:read-only`, and forbid (`deny`) every place the service gives ([`ADAPTER-45`](agent-adapters.md));
+  the adapter MUST report `hides_paths` `true` for itself ([`ADAPTER-46`](agent-adapters.md)). The
+  profile is passed as configuration of the thread, which the configuration of the working folder does
+  not override.
+- **CODEX-21.** When the answer to `thread/start` or `thread/resume` does not name `crawdad-default` as
+  its `activePermissionProfile`, the adapter MUST let go of the thread, and the texts of the session
+  MUST fail ([`MSG-9`](conversation.md)). When `thread/settings/updated` names another profile, or
+  none, during a turn, the adapter MUST stop the answer ([`ADAPTER-47`](agent-adapters.md)).
+
 - **CODEX-4.** A session MUST be one thread of Codex, started with `thread/start` with the working
-  folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request`, `approvalsReviewer` `user`
-  and `threadSource` `crawdad`, and without `ephemeral` `true`, so that Codex keeps the thread. The
+  folder as `cwd`, the permission profile of `CODEX-20` in `config`, `approvalPolicy` `on-request`,
+  `approvalsReviewer` `user` and `threadSource` `crawdad`, without `sandbox` and without `ephemeral`
+  `true`, so that Codex keeps the thread. The
   id of the thread is the external id of the session ([`ADAPTER-23`](agent-adapters.md)).
 - **CODEX-5.** The adapter MUST NOT start or resume a thread, or start a turn, with `approvalPolicy`
-  `never`, with a sandbox other than `read-only`, or without `approvalsReviewer` `user`. When the
+  `never`, with a sandbox other than the profile of `CODEX-20`, or without `approvalsReviewer` `user`. When the
   answer to `thread/start` or `thread/resume` does not name `user` as its `approvalsReviewer`, as when
   an administrator of Codex CLI requires another, the adapter MUST let go of the thread, and the texts
   of the session MUST fail ([`MSG-9`](conversation.md)).
 - **CODEX-17.** The adapter MUST resume a session with `thread/resume` with the external id as
-  `threadId`, the working folder as `cwd`, `sandbox` `read-only`, `approvalPolicy` `on-request` and
-  `approvalsReviewer` `user`, and MUST send every `turn/start`, of a new thread or a resumed one,
-  with the working folder as `cwd`, `sandboxPolicy` `{type: "readOnly"}`, `approvalPolicy`
-  `on-request` and `approvalsReviewer` `user`. These come from the run of the service
+  `threadId`, the working folder as `cwd`, the permission profile of `CODEX-20` in `config`,
+  `approvalPolicy` `on-request` and `approvalsReviewer` `user`, without `sandbox`, and MUST send every
+  `turn/start`, of a new thread or a resumed one, with the working folder as `cwd`, `approvalPolicy`
+  `on-request` and `approvalsReviewer` `user`, without `sandboxPolicy`: Codex CLI `0.172.0` reports no
+  profile after a turn that carries one. These come from the run of the service
   ([`ADAPTER-26`](agent-adapters.md)), never from the thread.
 - **CODEX-18.** When `thread/resume` is answered with an error that the thread already has an active
   writer, the adapter MUST report the session as busy; when it is answered that no rollout was found
@@ -378,11 +396,12 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 |---|---|
 | the service creates the adapter | `initialize` `{clientInfo}`, `initialized`, `account/read` |
 | not signed in | `account/read` → `account: null` |
-| a session starts | `thread/start` `{cwd, sandbox: "read-only", approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` → `thread.id`, the external id, and `approvalsReviewer` |
-| a session is resumed | `thread/resume` `{threadId, cwd, sandbox: "read-only", approvalPolicy: "on-request", approvalsReviewer: "user"}` |
+| a session starts | `thread/start` `{cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` with `config` `{default_permissions: "crawdad-default", permissions: {"crawdad-default": {extends: ":read-only", filesystem: {<place>: "deny", …}}}}` → `thread.id`, the external id, `approvalsReviewer` and `activePermissionProfile` `{id}` |
+| a session is resumed | `thread/resume` `{threadId, cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user"}` with the same `config` → `approvalsReviewer` and `activePermissionProfile` `{id}` |
+| the settings of a thread change | `thread/settings/updated` `{threadId, threadSettings: {activePermissionProfile, …}}` (`CODEX-21`) |
 | the session is busy | `thread/resume` → error `thread … already has an active writer` |
 | the session is gone | `thread/resume` → error `no rollout found for thread id …` |
-| a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, sandboxPolicy: {type: "readOnly"}, approvalPolicy: "on-request", approvalsReviewer: "user"}` |
+| a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, approvalPolicy: "on-request", approvalsReviewer: "user"}` |
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
 | an agent message ends | `item/completed` `{item: {type: "agentMessage", id}}` (`CODEX-16`) |
 | the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |
@@ -428,3 +447,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `CODEX-4`, `CODEX-5`, `CODEX-17`, `CODEX-20`, `CODEX-21` | Threads start and resume with `sandbox` `read-only`, every turn carries `sandboxPolicy` `{type: "readOnly"}`, and Codex can read every file of the OS user; the adapter does not check the profile. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
