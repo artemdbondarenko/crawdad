@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,6 +43,14 @@ class AdapterApiTest {
             "1234567890.0", "1.1234567890", "١.٠"})
     void refusesOtherVersions(String version) {
         assertThat(AdapterApi.isValidVersion(version)).isFalse();
+    }
+
+    @Test
+    @Tag("ADAPTER-45")
+    void aContextGivesNoPlacesOfDeviceKeysByDefault() {
+        AdapterContext context = () -> Path.of("/work");
+
+        assertThat(context.protectedPaths()).isEmpty();
     }
 
     @Test

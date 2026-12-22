@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Mode } from "./index";
-import { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
+import { isFree, keysNotice, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 const ASK: Mode = {
   id: "ask",
@@ -10,6 +10,7 @@ const ASK: Mode = {
   decides: "owner",
   bounded_by: "os_sandbox",
   safe: true,
+  hides_paths: true,
   available: true,
 };
 const UNKNOWN: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, safe: false };
@@ -17,6 +18,8 @@ const UNKNOWN: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, 
 const HOOKS = "Files the agent changes, and the hooks of the repository, may run without asking.";
 const GOES_ON = "The agent goes on working while any client is open.";
 const INSTRUCTIONS = "The agent changes the files of its own instructions without asking.";
+const KEYS =
+  "The agent cannot read the device keys of the browsers and of the app Crawdad knows; other browsers, copies of a profile, servers of tools and what you approve or run yourself are not covered.";
 const CRAWDAD = "A command of the agent may pair a new device and change the files of Crawdad.";
 
 describe("modes", () => {
@@ -62,6 +65,9 @@ describe("modes", () => {
     expect(whyUnavailable(ASK)).toBeUndefined();
     expect(because("data_directory")).toContain("the data of Crawdad");
     expect(because("home_folder")).toContain("home folder");
+    expect(because("keys_unprotected")).toBe(
+      "Not available: this agent could read the device keys of browsers on this computer.",
+    );
     expect(whyUnavailable({ ...ASK, available: false })).toBe("Not available.");
   });
 
@@ -82,6 +88,13 @@ describe("modes", () => {
       [INSTRUCTIONS, CRAWDAD],
     ],
   ])("UI-29: the warning: %s", (_name, change, more) => {
-    expect(modeWarnings({ ...ASK, ...change })).toEqual([HOOKS, GOES_ON, ...more]);
+    expect(modeWarnings({ ...ASK, ...change })).toEqual([HOOKS, GOES_ON, ...more, KEYS]);
+  });
+
+  it("UI-55: a notice only for a mode that does not hide the device keys", () => {
+    expect(keysNotice(ASK)).toBeUndefined();
+    expect(keysNotice({ ...ASK, hides_paths: false })).toBe(
+      "This agent can read the device keys of browsers on this computer.",
+    );
   });
 });

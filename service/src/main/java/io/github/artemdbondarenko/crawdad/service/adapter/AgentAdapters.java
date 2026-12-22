@@ -87,7 +87,7 @@ public final class AgentAdapters {
     }
 
     /** What the service gives an adapter when it creates it. */
-    private record Context(Path workingDirectory) implements AdapterContext {}
+    private record Context(Path workingDirectory, List<Path> protectedPaths) implements AdapterContext {}
 
     /**
      * The working folder ({@code ADAPTER-12}): {@code workdir}, or without it {@code current}, made absolute with
@@ -139,6 +139,15 @@ public final class AgentAdapters {
      */
     public static Chosen choose(String name, Path workingDirectory, Path dataDirectory, UserPrincipal owner,
             Consumer<String> warn) throws IOException {
+        return choose(name, workingDirectory, dataDirectory, List.of(), owner, warn);
+    }
+
+    /**
+     * As {@link #choose(String, Path, Path, UserPrincipal, Consumer)}; an adapter from a jar gets
+     * {@code protectedPaths}, the places of device keys, in its context ({@code ADAPTER-45}).
+     */
+    public static Chosen choose(String name, Path workingDirectory, Path dataDirectory, List<Path> protectedPaths,
+            UserPrincipal owner, Consumer<String> warn) throws IOException {
         Path folder = dataDirectory.resolve(FOLDER);
         List<Found> found = new ArrayList<>();
         BUILT_IN_ADAPTERS.keySet().forEach(builtIn -> found.add(new Found(builtIn, Optional.empty(),
@@ -181,7 +190,7 @@ public final class AgentAdapters {
                             : "the service is older: use a newer Crawdad or a build of the adapter for version "
                                     + ContractVersion.OWN));
         }
-        return checked(new Chosen(name, load(jar, new Context(workingDirectory)), Optional.of(jar), workingDirectory));
+        return checked(new Chosen(name, load(jar, new Context(workingDirectory, List.copyOf(protectedPaths))), Optional.of(jar), workingDirectory));
     }
 
     /** {@code chosen}, once its modes keep to the rules ({@code ADAPTER-30}, {@code ADAPTER-31}). */

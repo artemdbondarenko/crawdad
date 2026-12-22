@@ -317,6 +317,7 @@ describe("what is drawn again", () => {
       decides: "owner",
       bounded_by: "os_sandbox",
       safe: false,
+      hides_paths: true,
       available: true,
     });
     const modes = (label: string) => ({

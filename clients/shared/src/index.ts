@@ -100,7 +100,7 @@ export {
   type CodeLanguage,
 } from "./code/languages";
 
-export { isFree, modeProperties, modeWarnings, whyUnavailable } from "./modes";
+export { isFree, keysNotice, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
 export {
   newCheck,

@@ -959,7 +959,8 @@ the service is being built.
 - **FAKE-9.** The fake agent MUST report two modes: `ask`, labelled **Ask**, safe, in which
   `read_command` goes without asking; and `sandbox`, labelled **Sandbox**, in which `read_command` and
   `change_command` go without asking. In both the owner decides the rest and `bounded_by` is
-  `os_sandbox`. The fake agent does nothing either way, and the modes change none of its answers.
+  `os_sandbox`. Both hide the places of device keys ([`ADAPTER-46`](agent-adapters.md)): the fake agent
+  reads no file. It does nothing either way, and the modes change none of its answers.
 - **FAKE-10.** For a text `plan: <rest>`, the fake agent MUST ask for approval with the title
   `Go on in Sandbox`, empty details and two options: `sandbox` (**Go on in Sandbox**, `allow_once`,
   mode `sandbox`) and `keep` (**Keep the mode**, `reject_once`). When the owner chooses `sandbox`, it
@@ -1031,5 +1032,3 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-3`, `UI-28`, `UI-55` | A mode has no `hides_paths`, and there is no reason `keys_unprotected`; the client says nothing about device keys. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |
-| `UI-29` | The warning has no line about device keys. | [#204](https://github.com/artemdbondarenko/crawdad/issues/204) |

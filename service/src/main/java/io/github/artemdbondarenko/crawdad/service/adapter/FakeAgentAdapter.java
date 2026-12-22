@@ -46,13 +46,13 @@ public final class FakeAgentAdapter implements AgentAdapter {
     /** The id of the mode, and of the option of a plan that goes on in it. */
     static final String SANDBOX = "sandbox";
 
-    /** The modes of {@code FAKE-9}. */
+    /** The modes of {@code FAKE-9}; it reads no file, so both hide the places of device keys. */
     private static final List<Mode> MODES = List.of(
             new Mode("ask", "Ask", "Runs commands that only read. Asks before anything else.",
-                    Set.of(Mode.Unasked.READ_COMMAND), Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, true),
+                    Set.of(Mode.Unasked.READ_COMMAND), Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, true, true),
             new Mode(SANDBOX, "Sandbox", "Runs commands without asking, in a sandbox. Asks before anything else.",
                     Set.of(Mode.Unasked.READ_COMMAND, Mode.Unasked.CHANGE_COMMAND), Mode.Decider.OWNER,
-                    Mode.Bound.OS_SANDBOX, false));
+                    Mode.Bound.OS_SANDBOX, false, true));
 
     /** Splits before every whitespace character, so the parts joined back give the exact text. */
     private static final Pattern PARTS = Pattern.compile("(?=\\s)");

@@ -1,5 +1,6 @@
 import {
   isFree,
+  keysNotice,
   whyUnavailable,
   type ChatMode,
   type Conversation,
@@ -55,6 +56,14 @@ export class ModeWidget extends Widget {
     const { current, answering, modes, newChat } = mode;
     const line = this.line("mode", "Mode: ", current);
     const parts: HTMLElement[] = [line];
+    const keys = keysNotice(current);
+    if (keys !== undefined) {
+      // UI-55: the owner sees that this agent can read the device keys while they work with it.
+      const notice = doc.createElement("p");
+      notice.dataset["role"] = "mode-keys";
+      notice.textContent = keys;
+      parts.push(notice);
+    }
 
     if (answering) {
       const next = doc.createElement("p");

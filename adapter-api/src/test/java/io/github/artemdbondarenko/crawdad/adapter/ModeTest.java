@@ -68,6 +68,28 @@ class ModeTest {
         assertThat(Mode.AS_SET_UP.boundedBy()).isNull();
         assertThat(Mode.AS_SET_UP.free()).isTrue();
         assertThat(Mode.AS_SET_UP.safe()).isFalse();
+        assertThat(Mode.AS_SET_UP.hidesPaths()).isFalse();
+    }
+
+    @Test
+    @Tag("ADAPTER-46")
+    void aModeHidesThePlacesOnlyWhenItsAdapterSaysSo() {
+        assertThat(mode("ask", true).hidesPaths()).isFalse();
+        assertThat(mode("ask", true).withHidesPaths(true).hidesPaths()).isTrue();
+        assertThat(Mode.checked(List.of(SAFE), true)).containsExactly(SAFE);
+    }
+
+    @Test
+    @Tag("ADAPTER-46")
+    void theOneModeOfAnAdapterWithoutModesHidesThePlacesWhenTheAdapterDoes() {
+        List<Mode> hiding = Mode.checked(List.of(), true);
+
+        assertThat(hiding).singleElement().satisfies(mode -> {
+            assertThat(mode.hidesPaths()).isTrue();
+            assertThat(mode.asSetUp()).isTrue();
+        });
+        assertThat(Mode.checked(List.of(), false)).containsExactly(Mode.AS_SET_UP);
+        assertThat(SAFE.asSetUp()).isFalse();
     }
 
     @Test

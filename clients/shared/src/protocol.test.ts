@@ -128,6 +128,7 @@ const UNKNOWN_MODE: Mode = {
   decides: null,
   bounded_by: null,
   safe: false,
+  hides_paths: true,
   available: true,
 };
 

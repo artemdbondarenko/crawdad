@@ -54,7 +54,7 @@ class ModePolicyTest {
     @Test
     @Tag("SES-31")
     void theModesOfTheFakeAgentAreAvailableInAProject() {
-        List<Mode> modes = Mode.checked(new FakeAgentAdapter().modes());
+        List<Mode> modes = Mode.checked(new FakeAgentAdapter().modes(), false);
         ModePolicy policy = new ModePolicy(modes, project, data, home);
 
         assertThat(modes).allMatch(mode -> policy.unavailable(mode).isEmpty());
@@ -107,6 +107,21 @@ class ModePolicyTest {
 
     @Test
     @Tag("SES-31")
+    @Tag("ADAPTER-46")
+    void aFreeModeThatDoesNotHideThePlacesOfDeviceKeysIsNotAvailable() {
+        Mode open = SANDBOX.withHidesPaths(false);
+        Mode openSafe = SAFE.withHidesPaths(false);
+
+        ModePolicy policy = policy(project, openSafe, open);
+
+        assertThat(policy.unavailable(open)).contains(Reason.KEYS_UNPROTECTED);
+        assertThat(policy.unavailable(openSafe)).isEmpty();
+        assertThat(policy.inForce("sandbox")).isEqualTo(openSafe);
+        assertThat(policy(home, openSafe, open).unavailable(open)).contains(Reason.DATA_DIRECTORY);
+    }
+
+    @Test
+    @Tag("SES-31")
     void outsideTheDataDirectoryAndTheHomeFolderEveryFreeModeIsAvailable() {
         List<Set<Unasked>> unaskedSets = new ArrayList<>(List.of(Set.<Unasked>of(), EnumSet.of(Unasked.READ_COMMAND),
                 EnumSet.of(Unasked.EDIT), EnumSet.of(Unasked.CHANGE_COMMAND), EnumSet.of(Unasked.OUTSIDE),
@@ -152,6 +167,16 @@ class ModePolicyTest {
     }
 
     @Test
+    @Tag("ADAPTER-46")
+    void theOneModeOfAnAdapterThatHidesThePlacesHidesThem() {
+        ModePolicy policy = policy(project, Mode.checked(List.of(), true).toArray(Mode[]::new));
+
+        assertThat(policy.safe().hidesPaths()).isTrue();
+        assertThat(policy.inForce("default").hidesPaths()).isTrue();
+        assertThat(policy.unavailable(policy.safe())).isEmpty();
+    }
+
+    @Test
     @Tag("SES-32")
     void aModeThatIsUnknownOrNotAvailableIsTakenAsTheSafeOne() {
         ModePolicy inProject = policy(project, SANDBOX, SAFE);
@@ -168,7 +193,8 @@ class ModePolicyTest {
         return new ModePolicy(List.of(modes), folder, data, home);
     }
 
+    /** A mode that hides the places of device keys, so that only the other reasons are left. */
     private static Mode mode(String id, Set<Unasked> unasked, Decider decides, Bound bound, boolean safe) {
-        return new Mode(id, id, "A mode.", unasked, decides, bound, safe);
+        return new Mode(id, id, "A mode.", unasked, decides, bound, safe, true);
     }
 }

@@ -23,7 +23,7 @@ final class ModeMessages {
         return new ProtocolMessage.Mode(mode.id(), mode.label(), mode.description(), unasked,
                 mode.decides() == null ? null : wireName(mode.decides()),
                 mode.boundedBy() == null ? null : wireName(mode.boundedBy()),
-                mode.safe(), unavailable == null, unavailable);
+                mode.safe(), mode.hidesPaths(), unavailable == null, unavailable);
     }
 
     private static String wireName(Enum<?> value) {

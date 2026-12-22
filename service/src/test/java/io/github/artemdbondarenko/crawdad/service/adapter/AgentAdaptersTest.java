@@ -73,6 +73,19 @@ class AgentAdaptersTest {
     }
 
     @Test
+    @Tag("ADAPTER-45")
+    void anAdapterGetsThePlacesOfDeviceKeys() throws Exception {
+        adapterJar("folder.jar", "folder", API, FolderAdapterProvider.class);
+        List<Path> places = List.of(Path.of("/home/owner/.mozilla/firefox"), data);
+
+        AgentAdapters.Chosen chosen = AgentAdapters.choose("folder", workingDirectory, data, places, owner,
+                warnings::add);
+
+        assertThat(chosen.adapter().startSession("places").id()).isEqualTo(places.toString());
+        assertThat(choose("folder").adapter().startSession("places").id()).isEqualTo("[]");
+    }
+
+    @Test
     @Tag("ADAPTER-12")
     void withoutWorkdirTheWorkingFolderIsTheCurrentOne() {
         assertThat(AgentAdapters.workingDirectory(Optional.empty(), workingDirectory)).isEqualTo(workingDirectory);

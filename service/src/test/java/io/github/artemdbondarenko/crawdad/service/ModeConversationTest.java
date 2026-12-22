@@ -97,11 +97,11 @@ class ModeConversationTest {
 
         assertThat(sent.getFirst()).isEqualTo(new ServiceReady(true, "1.0", List.of(
                 new ProtocolMessage.Mode("ask", "Ask", "Runs commands that only read. Asks before anything else.",
-                        List.of("read_command"), "owner", "os_sandbox", true, true, null),
+                        List.of("read_command"), "owner", "os_sandbox", true, true, true, null),
                 new ProtocolMessage.Mode("sandbox", "Sandbox",
                         "Runs commands without asking, in a sandbox. Asks before anything else.",
-                        List.of("read_command", "change_command"), "owner", "os_sandbox", false, false,
-                        "data_directory")), "ask", true));
+                        List.of("read_command", "change_command"), "owner", "os_sandbox", false, true,
+                        false, "data_directory")), "ask", true));
 
         setMode("sandbox");
         say("hi", "ask");

@@ -50,7 +50,19 @@ export function modeProperties(mode: Mode): string[] {
 const UNAVAILABLE: Record<NonNullable<Mode["unavailable_because"]>, string> = {
   data_directory: "Not available: the working folder holds the data of Crawdad.",
   home_folder: "Not available: the working folder is or holds your home folder.",
+  keys_unprotected:
+    "Not available: this agent could read the device keys of browsers on this computer.",
 };
+
+/**
+ * The notice next to a mode in which the agent can read the device keys of clients on this computer (`UI-55`);
+ * undefined when it cannot.
+ */
+export function keysNotice(mode: Mode): string | undefined {
+  return mode.hides_paths
+    ? undefined
+    : "This agent can read the device keys of browsers on this computer.";
+}
 
 /** Why the owner cannot choose the mode (`UI-28`); undefined when they can. */
 export function whyUnavailable(mode: Mode): string | undefined {
@@ -75,5 +87,8 @@ export function modeWarnings(mode: Mode): string[] {
   if (mode.bounded_by !== "os_sandbox" && (unasked("change_command") || byModel)) {
     lines.push("A command of the agent may pair a new device and change the files of Crawdad.");
   }
+  lines.push(
+    "The agent cannot read the device keys of the browsers and of the app Crawdad knows; other browsers, copies of a profile, servers of tools and what you approve or run yourself are not covered.",
+  );
   return lines;
 }

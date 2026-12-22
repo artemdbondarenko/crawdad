@@ -88,6 +88,12 @@ class SessionStartTest {
         assertThat(new SessionGoneException("lost", cause)).hasMessage("lost").hasCause(cause);
     }
 
+    @Test
+    @Tag("ADAPTER-46")
+    void anAdapterDoesNotHideThePlacesOfDeviceKeysByDefault() {
+        assertThat(new NoResume().hidesPaths()).isFalse();
+    }
+
     /** An adapter that leaves {@link AgentAdapter#resumeSession} as it is. */
     private static final class NoResume implements AgentAdapter {
 

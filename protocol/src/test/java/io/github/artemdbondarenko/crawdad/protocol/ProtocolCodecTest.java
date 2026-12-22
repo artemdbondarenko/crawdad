@@ -18,7 +18,7 @@ class ProtocolCodecTest {
 
     /** The field {@code modes} of a valid {@code service.ready}. */
     private static final String MODES = ",\"modes\":"
-            + "[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":null,\"decides\":null,\"bounded_by\":null,\"safe\":true,\"available\":true}]";
+            + "[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":null,\"decides\":null,\"bounded_by\":null,\"safe\":true,\"hides_paths\":false,\"available\":true}]";
 
     @Test
     @Tag("MSG-2")
@@ -131,7 +131,7 @@ class ProtocolCodecTest {
     void readsCanStop() {
         assertThat(ProtocolCodec.read("{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":true" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}"))
                 .isEqualTo(new ProtocolMessage.ServiceReady(true, "1.0", java.util.List.of(new ProtocolMessage.Mode(
-                        "ask", "Ask", "Asks first.", null, null, null, true, true, null)), "ask", true));
+                        "ask", "Ask", "Asks first.", null, null, null, true, false, true, null)), "ask", true));
     }
 
     @Test
@@ -173,11 +173,11 @@ class ProtocolCodecTest {
     @Tag("MSG-3")
     void writesWhatIsNotKnownOfAModeAsNull() {
         String json = ProtocolCodec.write(new ProtocolMessage.ServiceReady(true, "1.0", List.of(new ProtocolMessage.Mode(
-                "default", "Default", "Not known.", null, null, null, false, true, null)), "default", true));
+                "default", "Default", "Not known.", null, null, null, false, false, true, null)), "default", true));
 
         assertThat(json).isEqualTo("{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\","
                 + "\"modes\":[{\"id\":\"default\",\"label\":\"Default\",\"description\":\"Not known.\",\"unasked\":null,"
-                + "\"decides\":null,\"bounded_by\":null,\"safe\":false,\"available\":true}],\"new_chat_mode\":\"default\","
+                + "\"decides\":null,\"bounded_by\":null,\"safe\":false,\"hides_paths\":false,\"available\":true}],\"new_chat_mode\":\"default\","
                 + "\"folder_trusted\":true}");
     }
 
@@ -186,7 +186,7 @@ class ProtocolCodecTest {
     @Tag("MSG-7")
     void rejectsAModeThatLeavesOutAProperty(String property) {
         String mode = "{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks.\",\"unasked\":null,\"decides\":null,"
-                + "\"bounded_by\":null,\"safe\":true,\"available\":true}";
+                + "\"bounded_by\":null,\"safe\":true,\"hides_paths\":false,\"available\":true}";
         String ready = "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[%s],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}";
 
         assertThat(ProtocolCodec.read(ready.replace("%s", mode))).isInstanceOf(ProtocolMessage.ServiceReady.class);

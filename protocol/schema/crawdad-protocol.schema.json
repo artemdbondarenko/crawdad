@@ -65,7 +65,7 @@
       "pattern": "^[a-z][a-z0-9-]{0,31}$"
     },
     "Mode": {
-      "description": "A mode of the agent: what it does without asking, who decides about the rest and what keeps it to that. A property the adapter does not know is null. unavailable_because is there only when available is false.",
+      "description": "A mode of the agent: what it does without asking, who decides about the rest and what keeps it to that. A property the adapter does not know is null. hides_paths says that the agent cannot read the places where clients on this machine keep their device keys. unavailable_because is there only when available is false.",
       "type": "object",
       "properties": {
         "id": { "$ref": "#/$defs/ModeId" },
@@ -79,10 +79,11 @@
         "decides": { "enum": ["owner", "model", "nobody", null] },
         "bounded_by": { "enum": ["os_sandbox", "agent_rules", "none", null] },
         "safe": { "type": "boolean" },
+        "hides_paths": { "type": "boolean" },
         "available": { "type": "boolean" },
-        "unavailable_because": { "enum": ["data_directory", "home_folder"] }
+        "unavailable_because": { "enum": ["data_directory", "home_folder", "keys_unprotected"] }
       },
-      "required": ["id", "label", "description", "unasked", "decides", "bounded_by", "safe", "available"],
+      "required": ["id", "label", "description", "unasked", "decides", "bounded_by", "safe", "hides_paths", "available"],
       "if": { "properties": { "available": { "const": false } } },
       "then": { "required": ["unavailable_because"] },
       "else": { "not": { "required": ["unavailable_because"] } },
@@ -288,6 +289,7 @@
               "decides": "owner",
               "bounded_by": "os_sandbox",
               "safe": true,
+              "hides_paths": true,
               "available": true
             },
             {
@@ -298,6 +300,7 @@
               "decides": null,
               "bounded_by": null,
               "safe": false,
+              "hides_paths": false,
               "available": false,
               "unavailable_because": "home_folder"
             }

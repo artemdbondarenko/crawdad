@@ -81,9 +81,24 @@ class ClientConnectionTest {
 
         assertThat(adapter.sessionsStarted).isZero();
         ProtocolMessage.Mode asSetUp = new ProtocolMessage.Mode("default", "As the agent is set up",
-                "Crawdad does not know what the agent does without asking.", null, null, null, false, true, null);
+                "Crawdad does not know what the agent does without asking.", null, null, null, false, false, true, null);
         assertThat(received()).first()
                 .isEqualTo(new ServiceReady(false, "1.0", List.of(asSetUp), "default", true));
+    }
+
+    @Test
+    @Tag("MSG-3")
+    @Tag("ADAPTER-46")
+    void whetherAModeHidesTheDeviceKeysIsTold() {
+        Mode sandbox = new Mode("sandbox", "Sandbox", "d", Set.of(Mode.Unasked.CHANGE_COMMAND), Mode.Decider.OWNER,
+                Mode.Bound.OS_SANDBOX, false);
+        adapter.modes = List.of(new Mode("ask", "Ask", "d", Set.of(), Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, true),
+                sandbox);
+        open(false);
+
+        ServiceReady ready = (ServiceReady) received().getFirst();
+        assertThat(ready.modes()).extracting(ProtocolMessage.Mode::hidesPaths).containsExactly(false, false);
+        assertThat(ready.modes().get(0).available()).isTrue();
     }
 
     @Test

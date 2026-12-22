@@ -21,6 +21,15 @@ public interface AgentAdapter {
     }
 
     /**
+     * Whether the agent of an adapter that reports no modes cannot read the places of
+     * {@link AdapterContext#protectedPaths()}, by a confinement of the agent itself ({@code ADAPTER-46}). An adapter
+     * that reports modes says so for each of them in {@link Mode#hidesPaths()}, and this is not asked.
+     */
+    default boolean hidesPaths() {
+        return false;
+    }
+
+    /**
      * Starts a session in the mode {@code modeId} and returns its id and, for an adapter that resumes sessions, the
      * external id to resume it by later ({@code ADAPTER-23}, {@code ADAPTER-35}).
      */

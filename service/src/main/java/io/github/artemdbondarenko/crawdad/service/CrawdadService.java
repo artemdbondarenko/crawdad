@@ -7,6 +7,7 @@ import io.github.artemdbondarenko.crawdad.service.CrawdadServer.NetworkCertifica
 import io.github.artemdbondarenko.crawdad.service.ServiceConfig.RefusedOptionException;
 import io.github.artemdbondarenko.crawdad.service.ServiceConfig.WrongOptionException;
 import io.github.artemdbondarenko.crawdad.service.adapter.AgentAdapters;
+import io.github.artemdbondarenko.crawdad.service.adapter.ProtectedPaths;
 import io.github.artemdbondarenko.crawdad.service.adapter.AgentAdapters.RefusedAdapterException;
 import io.github.artemdbondarenko.crawdad.service.cli.Cli;
 import io.github.artemdbondarenko.crawdad.service.control.ControlSocket;
@@ -167,7 +168,8 @@ public final class CrawdadService {
         Path workingDirectory = AgentAdapters.workingDirectory(config.workdir(), Path.of("").toAbsolutePath());
         UserPrincipal owner = FileSystems.getDefault().getUserPrincipalLookupService()
                 .lookupPrincipalByName(System.getProperty("user.name"));
-        AgentAdapters.Chosen agent = AgentAdapters.choose(config.agent(), workingDirectory, data.data(), owner,
+        AgentAdapters.Chosen agent = AgentAdapters.choose(config.agent(), workingDirectory, data.data(),
+                ProtectedPaths.forThisMachine(data.data()), owner,
                 warning -> LOG.log(Level.WARNING, warning));
         LOG.log(Level.INFO, "Agent adapter: " + agent.name() + ", " + LogText.safe(agent.source()) + ", works in "
                 + LogText.safe(agent.workingDirectory().toString()) + ", "
@@ -272,7 +274,7 @@ public final class CrawdadService {
             // Before the agent is chosen: an unusable registry of chats refuses the start (START-9).
             ChatStores stores = ChatStores.in(data);
             AgentAdapters.Chosen agent = chooseAgent(config, data);
-            ModePolicy modes = new ModePolicy(Mode.checked(agent.adapter().modes()), agent.workingDirectory(),
+            ModePolicy modes = new ModePolicy(Mode.checked(agent.adapter().modes(), agent.adapter().hidesPaths()), agent.workingDirectory(),
                     data.data(), Path.of(System.getProperty("user.home")));
             LOG.log(Level.INFO, "Modes of the agent: " + modes.modes().stream()
                     .map(mode -> mode.id() + " (" + modes.unavailable(mode)
