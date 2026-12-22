@@ -69,6 +69,7 @@ export class Dictation {
   private run: Run | undefined;
   private visit: number;
   private readonly listeners = new Set<(state: DictationState) => void>();
+  private readonly levels = new Set<(level: number) => void>();
   private readonly fetch: SpeechFetch | undefined;
   private readonly open: (signal: AbortSignal) => Promise<Microphone | undefined>;
 
@@ -91,6 +92,11 @@ export class Dictation {
   subscribe(listener: (state: DictationState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Calls `listener` with how loud the microphone hears, 0 to 1, many times a second while it is on (`VOICE-15`). */
+  onLevel(listener: (level: number) => void): void {
+    this.levels.add(listener);
   }
 
   /** Turns the microphone on; call it only for a press of its button (`VOICE-2`). */
@@ -122,7 +128,7 @@ export class Dictation {
     // The signs are there as soon as the microphone is on, and before the first sound is kept (VOICE-7).
     this.show({ phase: "waiting" });
     try {
-      const heard = await microphone.wait();
+      const heard = await microphone.wait((level) => this.heardLevel(run, level));
       if (this.run !== run) return;
       this.show({ phase: "recording", seconds: 0, ending: false, silent: !heard });
       microphone.record({
@@ -188,6 +194,11 @@ export class Dictation {
     const { phase } = this.current;
     this.release(this.run);
     this.end(phase === "starting" ? undefined : { kind: "deleted" });
+  }
+
+  private heardLevel(run: Run, level: number): void {
+    if (this.run !== run || !isMicrophoneOn(this.current)) return;
+    for (const listener of this.levels) listener(level);
   }
 
   private heard(run: Run): void {

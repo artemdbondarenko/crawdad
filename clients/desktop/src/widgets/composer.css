@@ -106,6 +106,22 @@
   border-color: var(--cd-color-error);
 }
 
+[data-role="voice-status"][data-voice-kind="recording"] [role="status"] {
+  white-space: nowrap;
+}
+
+/* Gives way to the words in a narrow window, but does not go away. */
+[data-role="voice-level"] {
+  flex: 0 1000 calc(var(--cd-space) * 20);
+  min-width: calc(var(--cd-space) * 5);
+  height: 1.25lh;
+  fill: var(--cd-color-recording);
+}
+
+[data-role="voice-level"][hidden] {
+  display: none;
+}
+
 [data-role="voice-cancel"] {
   margin-left: auto;
 }

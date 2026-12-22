@@ -74,6 +74,7 @@ export class ComposerWidget extends Widget {
     this.line = line;
     this.showButton(dictation.state);
     dictation.subscribe((state) => this.follow(state));
+    dictation.onLevel((level) => line.hear(level));
     form.append(dictated.layer, input, voice, send, stop);
 
     form.addEventListener("submit", (event) => {

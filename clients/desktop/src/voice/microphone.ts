@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import recorderUrl from "./recorder.worklet.ts?worker&url";
+import { Loudness } from "./level";
 import { toPcm } from "./pcm";
 
 /**
@@ -100,13 +101,14 @@ export class Microphone {
    * Waits until the microphone really gives sound and then plays the signal; keeps nothing of it (`VOICE-14`). The
    * signs that the microphone is on must be in sight by now (`VOICE-7`).
    *
+   * @param level gets how loud it is, 0 to 1, from now until it is off (`VOICE-15`)
    * @returns whether it was heard; `false` too when it went off meanwhile
    * @throws MicrophoneError when it gives nothing at all or was unplugged
    */
-  async wait(): Promise<boolean> {
+  async wait(level: (level: number) => void): Promise<boolean> {
     // A browser may hold the sound of a page back until it is told to go on.
     if (this.context.state === "suspended") this.context.resume().catch(() => undefined);
-    const heard = await this.firstSound();
+    const heard = await this.firstSound(level);
     if (heard && this.context.state !== "closed") {
       const seconds = this.signal();
       await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -114,7 +116,7 @@ export class Microphone {
     return heard;
   }
 
-  private firstSound(): Promise<boolean> {
+  private firstSound(level: (level: number) => void): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waiting = new Promise<boolean>((resolve, reject) => {
       timer = setTimeout(() => {
@@ -135,7 +137,7 @@ export class Microphone {
       this.stopWaiting = () => {
         resolve(false);
       };
-      this.connect();
+      this.connect(level);
       this.whenUnplugged(() => {
         reject(new MicrophoneError("missing"));
       });
@@ -187,7 +189,8 @@ export class Microphone {
     this.whenUnplugged(unplugged);
   }
 
-  private connect(): void {
+  private connect(level: (level: number) => void): void {
+    const loudness = new Loudness(this.context.sampleRate, level);
     this.node = new AudioWorkletNode(this.context, "recorder", {
       numberOfOutputs: 0,
       channelCount: 1,
@@ -195,6 +198,7 @@ export class Microphone {
     });
     this.node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
       this.take(data);
+      loudness.add(data);
     };
     this.context.createMediaStreamSource(this.stream).connect(this.node);
   }

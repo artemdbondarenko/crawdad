@@ -70,11 +70,15 @@ let refusal: MicrophoneFailure | undefined;
 let opened: number;
 let on: boolean;
 let events: MicrophoneEvents | undefined;
+let hearLevel: (level: number) => void;
 /** What the wait for the first sound ends with. */
 let firstSound: Promise<boolean>;
 
 const microphone = {
-  wait: () => firstSound,
+  wait: (level: (level: number) => void) => {
+    hearLevel = level;
+    return firstSound;
+  },
   record: (given: MicrophoneEvents) => {
     events = given;
   },
@@ -283,7 +287,7 @@ describe("the wait for the first sound", () => {
     expect(voice().dataset["voiceState"]).toBe("waiting");
     expect(voice().getAttribute("aria-disabled")).toBe("false");
     expect(line().dataset["voiceKind"]).toBe("waiting");
-    expect(said()).toBe("The microphone is on. Wait for the signal, then speak\u2026");
+    expect(said()).toBe("Microphone on. Wait for the signal\u2026");
     expect(line().textContent).not.toContain("0:00");
     expect(send().disabled).toBe(true);
     expect(events).toBeUndefined();
@@ -298,7 +302,7 @@ describe("the wait for the first sound", () => {
     await press(voice());
     hear(false);
     await wait();
-    expect(said()).toBe("Microphone on, but nothing comes from it. Is it muted?");
+    expect(said()).toBe("Microphone on, but silent. Is it muted?");
     expect(line().dataset["voiceKind"]).toBe("warning");
 
     events?.heard();
@@ -316,6 +320,28 @@ describe("the wait for the first sound", () => {
       expect(said()).toBe("");
     }
     expect(requests).toEqual(["POST /speech", "POST /speech"]);
+  });
+});
+
+describe("the graph of how loud the microphone hears", () => {
+  const graph = () => line().querySelector('[data-role="voice-level"]') as SVGElement;
+  const highest = () =>
+    Math.max(
+      ...[...graph().querySelectorAll("rect")].map((bar) => Number(bar.getAttribute("height"))),
+    );
+
+  it("VOICE-15: is in the line before Cancel while the microphone is on, and nothing of it stays", async () => {
+    expect(graph().hasAttribute("hidden")).toBe(true);
+    await press(voice());
+    expect(graph().hasAttribute("hidden")).toBe(false);
+    expect(graph().nextElementSibling).toBe(cancel());
+    expect(highest()).toBe(1);
+    hearLevel(0.9);
+    expect(highest()).toBe(18);
+
+    await press(voice());
+    expect(graph().hasAttribute("hidden")).toBe(true);
+    expect(highest()).toBe(1);
   });
 });
 
