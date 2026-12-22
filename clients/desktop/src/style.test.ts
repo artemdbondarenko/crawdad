@@ -300,10 +300,24 @@ describe("the page CSS", () => {
     const hidden = ruleFor(sheets, text).toString();
     expect(hidden).toContain("visibility: hidden");
     expect(hidden).toContain("pointer-events: none");
-    for (const state of ["hover", "focus-visible"]) {
-      const shown = ruleFor(sheets, `[data-role="code-copy"]:${state} + ${text}`);
-      expect(shown.toString()).toContain("visibility: visible");
-    }
+    // The pointer has to be on the sign, not on the words of the button; the focus only from the keyboard.
+    const showing = allRules(sheets).filter(({ selector }) => selector.includes(` + ${text}`));
+    expect(showing.map(({ selectors }) => selectors)).toEqual([
+      [
+        `[data-role="code-copy"]:has([data-role="code-warning"]:hover) + ${text}`,
+        `[data-role="code-copy"]:focus-visible + ${text}`,
+      ],
+    ]);
+    expect(showing[0]?.toString()).toContain("visibility: visible");
+  });
+
+  it("UI-46: the sign takes the pointer around it too, without making the button larger", () => {
+    expect(ruleFor(sheets, '[data-role="code-warning"]').toString()).toContain(
+      "position: relative",
+    );
+    const area = ruleFor(sheets, '[data-role="code-warning"]::before').toString();
+    expect(area).toContain("position: absolute");
+    expect(area).toMatch(/inset: (calc\(var\(--cd-space\) [/*] -\d\)\s*){4};/);
   });
 
   it("UI-51: the numbers of lines are drawn beside the code, and no screen reader reads them", () => {

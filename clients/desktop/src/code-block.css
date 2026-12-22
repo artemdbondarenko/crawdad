@@ -32,6 +32,7 @@
 
 /* UI-46: the sign is red, the button around it keeps its colour. */
 [data-role="code-warning"] {
+  position: relative;
   margin-left: calc(var(--cd-space) / 2);
   padding: 0 calc(var(--cd-space) / 2);
   border-radius: var(--cd-radius);
@@ -40,7 +41,15 @@
   font-weight: bold;
 }
 
-/* UI-46: seen while the pointer is on the button or the keyboard has its focus there; it never takes the pointer. */
+/* UI-46: the pointer finds the sign in all of the button's end, which is no larger for it. */
+[data-role="code-warning"]::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--cd-space) / -4) calc(var(--cd-space) * -1) calc(var(--cd-space) / -4)
+    calc(var(--cd-space) / -2);
+}
+
+/* UI-46: seen while the pointer is on the sign or the keyboard has its focus on the button; it never takes the pointer. */
 [data-role="code-warning-text"] {
   position: absolute;
   top: 100%;
@@ -55,7 +64,7 @@
   color: var(--cd-color-fg);
 }
 
-[data-role="code-copy"]:hover + [data-role="code-warning-text"],
+[data-role="code-copy"]:has([data-role="code-warning"]:hover) + [data-role="code-warning-text"],
 [data-role="code-copy"]:focus-visible + [data-role="code-warning-text"] {
   visibility: visible;
 }

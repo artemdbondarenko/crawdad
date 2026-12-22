@@ -394,8 +394,9 @@ Covers: `UI-44`, `UI-46`, `UI-47`.
    two blank lines.
 2. The header shows `rust`, and the code has no colours. It reads `let a⟨U+200B⟩ = 1;`, with the mark in a colour of
    its own, and **⏎ ×2** under it. **Copy 1 line** carries a red exclamation mark.
-3. The owner moves the pointer to the button. It explains that the code has one invisible character.
-4. The owner presses it. The clipboard holds the line with U+200B in its place and no blank lines after it.
+3. The owner moves the pointer to the words of the button, and nothing appears. On the exclamation mark, an
+   explanation says that the code has one invisible character.
+4. The owner presses the button. The clipboard holds the line with U+200B in its place and no blank lines after it.
 
 ### S-UI-9. An answer longer than a page of the timeline
 
@@ -845,10 +846,11 @@ the owner's text. What a block consists of for a style is in [The client page](c
   - control characters but the tab and the line break.
 
   When a block has any, **Copy** MUST carry a red exclamation mark after its words. While the pointer is on
-  the button or the button has the focus of the keyboard, the client MUST explain it: how many invisible
+  the mark, or the button has the focus of the keyboard, the client MUST explain it: how many invisible
   characters the code has, that they are shown in it in a colour of their own, and how many of them are
-  control characters, which are not copied. The explanation MUST NOT take the pointer or cover the text
-  field. The colour of the button itself does not change.
+  control characters, which are not copied. The pointer on the words of the button, or a press with it there,
+  MUST NOT show the explanation. A press on the mark copies like one on the words. The explanation MUST NOT
+  take the pointer or cover the text field. The colour of the button itself does not change.
 - **UI-47.** **Copy** MUST put the code of the whole block on the clipboard as the agent or the owner wrote it, with its
   indentation and line breaks, also what is folded, and nothing else of the page. Two things are left out:
   control characters (`UI-46`), and the blank lines at the end, which the client shows as one mark `⏎ ×N`
