@@ -2,7 +2,7 @@ import type { ButtonGuard } from "../widgets/guard";
 import { WARNING_SECONDS, type DictationEnd, type DictationState } from "./dictation";
 import { duration, wordsFor } from "./words";
 
-type Kind = "recording" | "warning" | "recognizing" | "check" | "error";
+type Kind = "waiting" | "recording" | "warning" | "recognizing" | "check" | "error";
 
 /** The line at the message field about a dictation (`VOICE-7`, `VOICE-13`), with **Cancel** (`VOICE-4`). */
 export class VoiceLine {
@@ -47,9 +47,14 @@ function lineFor(
   switch (state.phase) {
     case "starting":
       return [undefined, "Turning the microphone on…"];
+    case "waiting":
+      return ["waiting", "The microphone is on. Wait for the signal, then speak…"];
     case "recording":
-      return state.ending
-        ? ["warning", `Microphone on, ends in less than ${WARNING_SECONDS} seconds`]
+      if (state.ending) {
+        return ["warning", `Microphone on, ends in less than ${WARNING_SECONDS} seconds`];
+      }
+      return state.silent
+        ? ["warning", "Microphone on, but nothing comes from it. Is it muted?"]
         : ["recording", "Microphone on"];
     case "recognizing":
       return ["recognizing", "Recognizing…"];

@@ -50,9 +50,14 @@ class FakeMicrophone {
   on = true;
   events: MicrophoneEvents | undefined;
   sound: Promise<ArrayBuffer> = Promise.resolve(new ArrayBuffer(4));
+  firstSound: Promise<boolean> = Promise.resolve(true);
 
   constructor(private readonly log: string[]) {}
 
+  wait(): Promise<boolean> {
+    this.log.push("wait");
+    return this.firstSound;
+  }
   record(events: MicrophoneEvents): void {
     this.log.push("record");
     this.events = events;
@@ -128,7 +133,7 @@ describe("a dictation", () => {
     expect(requests).toEqual(["POST /speech"]);
     await dictation.finish();
 
-    expect(phases).toEqual(["starting", "recording", "recognizing", "off"]);
+    expect(phases).toEqual(["starting", "waiting", "recording", "recognizing", "off"]);
     expect(requests).toEqual(["POST /speech", "PUT /speech/<id>"]);
     expect(dictation.state).toEqual({
       phase: "off",
@@ -160,7 +165,16 @@ describe("a dictation", () => {
     await record();
     await dictation.finish();
 
-    expect(log).toEqual(["starting", "recording", "record", "off", "recognizing", "off"]);
+    expect(log).toEqual([
+      "starting",
+      "waiting",
+      "wait",
+      "recording",
+      "record",
+      "off",
+      "recognizing",
+      "off",
+    ]);
   });
 
   it("VOICE-8: tells every whole second, warns at 4:30 and ends at 5:00 with the text", async () => {
@@ -170,9 +184,9 @@ describe("a dictation", () => {
 
     for (const seconds of [0.5, 1.1, 1.9, 269.9, 270]) microphone.events?.recorded(seconds);
     expect(seen).toEqual([
-      { phase: "recording", seconds: 1, ending: false },
-      { phase: "recording", seconds: 269, ending: false },
-      { phase: "recording", seconds: 270, ending: true },
+      { phase: "recording", seconds: 1, ending: false, silent: false },
+      { phase: "recording", seconds: 269, ending: false, silent: false },
+      { phase: "recording", seconds: 270, ending: true, silent: false },
     ]);
     expect(microphone.on).toBe(true);
 
@@ -280,6 +294,60 @@ describe("a dictation", () => {
     expect(dictation.state).toEqual({ phase: "off" });
   });
 
+  it("VOICE-14: a microphone that is silent at first is recorded, and the first sound is told once", async () => {
+    microphone.firstSound = Promise.resolve(false);
+    await record();
+    expect(dictation.state).toMatchObject({ silent: true });
+    microphone.events?.recorded(1);
+    expect(dictation.state).toMatchObject({ seconds: 1, silent: true });
+
+    microphone.events?.heard();
+    expect(dictation.state).toMatchObject({ seconds: 1, silent: false });
+    await dictation.finish();
+    microphone.events?.heard();
+    expect(dictation.state.phase).toBe("off");
+  });
+
+  it.each([
+    ["the owner cancels", () => dictation.cancel(), { phase: "off" }],
+    [
+      "the connection is lost",
+      () => connection.change({ state: "lost" }),
+      { phase: "off", end: { kind: "deleted" } },
+    ],
+    [
+      "another chat is shown",
+      () => connection.change({ visit: 1 }),
+      { phase: "off", end: { kind: "deleted" } },
+    ],
+  ])(
+    "VOICE-14, VOICE-9: turns off a microphone that is waited for when %s",
+    async (_, leave, end) => {
+      const heard = later<boolean>();
+      microphone.firstSound = heard.promise;
+      const started = dictation.start();
+      await settle();
+      expect(dictation.state).toEqual({ phase: "waiting" });
+
+      leave();
+      expect(microphone.on).toBe(false);
+      heard.give(true);
+      await started;
+
+      expect(microphone.events).toBeUndefined();
+      expect(dictation.state).toEqual(end);
+      expect(requests).toEqual(["POST /speech"]);
+    },
+  );
+
+  it("VOICE-14, VOICE-13: a microphone that gives nothing is turned off", async () => {
+    microphone.firstSound = Promise.reject(new MicrophoneError("unusable"));
+    await dictation.start();
+
+    expect(microphone.on).toBe(false);
+    expect(dictation.state).toMatchObject({ end: { failure: "unusable" } });
+  });
+
   it("VOICE-9: goes on in another window and while the field is disabled", async () => {
     await record();
     window.dispatchEvent(new Event("blur"));
@@ -369,10 +437,9 @@ describe("the signs that the microphone is on", () => {
     expect(listening()).toEqual([]);
 
     let atFirstSound: unknown;
-    const keep = microphone.record.bind(microphone);
-    microphone.record = (events) => {
+    microphone.wait = () => {
       atFirstSound = [document.title, listening()];
-      keep(events);
+      return Promise.resolve(true);
     };
     await record();
 

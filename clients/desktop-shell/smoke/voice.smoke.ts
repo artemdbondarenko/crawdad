@@ -18,7 +18,7 @@ after(() => {
   cleanUp();
 });
 
-test("S-VOICE-1, S-VOICE-4, VOICE-5: dictates a text into the field and sends it", async () => {
+test("S-VOICE-1, S-VOICE-4, VOICE-5, VOICE-14: dictates a text into the field and sends it", async () => {
   const { app, page } = await openApp(address);
   await pair(page);
   const line = page.locator("[data-role=voice-status]");
@@ -43,9 +43,26 @@ test("S-VOICE-1, S-VOICE-4, VOICE-5: dictates a text into the field and sends it
     await route.fulfill({ json: { text: "Run the tests." } });
   });
   const silentTitle = await page.title();
+  // Notes what the button and the signal do, in their order.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const button = document.querySelector<HTMLElement>("[data-role=voice]");
+    if (!button) throw new Error("No microphone button");
+    new MutationObserver(() => seen.push(button.dataset["voiceState"] ?? "")).observe(button, {
+      attributeFilter: ["data-voice-state"],
+    });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when) {
+      seen.push("signal");
+      start.call(this, when);
+    };
+  });
   await press("[data-role=voice]");
   await page.locator("[data-role=voice][data-voice-state=recording]").waitFor();
   assert.match(await page.title(), /^\u{1f3a4} Microphone on/u);
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  assert.deepEqual(seen, ["starting", "waiting", "signal", "recording"]);
   await line.getByText("0:01").waitFor();
   await press("[data-role=voice]");
 

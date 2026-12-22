@@ -1,5 +1,5 @@
 import { appTitle, type PairFetch } from "@crawdad/shared";
-import { Dictation } from "../voice/dictation";
+import { Dictation, isMicrophoneOn } from "../voice/dictation";
 import { ButtonGuard } from "../widgets/guard";
 import { defineWidgets, WIDGETS } from "../widgets/registry";
 import {
@@ -48,7 +48,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   // The title of the tab and of the app's window says that the microphone is on (VOICE-5).
   const showTitle = (): void => {
     const title = appTitle("desktop");
-    doc.title = dictation.state.phase === "recording" ? `🎤 Microphone on – ${title}` : title;
+    doc.title = isMicrophoneOn(dictation.state) ? `🎤 Microphone on – ${title}` : title;
   };
   dictation.subscribe(showTitle);
   showTitle();

@@ -71,6 +71,11 @@
   color: var(--cd-color-bg);
 }
 
+/* On, but not yet the time to speak. */
+[data-role="chat"] [data-role="voice"][data-voice-state="waiting"] {
+  color: var(--cd-color-recording);
+}
+
 [data-role="chat"] [data-role="voice"][aria-disabled="true"] {
   opacity: 0.5;
 }
@@ -82,6 +87,10 @@
   gap: var(--cd-space);
   border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-muted);
   padding-left: var(--cd-space);
+}
+
+[data-role="voice-status"][data-voice-kind="waiting"] {
+  border-color: var(--cd-color-recording);
 }
 
 [data-role="voice-status"]:is([data-voice-kind="recording"], [data-voice-kind="warning"]) {

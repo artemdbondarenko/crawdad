@@ -50,14 +50,15 @@ Not protected against:
 
 ### S-VOICE-1. Dictating a message
 
-Covers: `VOICE-1`–`VOICE-7`, `VOICE-10`–`VOICE-12`, `SPEECH-1`–`SPEECH-3`.
+Covers: `VOICE-1`–`VOICE-7`, `VOICE-10`–`VOICE-12`, `VOICE-14`, `SPEECH-1`–`SPEECH-3`.
 
 1. A client is connected and shows a chat. The recognizer is installed. The owner has typed
    `First run the tests.`, and the cursor is after it.
 2. The owner presses the microphone button. The browser asks whether the page may use the microphone, and the
    owner allows it.
 3. The title of the page begins with a microphone, the row of the chat in the list carries a microphone, and
-   the line at the field says that the microphone is on and for how long. **Send** is not available.
+   the line at the field says that the microphone is on and asks to wait. **Send** is not available. As soon as
+   the microphone gives sound, a short signal is heard, and the line shows how long the recording is.
 4. The owner says "then rebase the branch onto main" and presses the button again. All three signs go away; the
    line says that the speech is being recognized.
 5. The field holds `First run the tests. Then rebase the branch onto main.` The inserted part is highlighted, the cursor is after
@@ -153,7 +154,7 @@ Covers: `SPEECH-16`–`SPEECH-19`.
   list of chats, with a name for a screen reader. An empty chat has no row (`UI-23`).
 - **VOICE-7.** While the microphone is on, a line at the message field MUST say so and show how long the recording
   is. It MUST be in sight whenever the field is (`UI-42`), also when the list of chats is not. The three signs
-  MUST appear before the first sound is kept and MUST NOT go away before the microphone is off. What a screen
+  MUST appear as soon as the browser has given the microphone, before the first sound is kept, and MUST NOT go away before the microphone is off. What a screen
   reader announces MUST NOT include every second of the time.
 - **VOICE-8.** A recording MUST end by itself after 5 minutes, and what was recorded MUST be recognized. The client
   MUST warn 30 seconds before. The length MUST be counted by the recorded sound, so that a page in the background
@@ -176,6 +177,14 @@ Covers: `SPEECH-16`–`SPEECH-19`.
   cannot be used, and another program may be using it; the page has no access to microphones at this address; the
   recognizer is not installed, with the command to run; another recording of this device is not finished, or the
   service is busy; the recognition failed; no speech was heard.
+- **VOICE-14.** A recording MUST begin only when the microphone really gives sound: when the first sound comes that is
+  not complete silence, the client MUST play a short, quiet signal and keep sound and count its length only after the signal
+  has ended. Until then the line at the field MUST ask the owner to wait for the signal, the button MUST turn the
+  microphone off, and nothing the microphone hears is kept. When only complete silence comes for about 3 seconds, as from a
+  muted microphone, the recording MUST begin without the signal, and the line MUST say that nothing comes from the
+  microphone until something does. When nothing at all comes for 5 seconds, the client MUST turn the microphone
+  off and say that it cannot be used (`VOICE-13`). A signal that cannot be played MUST NOT keep the recording
+  from beginning.
 
 ### Requests with sound
 

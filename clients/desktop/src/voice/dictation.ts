@@ -27,9 +27,24 @@ export type DictationState =
   /** `end` is how the last one ended; absent before the first one and after the owner cancelled it. */
   | { readonly phase: "off"; readonly end?: DictationEnd }
   | { readonly phase: "starting" }
-  /** The microphone is on; `seconds` counts the recorded sound, `ending` says that little is left. */
-  | { readonly phase: "recording"; readonly seconds: number; readonly ending: boolean }
+  /** The microphone is on, but nothing is kept until it gives sound and the signal was played (`VOICE-14`). */
+  | { readonly phase: "waiting" }
+  /**
+   * The microphone is on; `seconds` counts the recorded sound, `ending` says that little is left, `silent` that
+   * nothing came from the microphone yet but complete silence.
+   */
+  | {
+      readonly phase: "recording";
+      readonly seconds: number;
+      readonly ending: boolean;
+      readonly silent: boolean;
+    }
   | { readonly phase: "recognizing" };
+
+/** Whether the microphone is on, so that every sign of it has to be in sight (`VOICE-5` to `VOICE-7`). */
+export function isMicrophoneOn({ phase }: DictationState): boolean {
+  return phase === "waiting" || phase === "recording";
+}
 
 /** What a dictation needs; by default the browser's own. */
 export interface DictationDependencies {
@@ -95,9 +110,7 @@ export class Dictation {
     try {
       microphone = await this.open(run.abort.signal);
     } catch (error) {
-      if (this.run !== run) return;
-      const failure = error instanceof MicrophoneError ? error.failure : "unusable";
-      this.end({ kind: "failure", failure });
+      this.fail(run, error);
       return;
     }
     if (!microphone) return;
@@ -106,17 +119,28 @@ export class Dictation {
       return;
     }
     run.microphone = microphone;
-    // The signs are there before the first sound is kept (VOICE-7).
-    this.show({ phase: "recording", seconds: 0, ending: false });
+    // The signs are there as soon as the microphone is on, and before the first sound is kept (VOICE-7).
+    this.show({ phase: "waiting" });
     try {
+      const heard = await microphone.wait();
+      if (this.run !== run) return;
+      this.show({ phase: "recording", seconds: 0, ending: false, silent: !heard });
       microphone.record({
+        heard: () => this.heard(run),
         recorded: (seconds) => this.recorded(run, seconds),
         unplugged: () => void this.finish(run),
       });
-    } catch {
-      microphone.discard();
-      this.end({ kind: "failure", failure: "unusable" });
+    } catch (error) {
+      this.fail(run, error);
     }
+  }
+
+  /** The microphone could not be turned on or gives nothing. */
+  private fail(run: Run, error: unknown): void {
+    if (this.run !== run) return;
+    run.microphone?.discard();
+    const failure = error instanceof MicrophoneError ? error.failure : "unusable";
+    this.end({ kind: "failure", failure });
   }
 
   /** Ends the recording and has it recognized (`VOICE-3`); does nothing while there is none. */
@@ -166,6 +190,11 @@ export class Dictation {
     this.end(phase === "starting" ? undefined : { kind: "deleted" });
   }
 
+  private heard(run: Run): void {
+    if (this.run !== run || this.current.phase !== "recording" || !this.current.silent) return;
+    this.show({ ...this.current, silent: false });
+  }
+
   private recorded(run: Run, seconds: number): void {
     if (this.run !== run || this.current.phase !== "recording") return;
     if (seconds >= MAX_SECONDS) {
@@ -175,7 +204,7 @@ export class Dictation {
     const whole = Math.floor(seconds);
     if (whole === this.current.seconds) return;
     const ending = seconds >= MAX_SECONDS - WARNING_SECONDS;
-    this.show({ phase: "recording", seconds: whole, ending });
+    this.show({ ...this.current, seconds: whole, ending });
   }
 
   private release({ abort, microphone, sent }: Run): void {

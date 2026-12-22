@@ -70,8 +70,11 @@ let refusal: MicrophoneFailure | undefined;
 let opened: number;
 let on: boolean;
 let events: MicrophoneEvents | undefined;
+/** What the wait for the first sound ends with. */
+let firstSound: Promise<boolean>;
 
 const microphone = {
+  wait: () => firstSound,
   record: (given: MicrophoneEvents) => {
     events = given;
   },
@@ -93,8 +96,10 @@ beforeEach(() => {
   asked = Promise.resolve(answer(204));
   recognized = Promise.resolve(answer(200, { text: "Then rebase the branch onto main." }));
   refusal = undefined;
+  firstSound = Promise.resolve(true);
   opened = 0;
   on = false;
+  events = undefined;
   const dictation = new Dictation(connection, {
     fetch: (url, { method }) => {
       requests.push(`${method} ${url.replace(/[0-9a-f]{32}$/, "<id>")}`);
@@ -264,6 +269,53 @@ describe("dictating a message", () => {
     role("chat-sort").focus();
     await press(voice());
     expect(document.activeElement).toBe(role("chat-sort"));
+  });
+});
+
+describe("the wait for the first sound", () => {
+  let hear: (heard: boolean) => void;
+  beforeEach(() => {
+    firstSound = new Promise((resolve) => (hear = resolve));
+  });
+
+  it("VOICE-14: asks to wait, and says that the owner can speak only once the microphone was heard", async () => {
+    await press(voice());
+    expect(voice().dataset["voiceState"]).toBe("waiting");
+    expect(voice().getAttribute("aria-disabled")).toBe("false");
+    expect(line().dataset["voiceKind"]).toBe("waiting");
+    expect(said()).toBe("The microphone is on. Wait for the signal, then speak\u2026");
+    expect(line().textContent).not.toContain("0:00");
+    expect(send().disabled).toBe(true);
+    expect(events).toBeUndefined();
+
+    hear(true);
+    await wait();
+    expect(voice().dataset["voiceState"]).toBe("recording");
+    expect(line().textContent).toBe("Microphone on0:00Cancel");
+  });
+
+  it("VOICE-14: says that nothing comes from the microphone until something does", async () => {
+    await press(voice());
+    hear(false);
+    await wait();
+    expect(said()).toBe("Microphone on, but nothing comes from it. Is it muted?");
+    expect(line().dataset["voiceKind"]).toBe("warning");
+
+    events?.heard();
+    expect(said()).toBe("Microphone on");
+    expect(line().dataset["voiceKind"]).toBe("recording");
+  });
+
+  it("VOICE-14, VOICE-4: the button and Cancel turn the microphone off meanwhile", async () => {
+    for (const button of [voice, cancel]) {
+      await press(voice());
+      expect(button().title || button().textContent).toMatch(/Turn the microphone off|Cancel/);
+      await press(button());
+      expect(on).toBe(false);
+      expect(voice().dataset["voiceState"]).toBe("off");
+      expect(said()).toBe("");
+    }
+    expect(requests).toEqual(["POST /speech", "POST /speech"]);
   });
 });
 

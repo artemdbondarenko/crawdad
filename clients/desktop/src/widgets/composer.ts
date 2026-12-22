@@ -64,8 +64,10 @@ export class ComposerWidget extends Widget {
     voice.dataset["role"] = "voice";
     guard.hold(voice, "voice");
     voice.addEventListener("click", () => {
-      // One button for both; while the microphone goes on or the speech is recognized it does nothing.
-      if (dictation.state.phase === "off") void dictation.start();
+      // One button for all; while the browser is asked or the speech is recognized it does nothing.
+      const { phase } = dictation.state;
+      if (phase === "off") void dictation.start();
+      else if (phase === "waiting") dictation.cancel();
       else void dictation.finish();
     });
     const line = new VoiceLine(this.ownerDocument, guard, () => dictation.cancel());
@@ -148,7 +150,7 @@ export class ComposerWidget extends Widget {
   private showButton({ phase }: DictationState): void {
     const { voice } = this;
     voice.dataset["voiceState"] = phase;
-    iconButton(voice, "microphone", phase === "recording" ? "Finish the recording" : "Dictate");
+    iconButton(voice, "microphone", NAMES[phase] ?? "Dictate");
     // Not disabled, which would take the focus from it.
     const idle = phase === "starting" || phase === "recognizing";
     voice.setAttribute("aria-disabled", String(idle));
@@ -213,6 +215,12 @@ export class ComposerWidget extends Widget {
     if (this.connection) this.showQuestion(this.connection.conversation);
   }
 }
+
+/** What the microphone button does while the microphone is on. */
+const NAMES: Partial<Record<DictationState["phase"], string>> = {
+  waiting: "Turn the microphone off",
+  recording: "Finish the recording",
+};
 
 /** What the empty field says while it takes no text (`UI-42`). */
 function whyDisabled({ canSend, canStop, entries, state, trust }: Conversation): string {
