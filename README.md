@@ -133,6 +133,24 @@ that it does not.
 
 The rules are in [Chats](specs/sessions.md).
 
+## Device keys on this computer
+
+A paired browser or the desktop app keeps its device key in a file. Whoever reads that file can act as
+the device, until you revoke it with `crawdad revoke`. The agent runs as your OS user on the computer of
+the service, so Crawdad keeps it from reading these files.
+
+- **Hidden from the agent:** the profiles of Firefox, Chrome, Chromium, Edge and Brave in their usual
+  folders, also as snap and Flatpak, the folder of the desktop app and the data of Crawdad. Codex works
+  under a permission profile that forbids reading them, and Crawdad checks that it does.
+- **Not hidden:** other browsers, profiles kept elsewhere, copies and backups of a profile, crash dumps of a
+  browser, a browser started with a debugging port, and the keys of devices on other computers.
+- **Not covered:** servers of tools (MCP) and hooks of the agent, which run outside its sandbox; a command
+  you approve; code you run yourself.
+- With an agent that does not hide them, the client says so next to the mode, and only the safe mode is
+  available.
+
+Why and how: [ADR-0019](docs/adr/0019-agent-cannot-read-device-keys.md).
+
 ## How the project is built
 
 - **Specification first.** Requirements are written down before code. The specification lives in
