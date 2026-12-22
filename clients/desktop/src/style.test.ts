@@ -112,6 +112,7 @@ describe("the page CSS", () => {
       "widgets",
       "widgets",
       "widgets",
+      "widgets",
     ]);
     expect(imports.every((target) => !target.url.startsWith("/"))).toBe(true);
   });
@@ -233,6 +234,7 @@ describe("the page CSS", () => {
       "surface",
       "warning",
       "recording",
+      "dictated-bg",
       "request-bg",
       "trust-bg",
       "confirm-bg",

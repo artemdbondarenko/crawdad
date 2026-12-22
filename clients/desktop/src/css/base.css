@@ -21,6 +21,7 @@
   --cd-color-surface: var(--cd-color-bg);
   --cd-color-warning: var(--cd-color-notice);
   --cd-color-recording: var(--cd-color-error);
+  --cd-color-dictated-bg: var(--cd-color-border);
   --cd-color-request-bg: var(--cd-color-surface);
   --cd-color-trust-bg: var(--cd-color-surface);
   --cd-color-confirm-bg: var(--cd-color-surface);
