@@ -47,6 +47,7 @@
     <!-- Must equal the slf4j-api version Jetty depends on. -->
     <slf4j.version>2.0.17</slf4j.version>
     <bouncycastle.version>1.86</bouncycastle.version>
+    <commons-compress.version>1.28.0</commons-compress.version>
   </properties>
 
   <dependencyManagement>
@@ -109,6 +110,11 @@
         <groupId>org.bouncycastle</groupId>
         <artifactId>bcpkix-jdk18on</artifactId>
         <version>${bouncycastle.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-compress</artifactId>
+        <version>${commons-compress.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
