@@ -2,7 +2,9 @@
 
 The owner opens the client in a browser, sends a text and sees the agent's answer arrive part by
 part, with the tools the agent calls on the way. When the agent asks to run a command or change
-files, the owner allows or declines it from the client, and can stop an answer under way. The owner
+files, the owner allows or declines it from the client, and can stop an answer under way. When a new
+device is being paired, the client of every paired device that is connected asks the owner to
+confirm it ([Pairing](pairing.md)), and tells when a device was paired. The owner
 keeps a list of chats, goes from one to another and starts a new one with **New chat**; how chats are
 kept is in [Chats](sessions.md). The agent is the one the owner chose with `--agent`
 ([Agent adapters](agent-adapters.md)); the scenarios here use the **fake agent** built into the
@@ -19,7 +21,10 @@ code on the owner's machine. The handshake rules (`WS-1`–`WS-4`) stop a web pa
 origin from talking to the service through the owner's browser, including a page that points its
 own host name at the service's address (DNS rebinding). The device key (`WS-5`) keeps out everyone
 who has not paired — another user of the same computer, another device in the network — and
-revoking a device (`MSG-14`) cuts it off at once. The page itself is protected too: a strict
+revoking a device (`MSG-14`) cuts it off at once. A new device gets its key only when a connected
+client of a paired device confirms it (`MSG-22`, `MSG-23`); the request shows the fields the new
+device brought only as text, apart from the address the service saw (`UI-52`), so a crafted browser
+cannot pass itself off as another device or address. The page itself is protected too: a strict
 content security policy and other headers (`HTTP-3`) keep foreign scripts, frames and leaks of the
 address out, and nothing the agent sends is ever read as HTML (`UI-11`), so an answer that contains
 markup cannot run in the page that holds the owner's connection.
@@ -233,6 +238,46 @@ Covers: `MSG-8`, `MSG-17`.
    agent, and no `error` is sent.
 3. The client sends `approval.answer` for `r9`, a request this connection was never sent. The
    service answers with `error`, and the connection stays open.
+
+### S-MSG-10. Confirming a new device
+
+Covers: `MSG-22`–`MSG-25`, `UI-52`–`UI-54`.
+
+1. The owner's laptop and work computer are paired, and the client of each is open. A phone enters a
+   code and waits for a confirmation ([`S-PAIR-7`](pairing.md)).
+2. Both clients get `pairing.request` and show it: the name `phone`, the address the phone came
+   from on a line of its own, the phone's `User-Agent`, the check value `KXRT` and the time left,
+   with **Confirm** and **Decline**.
+3. The owner compares `KXRT` with the phone's screen and presses **Confirm** on the laptop. The
+   phone is paired.
+4. Both clients get `pairing.closed` with `confirmed` and `laptop`; the work computer closes its
+   request with **Confirmed on laptop**. Both then get `pairing.notice` and show that `phone` was
+   paired from that address, and when.
+5. A moment later the work computer sends `pairing.answer` for the same request, which the owner
+   pressed before its request closed. The service answers with `error`; the client says that the
+   request is closed already, and nothing changes.
+
+```
+service → client  {"type":"pairing.request","request_id":"p7Hk…","name":"phone","address":"100.101.102.104","user_agent":"Mozilla/5.0 (Linux; Android 15) …","check":"KXRT","expires_in":281}
+client → service  {"type":"pairing.answer","request_id":"p7Hk…","confirm":true}
+service → client  {"type":"pairing.closed","request_id":"p7Hk…","outcome":"confirmed","device":"laptop"}
+service → client  {"type":"pairing.notice","name":"phone","address":"100.101.102.104","at":"2026-12-22T10:15:30Z"}
+```
+
+### S-MSG-11. Who gets a request
+
+Covers: `MSG-22`, `MSG-24`, `UI-53`.
+
+1. The laptop is paired, but its client is closed. A phone enters a code and waits.
+2. The owner opens the client on the laptop. It gets no request: a request goes only to connections
+   open when the wait started, also when a client only reconnects. The wait ends when the term is over
+   ([`S-PAIR-9`](pairing.md)).
+3. In another run the laptop's client is open and shows a request. The term ends; the client gets
+   `pairing.closed` with `expired` and closes the request with **Time ran out**. When the phone's page
+   is reloaded instead, it closes the request with **The new device left**.
+4. In another run the laptop is the only active device and is revoked while the phone waits. Its
+   connections are closed (`MSG-14`), and the wait ends at once: the phone gets
+   `403 {"error":"not_confirmed"}`. An answer that the laptop sent at that moment does not count.
 
 ### S-UI-1. The service stops and comes back
 
@@ -464,7 +509,9 @@ Covers: `HTTP-3`.
   - a `user.message` while the working folder is not trusted ([`TRUST-4`](folder-trust.md));
   - a message past a limit of [`SES-25`](sessions.md);
   - a `user.message` while the agent has not let go of an answer the service stopped
-    ([`SES-36`](sessions.md)).
+    ([`SES-36`](sessions.md));
+  - a `pairing.answer` for a request this connection was never sent, or for one that is closed
+    already (`MSG-23`).
 
   The `error` MUST carry the `session_id` or the `draft_id` of the message it answers, when that
   message had one.
@@ -526,6 +573,30 @@ Covers: `HTTP-3`.
 - **MSG-21.** When the agent declines a tool call by itself, without asking, the service MUST send
   `agent.tool` with the status `declined` and no request for it, and MUST write it to its log
   ([`LOG-8`](service-log.md)).
+
+#### Confirming a new device
+
+- **MSG-22.** When a wait for a confirmation of a new device opens ([`PAIR-17`](pairing.md)), the
+  service MUST send `pairing.request` to every connection of an active device open at that moment,
+  and to no connection that opens later, also when a client only reconnects. It carries a random
+  `request_id` that cannot be guessed, the name the new device will get, the address it came from,
+  its `User-Agent`, its check value ([`PAIR-20`](pairing.md)) and, in `expires_in`, the seconds left
+  until the term of the code ends. The service MUST escape control characters, direction controls
+  and line separators in the name and the `User-Agent` and cut each to at most 200 characters, as
+  [`PAIRCMD-8`](owner-commands.md) says for the terminal.
+- **MSG-23.** A client answers with `pairing.answer`: the `request_id` and `confirm`, `true` to
+  confirm and `false` to decline. The answer MUST count only when the wait is open, the
+  `request_id` is the one of this wait and was sent to this connection, and the device of the
+  connection is active when the answer arrives. The first answer that counts MUST decide; any other
+  MUST be answered with `error` (`MSG-8`) and MUST NOT change the wait.
+- **MSG-24.** When the wait ends ([`PAIR-18`](pairing.md)), the service MUST send `pairing.closed`
+  to every open connection it sent the request to, with the `outcome`: `confirmed` or `declined`,
+  with the name of the device that answered in `device`; `expired` when the term ended; `left` when
+  the request of the new device broke; `no_confirmer` when no active device was left; `failed` when
+  the device could not be saved after a confirmation ([`PAIR-9`](pairing.md)).
+- **MSG-25.** When a device is paired, the service MUST send `pairing.notice` with its name, its
+  address and the time it was paired to every connection of an active device open at that moment,
+  the one that confirmed included. The notice MUST NOT be kept or sent again later.
 
 ### Client
 
@@ -635,6 +706,24 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-42.** The text field and its buttons MUST always be in sight at the bottom of the page of a chat, and nothing
   may cover them. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
   is under way, and **Answer the question above first** when the folder is not trusted.
+
+#### A new device
+
+- **UI-52.** On `pairing.request` the client MUST show the request to confirm a new device: the name,
+  the `User-Agent` and the check value as text (`UI-11`), with the characters the service escaped
+  shown as escaped; the address on a line of its own, apart from the fields the new device brought;
+  the time left, counting down from `expires_in`; the buttons **Confirm** and **Decline**; and that
+  the owner should confirm only when the check value is the one on the screen of the device in their
+  hands. The request MUST be shown whichever chat is open, and MUST stand out as `UI-41` says.
+- **UI-53.** **Confirm** and **Decline** MUST send `pairing.answer` and then be disabled. When the
+  time left runs out, the buttons MUST be disabled. On `pairing.closed` the client MUST close the
+  request and show for a moment how it ended: **Confirmed on <device>**, **Declined on <device>**,
+  **Time ran out**, **The new device left**, **No paired device is left to confirm** or **Pairing
+  failed**. When its answer is rejected with `error`, it MUST say that the request is closed
+  already. The device name is text (`UI-11`).
+- **UI-54.** On `pairing.notice` the client MUST show that a device was paired: its name and address
+  as text (`UI-11`) and the time. The notice is not part of any chat and is not shown again after the
+  page is reloaded.
 
 #### Modes
 
@@ -890,6 +979,10 @@ The exact format of each message is the JSON Schema
 | `"agent.approval.request"` | service → client | `session_id`, `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details` (may be empty), `options` (at least one `{id, label, kind}`, with `mode_id` when the option changes the mode, [`SES-33`](sessions.md)) | the agent asks the owner |
 | `"agent.approval.closed"` | service → client | `session_id`, `message_id`, `request_id` | a request was closed without the owner's answer |
 | `"error"` | service → client | `session_id` or `draft_id` (may be absent, `MSG-8`), `message` | the last message from the client was rejected |
+| `"pairing.request"` | service → client | `request_id`, `name`, `address`, `user_agent` (may be `null`), `check`, `expires_in` (seconds) | a new device waits for a confirmation (`MSG-22`) |
+| `"pairing.answer"` | client → service | `request_id`, `confirm` (boolean) | the owner confirms or declines the new device (`MSG-23`) |
+| `"pairing.closed"` | service → client | `request_id`, `outcome` (`confirmed`, `declined`, `expired`, `left`, `no_confirmer`, `failed`), `device` (only for `confirmed` and `declined`) | the wait ended (`MSG-24`) |
+| `"pairing.notice"` | service → client | `name`, `address`, `at` (time, RFC 3339) | a device was paired (`MSG-25`) |
 
 The messages of the list of chats, of the timeline and of the mode of a chat are in
 [Chats](sessions.md#messages); those of trust in the folder are in
@@ -933,3 +1026,4 @@ an entry in the client's table of languages.
 | `UI-43`–`UI-49` | A block of code is shown whole, without a header, a language, colours, marks or **Copy**. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `UI-50` | An answer whose beginning is not loaded is rendered from the part that is here. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
 | `UI-51` | Lines of code have no numbers. | [#162](https://github.com/artemdbondarenko/crawdad/issues/162) |
+| `MSG-8`, `MSG-22`–`MSG-25`, `UI-52`–`UI-54` | There are no messages and no requests about a new device; a valid code pairs it at once. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

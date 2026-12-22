@@ -146,7 +146,9 @@ trusted are asked about when the service next runs there.
   untrusted.
 - **TRUST-10.** When the owner revokes a device, the service MUST delete what `TRUST-9` keeps for every
   pair, whichever device trusted it. At start, it MUST do the same for trust given before the latest
-  revocation of a device, so that a deletion that could not be saved is done then.
+  revocation of a device, so that a deletion that could not be saved is done then. A service that starts
+  with no device registry, or an empty one, MUST delete all of it, as if a device had been revoked at that
+  moment ([`FILE-6`](owner-commands.md)).
 - **TRUST-11.** The service MUST NOT send the fingerprint of a single item to a client, and MUST write to
   its log only the number of items and the fingerprint of the configuration, never a path, a name or a
   text of an item ([`LOG-2`](service-log.md)).
@@ -179,3 +181,4 @@ The exact format of each message is the JSON Schema
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `TRUST-10` | A service that starts with no device registry keeps the trust given before. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

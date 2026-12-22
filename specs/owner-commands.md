@@ -37,6 +37,10 @@ install yet: the program is the service's jar, run with `java -jar <path to the 
 - **Wrong attempts the owner never hears of.** A code burned by wrong attempts is reported with the
   addresses they came from — to the waiting `crawdad pair`, or, when nobody waited, to the next one
   (`PAIRCMD-3`, `PAIRCMD-5`).
+- **A process of the owner's OS user that pairs a device of its own.** It can get a code, but the
+  code gives no key until a paired device confirms ([`PAIR-17`](pairing.md)); while it waits it gets
+  no new code (`PAIRCMD-10`), and when no active device is left it gets no code at all
+  (`PAIRCMD-11`). It can still revoke every device: that needs no confirmation (`DEV-6`).
 - **A reason lost in a stack trace.** A command that fails says why in one line on its error output
   (`CMD-10`), and a socket the command cannot reach is not taken for a service that is not running
   (`CMD-9`), so the owner is never told to start a service that runs already.
@@ -44,7 +48,8 @@ install yet: the program is the service's jar, run with `java -jar <path to the 
 Not protected against:
 
 - **Processes of the OS user who runs the service.** They act as the owner: they can run the
-  commands and read the files.
+  commands, revoke devices and read the files. Only pairing a device needs more than that: a
+  confirmation on a paired device ([Pairing](pairing.md)).
 - **The superuser of the machine.**
 
 Accepted limitation: Crawdad assumes one service per machine. Nothing stops another OS user from
@@ -151,11 +156,24 @@ Covers: `FILE-1`–`FILE-4`.
 3. Every directory of the service is `drwx------` and every file `-rw-------`, owned by the owner.
    Another OS user can list none of them.
 
+### S-FILE-2. Resetting the device list by hand
+
+Covers: `FILE-6`.
+
+1. Every device of the owner was revoked, so no device can confirm a new one, and `crawdad pair`
+   refuses (`S-PAIRCMD-6`).
+2. As the documentation says, the owner stops the agents first, then the service, deletes the file
+   of the device registry and starts the service again.
+3. Every free mode of a chat and of new chats is back to the safe one, and no folder is trusted, as
+   after a revocation ([`SES-35`](sessions.md), [`TRUST-10`](folder-trust.md)).
+4. The owner runs `crawdad pair`; the next device is paired without a confirmation, as the first one
+   ([`PAIR-16`](pairing.md)).
+
 ### S-PAIRCMD-1. Pairing the browser on this machine
 
 Covers: `PAIRCMD-1`–`PAIRCMD-3`, `PAIRCMD-6`.
 
-1. The service runs without `--host`. The owner runs `crawdad pair`. It prints the code, how long it
+1. The service has never had a paired device, and runs without `--host`. The owner runs `crawdad pair`. It prints the code, how long it
    is valid, a link for this machine and a hint for other devices, then waits:
 
    ```
@@ -167,8 +185,8 @@ Covers: `PAIRCMD-1`–`PAIRCMD-3`, `PAIRCMD-6`.
 
 2. The owner opens the link in Firefox on the same machine and presses **Pair this device**
    (`S-PAIR-1`, `S-PAIR-2` in [pairing.md](pairing.md)).
-3. The command prints the name the device got, the address it came from and its browser, and exits
-   with code `0`:
+3. The device is the first one and needs no confirmation, so the command prints no line about one. It
+   prints the name the device got, the address it came from and its browser, and exits with code `0`:
 
    ```
    Paired Firefox on Linux from 127.0.0.1, browser: Mozilla/5.0 (X11; Linux x86_64; rv:144.0) Gecko/20100101 Firefox/144.0
@@ -176,9 +194,9 @@ Covers: `PAIRCMD-1`–`PAIRCMD-3`, `PAIRCMD-6`.
 
 ### S-PAIRCMD-2. Pairing a phone by a QR code
 
-Covers: `PAIRCMD-1`–`PAIRCMD-3`, `PAIRCMD-6`.
+Covers: `PAIRCMD-1`–`PAIRCMD-3`, `PAIRCMD-6`, `PAIRCMD-9`.
 
-1. The service runs with `--host laptop.example.ts.net` (`S-NET-2` in [network.md](network.md)).
+1. The owner's laptop is paired. The service runs with `--host laptop.example.ts.net` (`S-NET-2` in [network.md](network.md)).
    The owner runs `crawdad pair --name phone`. Besides the code and the link for this machine it
    prints a QR code of the network link, and the link as text:
 
@@ -190,8 +208,15 @@ Covers: `PAIRCMD-1`–`PAIRCMD-3`, `PAIRCMD-6`.
    Waiting for the code to be used; Ctrl+C stops waiting and the code stays valid.
    ```
 
-2. The owner scans the QR code with the phone and pairs it. The command prints
-   `Paired phone from 100.101.102.104, browser: …` and exits with code `0`.
+2. The owner scans the QR code with the phone and presses **Pair this device**. The command prints:
+
+   ```
+   The code was entered from 100.101.102.104. Confirm the new device in a client open now on a paired device.
+   Pages of the client opened before the update do not show the request; reload them.
+   ```
+
+3. The owner compares the check values and confirms on the laptop ([`S-PAIR-7`](pairing.md)). The
+   command prints `Paired phone from 100.101.102.104, browser: …` and exits with code `0`.
 
 ### S-PAIRCMD-3. A code that does not pair
 
@@ -207,8 +232,13 @@ ended on its error output and exits with code `1`:
 | The owner runs `crawdad pair` again in another terminal | `The code was replaced by a newer pair command.` |
 | The code is right, but the service cannot save the device | `Pairing failed: the service could not save the device; see the service log` |
 | The service stops | `Crawdad stopped before the code was used.` |
+| A phone enters the code; the owner declines it on the laptop | `Pairing was declined on laptop.` |
+| A phone enters the code four minutes after it was given; nobody answers | `The new device was not confirmed in time.` |
+| A phone enters the code and then its page is reloaded | `The new device left before it was confirmed; the code is used up.` |
+| A phone enters the code; the laptop, the last active device, is revoked | `No paired device is left to confirm the new one.` |
 
-In the third row the second command goes on with its own, new code.
+In the third row the second command goes on with its own, new code. While a phone waits, wrong codes
+from other addresses are not reported: the code is used up already and cannot burn.
 
 ### S-PAIRCMD-4. Stopping the wait
 
@@ -226,6 +256,10 @@ Covers: `PAIRCMD-4`, `PAIRCMD-5`.
    ```
 
    The `crawdad pair` after it does not repeat it.
+5. In another run a laptop is paired and a phone enters the code; the command says that a
+   confirmation is awaited, and the owner presses Ctrl+C. The command exits with code `130`. The
+   request to confirm stays open on the laptop; the owner confirms it there and the phone is paired.
+   How the wait ended is written only to the service log.
 
 ### S-PAIRCMD-5. Device names
 
@@ -238,6 +272,18 @@ Covers: `PAIRCMD-6`, `PAIRCMD-7`.
    was valid stays valid.
 3. The owner pairs a laptop with Chrome on Windows without `--name`. It is named
    `Chrome on Windows`.
+
+### S-PAIRCMD-6. No code while a confirmation is awaited or nobody can confirm
+
+Covers: `PAIRCMD-10`, `PAIRCMD-11`.
+
+1. A phone waits for a confirmation. The owner, or a process on the machine, runs `crawdad pair`
+   again. The command prints `A confirmation of a new device is awaited already; run pair again
+   when it ends.` on its error output and exits with code `1`. No code is given; the first command
+   goes on waiting and the request on the laptop does not change.
+2. In another run every device was revoked with `crawdad revoke`. `crawdad pair` prints that no
+   paired device is left to confirm a new one and points to resetting the device list by hand
+   (`FILE-6`), and exits with code `1`. No code is given.
 
 ### S-DEV-1. Listing devices
 
@@ -397,6 +443,12 @@ Covers: `CA-5`.
   the service with wider permissions MUST be narrowed to `0700` at start.
 - **FILE-5.** The service MUST replace a file so that a reader, or the service after a crash, finds
   either the whole old content or the whole new one.
+- **FILE-6.** The owner MAY reset the device list by deleting the file of the device registry while
+  the service is stopped; the documentation for the owner names the file and says to stop the agents
+  first. A service that starts with no device registry, or with an empty one, MUST reset the free
+  modes and the trust in folders as after a revocation ([`SES-35`](sessions.md),
+  [`TRUST-10`](folder-trust.md)). The next device is then paired without a confirmation
+  ([`PAIR-16`](pairing.md)).
 
 ### `crawdad pair`
 
@@ -411,7 +463,9 @@ Covers: `CA-5`.
   The links MUST be built from the addresses of the running service, not from the options of the
   command. The exact wording is not part of the contract.
 - **PAIRCMD-2.** After printing the code, the command MUST wait until the code is used, expires, is
-  burned or replaced, or the service stops, and then exit.
+  burned or replaced, or the service stops, and then exit. When the code is right and a
+  confirmation is needed ([`PAIR-17`](pairing.md)), it MUST go on waiting until the wait ends
+  ([`PAIR-18`](pairing.md)).
 - **PAIRCMD-3.** How the code ended MUST be printed and decide the exit code:
 
   | The code | Output | Exit code |
@@ -421,12 +475,17 @@ Covers: `CA-5`.
   | burned ([`PAIR-4`](pairing.md)) | that it burned, and the addresses of the wrong attempts | `1` |
   | was replaced by a newer `crawdad pair` | that it was replaced | `1` |
   | was right, but the device was not saved ([`PAIR-9`](pairing.md)) | that pairing failed; a pointer to the service log | `1` |
+  | was right, and a paired device declined the new one | that it was declined, and the name of that device | `1` |
+  | was right, and the term ended before a confirmation | that the new device was not confirmed in time | `1` |
+  | was right, and the request of the new device broke | that the new device left before it was confirmed, and the code is used up | `1` |
+  | was right, and the last active device was revoked meanwhile | that no paired device is left to confirm | `1` |
   | — the service stopped | that the service stopped before the code was used | `1` |
 
   Every outcome but the first goes to the error output.
 - **PAIRCMD-4.** Ctrl+C MUST stop the wait and exit with code `130`. It MUST NOT end the code: the
-  code stays valid for the rest of its 5 minutes. The same holds when the command goes away in any
-  other way.
+  code stays valid for the rest of its 5 minutes. It MUST NOT end a wait for a confirmation either:
+  the owner may still confirm or decline, and how the wait ended goes only to the service log. The
+  same holds when the command goes away in any other way.
 - **PAIRCMD-5.** When a code burns while no `crawdad pair` waits for it, the next `crawdad pair`
   MUST say so, with the addresses of the wrong attempts, before it prints its own code. Each burned
   code MUST be reported once: to the waiting command or, if none waited, to the next one.
@@ -444,6 +503,17 @@ Covers: `CA-5`.
 - **PAIRCMD-8.** Values that come from a browser — its device name, address and `User-Agent` — and
   the addresses of wrong attempts MUST be printed with control characters, direction controls and
   line separators escaped, and cut to at most 200 characters.
+- **PAIRCMD-9.** When the code is right and a confirmation is needed, the command MUST print, on its
+  output, that it waits for a confirmation in a client open now on a paired device, and that pages
+  of the client opened before an update of the service do not show the request and need a reload.
+  For the first device ([`PAIR-16`](pairing.md)) it MUST NOT print this. Wrong attempts made while
+  the wait is open MUST NOT be reported. The exact wording is not part of the contract.
+- **PAIRCMD-10.** While a wait for a confirmation is open ([`PAIR-19`](pairing.md)), `crawdad pair`
+  MUST NOT get a code. It MUST say that a confirmation is awaited already and exit with code `1`; the
+  wait and the command waiting for it MUST NOT change.
+- **PAIRCMD-11.** When the device registry holds devices but none of them is active, `crawdad pair`
+  MUST NOT get a code. It MUST say that no paired device is left to confirm a new one, point to
+  resetting the device list by hand (`FILE-6`) and exit with code `1`.
 
 ### `crawdad devices` and `crawdad revoke`
 
@@ -511,3 +581,5 @@ both ends ship in the same program.
 |---|---|---|
 | `CMD-1`, `FILE-3` | There is no command `speech` and no folder `speech/`. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
 | `CMD-3` | The way to start the service it prints has no `--agent <name>`. | the pull request that follows this one |
+| `PAIRCMD-2`–`PAIRCMD-4`, `PAIRCMD-9`–`PAIRCMD-11` | A right code pairs at once: there is no wait for a confirmation, its outcomes and its line, and `crawdad pair` always gets a code. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
+| `FILE-6` | A service that starts with no device registry resets neither the free modes nor the trust. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |

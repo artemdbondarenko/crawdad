@@ -88,12 +88,13 @@ the same pull request.
 - [Voice input](voice-input.md) — dictating a message: recording, the signs that the microphone is on,
   when it goes off by itself, inserting the text; the requests with sound; the recognizer on the service
   machine and installing it.
-- [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; the device
-  key in a cookie; the device check; the pairing screen of the client.
+- [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; confirming a new
+  device on one that is paired already, with a check value on both screens; the device key in a
+  cookie; the device check; the pairing screen of the client.
 - [Owner's commands](owner-commands.md) — how the owner's commands reach the service and who may use
   them; one service per OS user; how a command fails; where the service keeps its files; getting a
-  pairing code with `crawdad pair`; listing and revoking devices; exporting the service's own root
-  certificate.
+  pairing code with `crawdad pair` and waiting for the confirmation of the new device; resetting the
+  device list by hand; listing and revoking devices; exporting the service's own root certificate.
 - [Starting the service](service-start.md) — how the service refuses to start: one line that says
   why, the exit code, no stack trace, no address listened on, nothing left behind on disk.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars

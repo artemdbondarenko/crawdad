@@ -122,7 +122,8 @@ Covers: `LOG-3`.
 | Event | Level | What the entry holds | Aggregated (`LOG-5`) | Rule |
 |---|---|---|---|---|
 | The agent adapter is chosen at start | INFO | adapter name, built in or its jar, the working folder, whether it executes repository configuration | — | `ADAPTER-10` |
-| A device is paired | INFO | device name, address | — | `PAIR-6` |
+| A device is paired | INFO | device name, address; when it needed a confirmation, the device that confirmed | — | `PAIR-6`, `PAIR-21` |
+| A wait for a confirmation ends without a device | INFO | device name, address, how it ended: declined and by which device, the term ended, the new device left, no device left to confirm | — | `PAIR-18`, `PAIR-21` |
 | A WebSocket handshake is accepted | INFO | device name, address | — | `WS-5` |
 | The owner answers a request of the agent | INFO | session, kind of the request, id and kind of the option | — | `MSG-17`, `LOG-8` |
 | The agent declines a tool call without asking | INFO | session, kind of the call | — | `MSG-21`, `LOG-8` |
@@ -178,3 +179,4 @@ Covers: `LOG-3`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LOG-9` | There are no recordings, and none of their events is written. | [#208](https://github.com/artemdbondarenko/crawdad/issues/208) |
+| `PAIR-21` | There is no wait for a confirmation; a pairing is written at once, without who confirmed it. | [#130](https://github.com/artemdbondarenko/crawdad/issues/130) |
