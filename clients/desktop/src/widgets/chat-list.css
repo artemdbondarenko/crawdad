@@ -54,6 +54,16 @@
   font-size: calc(var(--cd-font-size) * 0.8);
 }
 
+[data-role="chat-listening"] {
+  color: var(--cd-color-recording);
+}
+
+[data-role="chat-listening"] svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+}
+
 /* UI-20: a chat that waits for the owner stands out from all others, also while it is shown. */
 [data-role="chat-choice"][data-chat-state="waiting"] {
   border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-notice);

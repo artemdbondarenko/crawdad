@@ -179,6 +179,7 @@ Covers: `PAGE-3`.
   | `--cd-color-allow`, `--cd-color-reject` | the two kinds of buttons of a request (`UI-12`) |
   | `--cd-color-user`, `--cd-color-agent`, `--cd-color-notice`, `--cd-color-error` | borders of the kinds of entries (`UI-19`) |
   | `--cd-color-warning` | borders and signs of what asks the owner to take care: a request, the question about trust, a free mode |
+  | `--cd-color-recording` | the signs that the microphone is on ([`VOICE-6`, `VOICE-7`](voice-input.md)) |
   | `--cd-color-request-bg`, `--cd-color-trust-bg`, `--cd-color-confirm-bg` | background of a request, of the question about trust and of the warning before a free mode (`UI-41`) |
   | `--cd-font-body`, `--cd-font-mono` | the font of text and of code and details |
   | `--cd-font-size`, `--cd-line-height` | the base size of text and its line height |
