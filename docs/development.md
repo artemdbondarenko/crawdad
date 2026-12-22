@@ -134,7 +134,8 @@ wrong arguments exit with 2 ([specs/owner-commands.md](../specs/owner-commands.m
 - Data: `$XDG_DATA_HOME/crawdad/` (by default `~/.local/share/crawdad/`): `devices.json` with the
   paired devices (only a hash of each key), `sessions.json` with the list of chats, `timelines/` with
   their conversations and a `.draft` for each answer under way, `new-chat-modes.json`,
-  `folder-trust.json`, and `tls/` with the service's own root.
+  `folder-trust.json`, `tls/` with the service's own root, and `speech/` with the engine and the model
+  of voice input.
 - Control socket: `$XDG_RUNTIME_DIR/crawdad/control.sock`, next to the instance lock `crawdad.lock`.
   Without `XDG_RUNTIME_DIR`, both go to `run/` inside the data directory, and the service logs a
   WARNING.
@@ -185,6 +186,31 @@ To update Electron, change its version in `clients/desktop-shell/package.json`, 
 `clients/`, then build. Versions and their support: [schedule](https://releases.electronjs.org/schedule).
 A new major version may bring a new fuse: the build stops until it is set in
 `clients/desktop-shell/src/build/package-options.ts`.
+
+### Voice input
+
+`speech install` puts the engine and the model of voice input into the data directory
+([README](../README.md#voice-input), [specs/voice-input.md](../specs/voice-input.md),
+[ADR-0017](adr/0017-voice-input.md)). The tests need neither them nor a microphone: a stand-in process
+plays the recognizer, and the smoke test of the desktop app uses the microphone Chromium simulates.
+
+One test runs the real engine, and only when you ask for it. Install the recognizer, then name a folder of
+recordings, each `<name>.wav` (16000 samples a second, one channel, 16 bit) with the words said in it in
+`<name>.txt`:
+
+```sh
+CRAWDAD_REAL_SPEECH=<folder> ./mvnw -pl service -am test -Dtest='ModeTest,ProtocolCodecTest,RealSpeechTest'
+```
+
+The two other tests are there because Maven wants at least one in every module it builds.
+
+To update the engine or the model:
+
+1. Change the addresses, sizes, checksums and the version in `SpeechFiles`.
+2. Compare the offsets in `SherpaLayout` with the C header of the new engine: they hold for one version only.
+3. Replace the texts in `service/src/main/resources/speech/licenses/` with those of the new version, and
+   check its list of third-party components ([ADR-0005](adr/0005-license-policy.md), decision 6).
+4. Install it and run the test above.
 
 ## Repository layout
 

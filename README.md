@@ -115,6 +115,38 @@ The app contains [Electron](https://github.com/electron/electron) (MIT), with
 [FFmpeg](https://chromium.googlesource.com/chromium/third_party/ffmpeg), parts of which are under the
 LGPL. Their licenses are in the files `LICENSE` and `LICENSES.chromium.html` next to the app.
 
+## Voice input
+
+You can dictate a message in Russian and English, also mixed. The sound goes to the service on your
+machine, a local model turns it into text there, and nothing of it is stored. The recognizer runs on
+Linux on x86-64 only.
+
+Install it once, on the machine of the service, with the jar the service runs from. The service may be
+running and needs no restart. The page asks for `crawdad speech install`; there is no `crawdad` command
+yet, so run:
+
+```sh
+"$JAVA_HOME/bin/java" -jar service/target/crawdad-service-0.1.0-SNAPSHOT.jar speech install
+```
+
+It downloads about 180 MB from GitHub and checks it: the engine
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with
+[onnxruntime](https://github.com/microsoft/onnxruntime) (MIT, with parts under licenses of their own),
+and the model [GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4) (MIT). They take about 280 MB in
+`~/.local/share/crawdad/speech/` (or in `$XDG_DATA_HOME/crawdad/speech/`), next to the texts of their
+licenses. To remove voice input, delete that folder.
+
+Press the microphone in the message field, wait for the short signal, speak, and press the button again.
+The text comes as a whole after that. A recording is at most 5 minutes long.
+
+- **Read the text before you send it.** The model can lose or invent a word and often misspells the names
+  of tools, and the microphone hears everyone in the room.
+- **In a browser, allow the microphone only for this time, not for good.** While Crawdad is not running,
+  another program on your computer could take its address, and a browser that always allows the
+  microphone would let it listen.
+
+The rules are in [Voice input](specs/voice-input.md).
+
 ## Your chats
 
 Crawdad keeps every chat with the agent on the computer where its service runs. The list of chats, and
