@@ -95,6 +95,17 @@ export {
   type PairingResult,
 } from "./pairing";
 
+export {
+  askForSpeech,
+  cancelSpeech,
+  newRecordingId,
+  recognizeSpeech,
+  type SpeechFailure,
+  type SpeechFetch,
+  type SpeechResponse,
+  type SpeechResult,
+} from "./speech";
+
 /** Title shown by a Crawdad client, such as in the window title. */
 export function appTitle(clientName: string): string {
   return `Crawdad (${clientName})`;
