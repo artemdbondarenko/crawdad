@@ -1,8 +1,9 @@
+import { textsOf } from "@crawdad/shared";
 import { describe, expect, it } from "vitest";
 import { linesOfPieces, ShownCode } from "./code-lines";
 
 const text = (value: string) => ({ kind: "text", text: value }) as const;
-const mark = { kind: "invisible", label: "⟨U+200B⟩" } as const;
+const mark = { kind: "invisible", name: "U+200B", count: 1 } as const;
 
 const linesIn = (code: ShownCode): Element[] => [
   ...code.element.querySelectorAll('code > [data-role="code-line"]'),
@@ -30,14 +31,14 @@ describe("linesOfPieces", () => {
 
 describe("ShownCode", () => {
   it("UI-51: a line is an element with its line break, and the lines joined are the code without numbers", () => {
-    const code = new ShownCode(document);
+    const code = new ShownCode(document, textsOf("en"));
     code.update("a\n\n\tb\u200b", true);
     expect(linesIn(code).map((line) => line.textContent)).toEqual(["a\n", "\n", "\tb⟨U+200B⟩"]);
     expect(code.element.textContent).toBe("a\n\n\tb⟨U+200B⟩");
   });
 
   it("UI-49, UI-51: the lines that did not change stay the same elements while the code grows", () => {
-    const code = new ShownCode(document);
+    const code = new ShownCode(document, textsOf("en"));
     code.update("a\nb", true);
     const before = linesIn(code);
     const observer = new MutationObserver(() => {});
@@ -52,7 +53,7 @@ describe("ShownCode", () => {
   });
 
   it("UI-48: the lines after the 20th are in an element that is hidden while the block is folded", () => {
-    const code = new ShownCode(document);
+    const code = new ShownCode(document, textsOf("en"));
     const source = Array.from({ length: 30 }, (_, index) => index).join("\n");
     code.update(source, true);
     code.fold(true);
@@ -66,7 +67,7 @@ describe("ShownCode", () => {
   });
 
   it("UI-51: takes the lines apart and puts them together again", () => {
-    const code = new ShownCode(document);
+    const code = new ShownCode(document, textsOf("en"));
     code.update("a\nb", false);
     expect(code.element.innerHTML).toBe("<code>a\nb</code>");
     code.update("a\nb", true);
@@ -76,7 +77,7 @@ describe("ShownCode", () => {
   });
 
   it("UI-45, UI-51, STYLE-8: a piece of several lines is taken apart by lines, and the text stays the same", () => {
-    const code = new ShownCode(document);
+    const code = new ShownCode(document, textsOf("en"));
     const source = "/* a\nb */ c";
     const highlighted = [{ text: "/* a\nb */", kind: "comment" }, { text: " c" }] as const;
     code.update(source, true, highlighted);
@@ -93,7 +94,7 @@ describe("ShownCode", () => {
   });
 
   it("UI-49: a piece that grew stays the same element", () => {
-    const code = new ShownCode(document);
+    const code = new ShownCode(document, textsOf("en"));
     code.update("//a", false, [{ text: "//a", kind: "comment" }]);
     const piece = code.element.querySelector("[data-token]");
     code.update("//ab", false, [{ text: "//ab", kind: "comment" }]);

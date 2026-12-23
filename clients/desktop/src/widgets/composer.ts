@@ -204,7 +204,7 @@ export class ComposerWidget extends Widget {
       );
     } else {
       this.scrolled.fill(
-        questionElements(doc, trust, {
+        questionElements(doc, this.texts, trust, {
           trust: () => this.connection?.giveTrust(),
           decline: () => this.decline(true),
           askAgain: () => this.connection?.askAgain(),

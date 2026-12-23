@@ -95,7 +95,7 @@ export class ShownBlocks {
     const doc = this.doc;
     if (block.kind === "code") {
       if (around.bare.has(block)) {
-        const code = new ShownCode(doc);
+        const code = new ShownCode(doc, this.tools.texts);
         code.update(block.text, false);
         return { block, element: code.element, inside: [] };
       }

@@ -107,6 +107,27 @@ describe("the language of the page", () => {
     expect(root.querySelector('[data-role="older"]')?.textContent).toBe("⟦Earlier messages⟧");
   });
 
+  it("LANG-1, LANG-14: every word of the client around the chats and in a block of code is from the table", () => {
+    const text = "```\n" + "a\n".repeat(40) + "\u200b\u0001\n```";
+    const root = page(bracketedTexts(), "connected", [
+      { kind: "agent", id: "m1", text, items: [], complete: true },
+    ]);
+    const sort = root.querySelector('[data-role="chat-sort"]');
+    expect([...(sort?.querySelectorAll("option") ?? [])].map((one) => one.textContent)).toEqual([
+      "⟦Last message⟧",
+      "⟦Newest⟧",
+      "⟦Title⟧",
+    ]);
+    expect(sort?.parentElement?.textContent).toMatch(/^⟦Sort by /);
+    // The sign of the warning is not a word.
+    expect(said(root, "code-copy")).toBe("⟦Copy 41 lines⟧!");
+    expect(said(root, "code-more")).toBe("⟦Show all 41 lines⟧");
+    expect(said(root, "code-warning-text")).toMatch(/^⟦This code has 2 invisible .*⟧$/);
+    expect(root.querySelector('[data-role="code-language"] option')?.textContent).toBe(
+      "⟦Plain text⟧",
+    );
+  });
+
   it("LANG-6: the date of a chat is written as in the locale of the page", () => {
     const texts = textsOf("ru", "ru-RU");
     expect(said(page(texts), "chat-time")).toBe(texts.dateTime(new Date(AT)));

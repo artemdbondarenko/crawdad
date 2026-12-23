@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { textsOf } from "@crawdad/shared";
 import {
   CUT_LINE,
   detailsPieces,
@@ -134,17 +135,36 @@ describe("withoutCut", () => {
   });
 });
 
+const english = textsOf("en", "en-US");
+
 describe("sizeLine", () => {
   it("UI-12: says lines and characters, in the singular for one", () => {
-    expect(sizeLine({ lines: 1, characters: 1 }, false)).toBe("Details: 1 line, 1 character");
-    expect(sizeLine({ lines: 102, characters: 144 }, false)).toBe(
+    expect(sizeLine(english, { lines: 1, characters: 1 }, false)).toBe(
+      "Details: 1 line, 1 character",
+    );
+    expect(sizeLine(english, { lines: 102, characters: 144 }, false)).toBe(
       "Details: 102 lines, 144 characters",
     );
-    expect(sizeLine({ lines: 1, characters: 0 }, false)).toBe("Details: 1 line, 0 characters");
+    expect(sizeLine(english, { lines: 1, characters: 0 }, false)).toBe(
+      "Details: 1 line, 0 characters",
+    );
+  });
+
+  it("LANG-6, LANG-14: has a form for each of its two numbers", () => {
+    const russian = textsOf("ru", "ru-RU");
+    expect(sizeLine(russian, { lines: 1, characters: 21 }, false)).toBe(
+      "Детали: 1 строка, 21 знак",
+    );
+    expect(sizeLine(russian, { lines: 2, characters: 12345 }, false)).toMatch(
+      /^Детали: 2 строки, 12\s345 знаков$/,
+    );
+    expect(sizeLine(english, { lines: 1, characters: 12345 }, false)).toBe(
+      "Details: 1 line, 12,345 characters",
+    );
   });
 
   it("UI-12: says that the rest was cut", () => {
-    expect(sizeLine({ lines: 2, characters: 7 }, true)).toBe(
+    expect(sizeLine(english, { lines: 2, characters: 7 }, true)).toBe(
       "Details shown: 2 lines, 7 characters \u2014 the rest was cut",
     );
   });
@@ -152,8 +172,8 @@ describe("sizeLine", () => {
 
 describe("markText", () => {
   it("UI-12: writes the marks of runs and of direction characters", () => {
-    expect(markText({ kind: "breaks", count: 101 })).toBe("\u23ce \u00d7101");
-    expect(markText({ kind: "blanks", count: 200 })).toBe("\u2420 \u00d7200");
-    expect(markText({ kind: "direction", name: "RLO" })).toBe("\u27e8RLO\u27e9");
+    expect(markText(english, { kind: "breaks", count: 101 })).toBe("\u23ce \u00d7101");
+    expect(markText(english, { kind: "blanks", count: 200 })).toBe("\u2420 \u00d7200");
+    expect(markText(english, { kind: "direction", name: "RLO" })).toBe("\u27e8RLO\u27e9");
   });
 });

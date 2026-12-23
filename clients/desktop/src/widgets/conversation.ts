@@ -8,7 +8,7 @@ import {
   type Mode,
   type Texts,
 } from "@crawdad/shared";
-import { CUT_LINE, detailsPieces, sizeLine, sizeOf, withoutCut } from "../details";
+import { detailsPieces, sizeLine, sizeOf, withoutCut } from "../details";
 import { browserTools, type CodeTools, type TextEnd } from "../code-block";
 import { ShownBlocks } from "../markdown";
 import { align, place, same, setText } from "../place";
@@ -53,16 +53,18 @@ export class ConversationWidget extends Widget {
   private confirming: Choices["confirming"];
   /** The first entry is an answer whose beginning is not here yet (`UI-50`). */
   private loading = false;
-  private readonly tools: CodeTools = {
-    ...browserTools(this.ownerDocument.defaultView ?? window),
-    folded: (block, folded) => this.folded(block, folded),
-  };
+  private tools: CodeTools | undefined;
   /** The entries on the page, in order. */
   private entries: Array<{ key: string; view: EntryView }> = [];
 
   protected build({ connection, guard }: WidgetContext): void {
     this.connection = connection;
     this.guard = guard;
+    this.tools = {
+      ...browserTools(this.ownerDocument.defaultView ?? window),
+      texts: this.texts,
+      folded: (block, folded) => this.folded(block, folded),
+    };
     this.list.dataset["role"] = "messages";
     this.older.type = "button";
     this.older.hidden = true;
@@ -180,8 +182,8 @@ export class ConversationWidget extends Widget {
   }
 
   private draw(conversation: Conversation): void {
-    const connection = this.connection;
-    if (!connection) return;
+    const { connection, tools } = this;
+    if (!connection || !tools) return;
     const { entries, markdownVersion } = conversation;
     const choices = this.choices(connection, conversation.mode?.modes ?? []);
     const keys = entries.map(entryKey);
@@ -191,8 +193,7 @@ export class ConversationWidget extends Widget {
     );
     this.entries = entries.map((entry, index) => {
       const known = this.entries[was[index] ?? -1];
-      const view =
-        known?.view ?? new EntryView(this.ownerDocument, this.texts, entry.kind, this.tools);
+      const view = known?.view ?? new EntryView(this.ownerDocument, this.texts, entry.kind, tools);
       view.update(entry, markdownVersion, choices);
       return { key: keys[index] ?? "", view };
     });
@@ -397,11 +398,11 @@ function wordsOf(
     ];
   }
   if (!("mode" in entry)) return [doc.createTextNode(texts.say(`notice.${entry.notice}`))];
-  const mode = nameNodes(doc, entry.mode);
+  const mode = nameNodes(doc, texts, entry.mode);
   return phraseNodes(
     doc,
     entry.notice === "mode_owner"
-      ? texts.compose("notice.mode_owner", { mode, device: nameNodes(doc, entry.device) })
+      ? texts.compose("notice.mode_owner", { mode, device: nameNodes(doc, texts, entry.device) })
       : texts.compose(`notice.${entry.notice}`, { mode }),
   );
 }
@@ -439,7 +440,7 @@ function answerItemElement(
     line.dataset["toolKind"] = part.toolKind;
     line.dataset["status"] = part.status;
     line.append(
-      ...nameNodes(doc, part.title),
+      ...nameNodes(doc, texts, part.title),
       " — ",
       mark(doc, "tool-status", texts.say(`tool.${part.status}`)),
     );
@@ -454,19 +455,19 @@ function answerItemElement(
   const size = doc.createElement("p");
   size.dataset["role"] = "request-size";
   if (cut) size.dataset["cut"] = "";
-  size.textContent = sizeLine(sizeOf(shown), cut);
+  size.textContent = sizeLine(texts, sizeOf(shown), cut);
   box.append(size);
 
   const title = doc.createElement("p");
   title.dataset["role"] = "request-title";
-  title.append(...nameNodes(doc, part.title));
+  title.append(...nameNodes(doc, texts, part.title));
   box.append(title);
 
   if (part.details !== "") {
     const details = doc.createElement("pre");
     details.dataset["role"] = "request-details";
-    details.append(...pieceNodes(doc, detailsPieces(shown)));
-    if (cut) details.append(mark(doc, "cut", CUT_LINE));
+    details.append(...pieceNodes(doc, texts, detailsPieces(shown)));
+    if (cut) details.append(mark(doc, "cut", texts.say("details.cut")));
     box.append(details);
   }
 
@@ -477,7 +478,7 @@ function answerItemElement(
     choice.type = "button";
     choice.dataset["option"] = option.id;
     choice.dataset["optionKind"] = option.kind;
-    choice.append(...nameNodes(doc, option.label));
+    choice.append(...nameNodes(doc, texts, option.label));
     choice.disabled = part.state !== "open";
     if (part.chosenOptionId === option.id) {
       choice.dataset["chosen"] = "";
