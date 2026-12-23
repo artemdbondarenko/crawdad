@@ -4,7 +4,13 @@ import { examineCode } from "./invisible";
 /** The code as it is read on the page, marks included. */
 const shown = (code: string): string =>
   examineCode(code)
-    .pieces.map((piece) => (piece.kind === "text" ? piece.text : piece.label))
+    .pieces.map((piece) =>
+      piece.kind === "text"
+        ? piece.text
+        : piece.count === 1
+          ? `⟨${piece.name}⟩`
+          : `⟨${piece.name} ×${piece.count}⟩`,
+    )
     .join("");
 
 describe("examineCode", () => {
@@ -77,7 +83,7 @@ describe("highlighted code", () => {
       ]).pieces,
     ).toEqual([
       { kind: "text", text: "ab", token: "string" },
-      { kind: "invisible", label: "⟨U+200B ×2⟩" },
+      { kind: "invisible", name: "U+200B", count: 2 },
       { kind: "text", text: "c", token: "keyword" },
       { kind: "text", text: "d" },
       { kind: "text", text: " e" },

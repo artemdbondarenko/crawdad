@@ -1,4 +1,4 @@
-import { ChatRegistry } from "./chats";
+import { ChatRegistry, type CompareTitles } from "./chats";
 import { isTooLong } from "./markdown";
 import type {
   AgentApprovalRequest,
@@ -66,6 +66,8 @@ export interface ConnectionDependencies {
   socket?: SocketFactory;
   fetch?: DeviceFetch;
   timers?: Timers;
+  /** The order of the titles of chats in the language of the page. */
+  compareTitles?: CompareTitles;
 }
 
 /**
@@ -346,7 +348,7 @@ export class ServiceConnection {
   private readonly listeners = new Set<(conversation: Conversation) => void>();
   private socket: Socket | undefined;
   /** The list of chats (`UI-20`, `UI-21`). */
-  readonly chats = new ChatRegistry();
+  readonly chats: ChatRegistry;
   /** The chat that is shown; another object for another chat, so that nothing of one is left in the other. */
   private chat = new ChatView();
   private visit = 0;
@@ -375,6 +377,7 @@ export class ServiceConnection {
 
   constructor(page: PageLocation, dependencies: ConnectionDependencies = {}) {
     this.url = serviceUrl(page);
+    this.chats = new ChatRegistry(dependencies.compareTitles);
     this.openSocket = dependencies.socket ?? browserSocket;
     this.fetchDevice = dependencies.fetch ?? browserFetch;
     this.timers = dependencies.timers ?? browserTimers;

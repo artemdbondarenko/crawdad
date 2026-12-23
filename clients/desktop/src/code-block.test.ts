@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseAnswer } from "@crawdad/shared";
+import { parseAnswer, textsOf, type Texts } from "@crawdad/shared";
 import { browserTools, linesOf, type CodeTools, type TextEnd } from "./code-block";
 import { HighlightQueue } from "./highlighter";
 import { ShownBlocks } from "./markdown";
 
 /** Plays the browser: records what is copied, refuses when told to, and runs timers when told to. */
 class FakeTools implements CodeTools {
+  texts: Texts = textsOf("en", "en-US");
   readonly copied: string[] = [];
   refuses = false;
   hovering = true;
@@ -546,6 +547,30 @@ describe("a block that grows", () => {
       expect(words(), text).toBe("Copy 1 line of incomplete code");
       blocks = new ShownBlocks(document, tools);
     }
+  });
+});
+
+describe("the words of a block in another language", () => {
+  it("LANG-14: have the forms of the language for their numbers", () => {
+    tools.texts = textsOf("ru", "ru-RU");
+    blocks = new ShownBlocks(document, tools);
+    const block = (lines: number): string => "```\n" + "a\n".repeat(lines) + "```";
+    for (const [lines, said] of [
+      [1, "Скопировать 1 строку"],
+      [2, "Скопировать 2 строки"],
+      [5, "Скопировать 5 строк"],
+      [21, "Скопировать 21 строку"],
+    ] as const) {
+      show(block(lines));
+      expect(words()).toBe(said);
+    }
+    show(block(32));
+    expect(one("code-more").textContent).toBe("Показать весь код: 32 строки");
+    show("```\na\u0001\u0002\u200b\n```");
+    expect(one("code-warning-text").textContent).toBe(
+      "В этом коде 3 невидимых знака. Такие знаки показаны в коде своим цветом. " +
+        "2 управляющих знака не копируются.",
+    );
   });
 });
 

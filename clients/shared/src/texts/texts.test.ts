@@ -72,6 +72,24 @@ describe("the texts of a language", () => {
     expect(textsOf("en", "en-US").day("2026-12-20")).toBe("December 20, 2026");
   });
 
+  it("LANG-6: titles are in the order of the language, with numbers by their value", () => {
+    const titles = ["чат 10", "alpha", "чат 2", "ёлка", "яма", "еда"];
+    expect([...titles].sort(russian.compare)).toEqual([
+      "еда",
+      "ёлка",
+      "чат 2",
+      "чат 10",
+      "яма",
+      "alpha",
+    ]);
+    expect(["b 10", "б", "b 9"].sort(english.compare)).toEqual(["b 9", "b 10", "б"]);
+  });
+
+  it("LANG-6: an amount without words is written as in the locale", () => {
+    expect(english.number(12345)).toBe("12,345");
+    expect(plainSpaces(russian.number(12345))).toBe("12 345");
+  });
+
   it("LANG-6: a number that is a name is passed as text and stays as it is", () => {
     expect(english.say("name", { device: "Phone", address: "port 18080" })).toContain("18080");
   });

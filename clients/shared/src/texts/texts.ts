@@ -23,6 +23,10 @@ export interface TextsOf<Table extends EnglishTable> {
     key: Key,
     values: Values<Table[Key], T>,
   ): (string | T)[];
+  /** An amount without words, as the locale writes it (`LANG-6`). */
+  number(amount: number): string;
+  /** The order of two titles in this language, with numbers by their value (`LANG-6`). */
+  compare(a: string, b: string): number;
   /** A date with its time, short, as the locale writes it (`LANG-6`). */
   dateTime(at: Date): string;
   /** A time of the day with its seconds, as the locale writes it (`LANG-6`). */
@@ -42,6 +46,7 @@ export function createTexts<Table extends EnglishTable>(
   locale?: Locale,
 ): TextsOf<Table> {
   const numbers = new Intl.NumberFormat(locale);
+  const titles = new Intl.Collator(locale ?? language, { numeric: true });
   const plural = new Intl.PluralRules(language);
   const dateTimes = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
   const days = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" });
@@ -67,6 +72,8 @@ export function createTexts<Table extends EnglishTable>(
     language,
     say: (key, ...[given]) => partsOf<never>(key, given ?? {}).join(""),
     compose: (key, values) => partsOf(key, values),
+    number: (amount) => numbers.format(amount),
+    compare: (a, b) => titles.compare(a, b),
     dateTime: (at) => dateTimes.format(at),
     time: (at) => times.format(at),
     day: (day) => days.format(new Date(`${day}T00:00:00Z`)),
