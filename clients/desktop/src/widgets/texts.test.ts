@@ -60,6 +60,13 @@ describe("the language of the page", () => {
     expect(said(root, "status")).toBe("⟦Connected⟧");
     expect(said(root, "new-chat")).toBe("⟦New chat⟧");
     expect(said(root, "chat-name")).toBe("⟦New chat⟧");
+    expect(root.querySelector("textarea")?.getAttribute("aria-label")).toBe("⟦Message⟧");
+    const buttons = [...root.querySelectorAll('[data-role="chat"] button')];
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "⟦Dictate⟧",
+      "⟦Send⟧",
+      "⟦Stop⟧",
+    ]);
   });
 
   it("LANG-1: every state of the connection is said in Russian", () => {
