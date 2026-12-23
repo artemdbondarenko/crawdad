@@ -5,6 +5,7 @@ import {
   type Phrase,
   type Translation,
   type Value,
+  type Values,
   type ValuesArgument,
 } from "./phrase";
 
@@ -14,6 +15,14 @@ export interface TextsOf<Table extends EnglishTable> {
   readonly language: string;
   /** The phrase of `key` with its values. A value stays text and is never read as a part of the phrase. */
   say<Key extends keyof Table & string>(key: Key, ...values: ValuesArgument<Table[Key]>): string;
+  /**
+   * The same phrase in parts, for values that are more than text, such as elements of the page: the words between them,
+   * and each value in the place the language gives it.
+   */
+  compose<Key extends keyof Table & string, T extends object>(
+    key: Key,
+    values: Values<Table[Key], T>,
+  ): (string | T)[];
   /** A date with its time, short, as the locale writes it (`LANG-6`). */
   dateTime(at: Date): string;
   /** A time of the day with its seconds, as the locale writes it (`LANG-6`). */
@@ -38,22 +47,26 @@ export function createTexts<Table extends EnglishTable>(
   const days = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" });
   const times = new Intl.DateTimeFormat(locale, { timeStyle: "medium" });
 
-  const textOf = (phrase: Phrase, values: Readonly<Record<string, Value>>): string => {
+  const textOf = (phrase: Phrase, values: Readonly<Record<string, unknown>>): string => {
     let at = phrase;
     while (typeof at !== "string") at = form(at, plural.select(Number(values[at.by])));
     return at;
   };
 
+  const partsOf = <T extends object>(
+    key: string,
+    values: Readonly<Record<string, Value | T>>,
+  ): (string | T)[] =>
+    fillPlaces<T>(textOf(phraseOf(table, key, translation), values), (name) => {
+      if (!Object.hasOwn(values, name)) return undefined;
+      const value = values[name];
+      return typeof value === "number" ? numbers.format(value) : value;
+    });
+
   return {
     language,
-    say(key, ...[given]) {
-      const values: Readonly<Record<string, Value>> = given ?? {};
-      return fillPlaces(textOf(phraseOf(table, key, translation), values), (name) => {
-        if (!Object.hasOwn(values, name)) return undefined;
-        const value = values[name];
-        return typeof value === "number" ? numbers.format(value) : value;
-      });
-    },
+    say: (key, ...[given]) => partsOf<never>(key, given ?? {}).join(""),
+    compose: (key, values) => partsOf(key, values),
     dateTime: (at) => dateTimes.format(at),
     time: (at) => times.format(at),
     day: (day) => days.format(new Date(`${day}T00:00:00Z`)),

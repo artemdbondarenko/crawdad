@@ -9,14 +9,18 @@ const yes = (): boolean => true;
 const AT = "2026-12-22T21:05:07Z";
 
 /** The page in the words of `texts`, connected, with one chat in the list. */
-function page(texts: Texts, state: Conversation["state"] = "connected"): HTMLElement {
+function page(
+  texts: Texts,
+  state: Conversation["state"] = "connected",
+  entries: Conversation["entries"] = [],
+): HTMLElement {
   const chats = new ChatRegistry();
   const connection: ChatConnection = {
     chats,
     conversation: {
       visit: 0,
       state,
-      entries: [],
+      entries,
       canSend: true,
       canStop: false,
       markdownVersion: "1.0",
@@ -78,6 +82,29 @@ describe("the language of the page", () => {
     for (const [state, text] of states) {
       expect(said(page(textsOf("ru"), state), "status")).toBe(text);
     }
+  });
+
+  it("LANG-1, LANG-14: every word of the client in the conversation is from the table", () => {
+    const answer = { kind: "agent", text: "", items: [], complete: false } as const;
+    const root = page(bracketedTexts(), "connected", [
+      { kind: "user", text: "" },
+      { ...answer, id: "m1", stopped: true, items: [] },
+      { ...answer, id: "m2", interrupted: true, items: [] },
+      { ...answer, id: "m3", beginningMissing: true, items: [] },
+      {
+        ...answer,
+        id: "m4",
+        items: [{ kind: "tool", toolId: "t", toolKind: "read", title: "", status: "failed" }],
+      },
+      { kind: "error", problem: "first_text_lost" },
+      { kind: "notice", notice: "context_lost" },
+      { kind: "notice", notice: "mode_owner", mode: "", device: "" },
+    ]);
+    const list = root.querySelector('[data-role="messages"]');
+    expect(list?.children).toHaveLength(8);
+    // What is left without the phrases of the table is the dash between a title and a status.
+    expect(list?.textContent?.replace(/⟦[^⟦⟧]*⟧/g, "").trim()).toBe("—");
+    expect(root.querySelector('[data-role="older"]')?.textContent).toBe("⟦Earlier messages⟧");
   });
 
   it("LANG-6: the date of a chat is written as in the locale of the page", () => {

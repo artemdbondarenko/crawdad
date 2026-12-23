@@ -124,6 +124,17 @@ li[data-kind="error"] {
   text-decoration: line-through;
 }
 
+/* UI-14: a title cannot pass for the status; on its own, it is not struck through with a title either. */
+[data-role="tool-status"] {
+  display: inline-block;
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  font-family: var(--cd-font-body);
+  font-size: calc(var(--cd-font-size) * 0.85);
+  font-style: normal;
+  padding: 0 calc(var(--cd-space) / 2);
+}
+
 /* UI-50: a line in place of the text of an answer. */
 [data-role="answer-loading"] {
   color: var(--cd-color-muted);

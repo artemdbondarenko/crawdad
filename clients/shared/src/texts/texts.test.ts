@@ -81,6 +81,18 @@ describe("the texts of a language", () => {
     expect(english.say("name", values)).toBe("Paired {address} $& $1 from {device}");
   });
 
+  it("LANG-14: a phrase in parts keeps a value that is more than text, in the place of the language", () => {
+    const device = { name: "Phone" };
+    const values = { device, address: "{device}" };
+    expect(english.compose("name", values)).toEqual(["Paired ", device, " from ", "{device}"]);
+    expect(russian.compose("name", values)).toEqual([
+      "С адреса ",
+      "{device}",
+      " сопряжено ",
+      device,
+    ]);
+  });
+
   it("LANG-9: a phrase that decides is said like any other", () => {
     expect(english.say("trust", { folder: "/a" })).toBe("Trust /a?");
     expect(russian.say("trust", { folder: "/a" })).toBe("Доверять /a?");

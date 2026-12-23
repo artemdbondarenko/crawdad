@@ -281,7 +281,7 @@ describe("the question about trust in the folder", () => {
 
   it("is drawn again only when it has changed, so a button keeps the focus", () => {
     const trust = role("trust-give");
-    connection.change({ entries: [{ kind: "notice", text: "n" }] });
+    connection.change({ entries: [{ kind: "notice", notice: "no_client" }] });
     expect(role("trust-give")).toBe(trust);
   });
 });
