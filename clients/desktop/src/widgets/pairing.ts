@@ -1,5 +1,9 @@
 import { newCheck, pairDevice, pairingCodeFromHash, type Conversation } from "@crawdad/shared";
+import { phraseNodes } from "./marks";
 import { PAIRING_STATES, Widget, type WidgetContext } from "./widget";
+
+/** The command that gives a code; it is the same in every language. */
+const PAIR_COMMAND = "crawdad pair";
 
 /** How long an answer may take before the page shows that it waits for a confirmation (`SCREEN-7`). */
 const WAITING_SCREEN_AFTER_MS = 1000;
@@ -15,23 +19,24 @@ export class PairingWidget extends Widget {
 
   protected build({ fetch, reload }: WidgetContext): void {
     const doc = this.ownerDocument;
+    const { texts } = this;
     const form = this.form;
     form.dataset["role"] = "pairing";
 
     const hint = doc.createElement("p");
-    hint.textContent = "Run crawdad pair on the computer with Crawdad and enter the code it shows.";
+    hint.textContent = texts.say("pairing.hint", { command: PAIR_COMMAND });
 
     const code = doc.createElement("input");
     code.name = "code";
     code.inputMode = "numeric";
     code.autocomplete = "one-time-code";
     code.maxLength = 6;
-    code.placeholder = "6-digit code";
-    code.setAttribute("aria-label", "Pairing code");
+    code.placeholder = texts.say("pairing.code_hint");
+    code.setAttribute("aria-label", texts.say("pairing.code"));
 
     const button = doc.createElement("button");
     button.type = "submit";
-    button.textContent = "Pair this device";
+    button.textContent = texts.say("pairing.button");
 
     const error = doc.createElement("p");
     error.dataset["role"] = "pairing-error";
@@ -43,11 +48,9 @@ export class PairingWidget extends Widget {
     const checkLine = doc.createElement("p");
     const check = doc.createElement("strong");
     check.dataset["role"] = "pairing-check";
-    checkLine.append("Check value: ", check);
+    checkLine.append(...phraseNodes(doc, texts.compose("pairing.check", { check: [check] })));
     const waitText = doc.createElement("p");
-    waitText.textContent =
-      "Confirm this device in Crawdad open on a paired device, if it shows the same check value." +
-      " The wait lasts at most five minutes from when crawdad pair gave the code.";
+    waitText.textContent = texts.say("pairing.wait", { command: PAIR_COMMAND });
     wait.append(checkLine, waitText);
 
     form.append(hint, code, button, wait, error);
@@ -72,7 +75,7 @@ export class PairingWidget extends Widget {
       event.preventDefault();
       const entered = code.value.trim();
       if (entered === "") {
-        error.textContent = "Enter the 6-digit code";
+        error.textContent = texts.say("pairing.enter_code");
         return;
       }
       error.textContent = "";
@@ -89,7 +92,7 @@ export class PairingWidget extends Widget {
           // connects.
           reload();
         } else {
-          error.textContent = result.error;
+          error.textContent = texts.say(`pairing.failure.${result.failure}`);
         }
       });
     });

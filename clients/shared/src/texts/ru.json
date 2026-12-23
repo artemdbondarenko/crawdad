@@ -186,6 +186,52 @@
   "notice.mode_owner": "Режим: {mode}, выбран с устройства {device}.",
   "notice.mode_reset": "Режим: {mode}. Свободные режимы сброшены, когда было отменено сопряжение устройства.",
   "notice.no_client": "Остановлено: не был подключён ни один клиент.",
+  "pairing.button": "Сопрячь это устройство",
+  "pairing.check": "Контрольное значение: {check}",
+  "pairing.code": "Код сопряжения",
+  "pairing.code_hint": "Код из 6 цифр",
+  "pairing.enter_code": "Введите код из 6 цифр",
+  "pairing.failure.declined": "Сопряжение отклонили на сопряжённом устройстве",
+  "pairing.failure.invalid_code": "Код неверный или устарел",
+  "pairing.failure.not_confirmed": "Сопряжение не подтвердили вовремя",
+  "pairing.failure.refused": "Сервис отказал в сопряжении",
+  "pairing.failure.unreachable": "Не удалось связаться с сервисом",
+  "pairing.hint": "Выполните {command} на компьютере с Crawdad и введите код, который покажет команда.",
+  "pairing.notice": "Сопряжено устройство {device} с адреса {address}, время: {time}",
+  "pairing.notice.dismiss": "ОК",
+  "pairing.outcome.confirmed": "Подтверждено на устройстве {device}",
+  "pairing.outcome.confirmed_unnamed": "Подтверждено на сопряжённом устройстве",
+  "pairing.outcome.declined": "Отклонено на устройстве {device}",
+  "pairing.outcome.declined_unnamed": "Отклонено на сопряжённом устройстве",
+  "pairing.outcome.expired": "Время вышло",
+  "pairing.outcome.failed": "Сопряжение не удалось",
+  "pairing.outcome.left": "Новое устройство отключилось",
+  "pairing.outcome.no_confirmer": "Не осталось сопряжённых устройств, чтобы подтвердить",
+  "pairing.outcome.refused": "Запрос уже закрыт",
+  "pairing.request.address": "С адреса {address}",
+  "pairing.request.advice": {
+    "of": "Confirm only if the device in your hands shows the same check value and you started the pairing.",
+    "text": "Подтверждайте, только если устройство у вас в руках показывает то же контрольное значение и сопряжение начали вы."
+  },
+  "pairing.request.check": {
+    "of": "Check value: {check}",
+    "text": "Контрольное значение: {check}"
+  },
+  "pairing.request.confirm": {
+    "of": "Confirm",
+    "text": "Подтвердить"
+  },
+  "pairing.request.decline": {
+    "of": "Decline",
+    "text": "Отклонить"
+  },
+  "pairing.request.no_browser": "Браузер не назван",
+  "pairing.request.time_left": "Осталось времени: {time}",
+  "pairing.request.title": {
+    "of": "A new device asks to be paired",
+    "text": "Новое устройство просит сопряжения"
+  },
+  "pairing.wait": "Подтвердите это устройство в Crawdad на уже сопряжённом устройстве, если там показано то же контрольное значение. Ожидание длится не больше пяти минут с момента, когда {command} выдала код.",
   "problem.first_text_lost": "Связь прервалась до ответа сервиса. Возможно, текст не был отправлен.",
   "problem.unreadable_message": "Сервис прислал сообщение, которое клиент не может прочитать.",
   "status.connected": "Подключено",

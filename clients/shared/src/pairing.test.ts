@@ -47,21 +47,21 @@ describe("pairDevice", () => {
   it("SCREEN-4: says the code is invalid or expired on 401", async () => {
     expect(await pairDevice("000000", "KXRT", fakePair(401).fetch)).toEqual({
       paired: false,
-      error: "Invalid or expired code",
+      failure: "invalid_code",
     });
   });
 
   it("SCREEN-8: says a paired device declined it", async () => {
     expect(await pairDevice("123456", "KXRT", fakePair(403, { error: "declined" }).fetch)).toEqual({
       paired: false,
-      error: "Pairing was declined on a paired device",
+      failure: "declined",
     });
   });
 
   it("SCREEN-8: says it was not confirmed in time", async () => {
     expect(
       await pairDevice("123456", "KXRT", fakePair(403, { error: "not_confirmed" }).fetch),
-    ).toEqual({ paired: false, error: "Pairing was not confirmed in time" });
+    ).toEqual({ paired: false, failure: "not_confirmed" });
   });
 
   it.each([
@@ -72,21 +72,21 @@ describe("pairDevice", () => {
   ])("SCREEN-5: says the service refused on 403 with %s", async (_name, body) => {
     expect(await pairDevice("123456", "KXRT", fakePair(403, body).fetch)).toEqual({
       paired: false,
-      error: "Pairing was refused by the service",
+      failure: "refused",
     });
   });
 
   it.each([403, 400, 500, 200])("SCREEN-5: says the service refused on %i", async (status) => {
     expect(await pairDevice("123456", "KXRT", fakePair(status).fetch)).toEqual({
       paired: false,
-      error: "Pairing was refused by the service",
+      failure: "refused",
     });
   });
 
   it("SCREEN-5: says the service cannot be reached when the request fails", async () => {
     expect(await pairDevice("123456", "KXRT", fakePair("offline").fetch)).toEqual({
       paired: false,
-      error: "Could not reach the service",
+      failure: "unreachable",
     });
   });
 });

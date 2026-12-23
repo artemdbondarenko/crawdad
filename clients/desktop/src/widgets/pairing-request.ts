@@ -1,20 +1,10 @@
 import type { Conversation, PairingNoticeView, PairingRequestView } from "@crawdad/shared";
 import { detailsPieces } from "../details";
-import { pieceNodes } from "./marks";
+import { nameNodes, phraseNodes, pieceNodes } from "./marks";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /** How long a closed request stays to say how it ended (`UI-53`). */
 const CLOSED_SHOWN_MS = 5000;
-
-const OUTCOMES: Record<NonNullable<PairingRequestView["outcome"]>, (device: string) => string> = {
-  confirmed: (device) => `Confirmed on ${device}`,
-  declined: (device) => `Declined on ${device}`,
-  expired: () => "Time ran out",
-  left: () => "The new device left",
-  no_confirmer: () => "No paired device is left to confirm",
-  failed: () => "Pairing failed",
-  refused: () => "The request is closed already",
-};
 
 /**
  * `pairing-request`: the request to confirm a new device (`UI-52`, `UI-53`) and the notice that one was paired
@@ -44,31 +34,35 @@ export class PairingRequestWidget extends Widget {
   protected build({ connection }: WidgetContext): void {
     this.connection = connection;
     const doc = this.ownerDocument;
+    const { texts } = this;
     const section = this.section;
     section.dataset["role"] = "pairing-request";
     section.hidden = true;
 
     const title = doc.createElement("p");
     title.dataset["role"] = "pairing-request-title";
-    title.textContent = "A new device asks to be paired";
+    title.textContent = texts.say("pairing.request.title");
     this.check.dataset["role"] = "pairing-request-check";
     const checkLine = this.line("pairing-request-check-line");
-    checkLine.append("Check value: ", this.check);
+    checkLine.append(
+      ...phraseNodes(doc, texts.compose("pairing.request.check", { check: [this.check] })),
+    );
     const advice = doc.createElement("p");
-    advice.textContent =
-      "Confirm only if the device in your hands shows the same check value and you started the pairing.";
+    advice.textContent = texts.say("pairing.request.advice");
     this.timeLeft.dataset["role"] = "pairing-time-left";
     const timeLine = doc.createElement("p");
-    timeLine.append("Time left: ", this.timeLeft);
+    timeLine.append(
+      ...phraseNodes(doc, texts.compose("pairing.request.time_left", { time: [this.timeLeft] })),
+    );
 
     const buttons = doc.createElement("p");
     buttons.dataset["role"] = "pairing-request-buttons";
     this.confirm.type = "button";
-    this.confirm.textContent = "Confirm";
+    this.confirm.textContent = texts.say("pairing.request.confirm");
     this.confirm.dataset["role"] = "pairing-confirm";
     this.confirm.addEventListener("click", () => this.answer(true));
     this.decline.type = "button";
-    this.decline.textContent = "Decline";
+    this.decline.textContent = texts.say("pairing.request.decline");
     this.decline.dataset["role"] = "pairing-decline";
     this.decline.addEventListener("click", () => this.answer(false));
     buttons.append(this.confirm, this.decline);
@@ -89,7 +83,7 @@ export class PairingRequestWidget extends Widget {
     this.notice.hidden = true;
     const dismiss = doc.createElement("button");
     dismiss.type = "button";
-    dismiss.textContent = "OK";
+    dismiss.textContent = texts.say("pairing.notice.dismiss");
     dismiss.addEventListener("click", () => {
       this.dismissedNotice = this.noticeId;
       this.notice.hidden = true;
@@ -129,7 +123,7 @@ export class PairingRequestWidget extends Widget {
       this.stopTicking();
     }
     if (request.state === "closed" && request.outcome !== undefined) {
-      this.outcome.textContent = OUTCOMES[request.outcome](request.device ?? "a paired device");
+      this.outcome.replaceChildren(...this.outcomeNodes(request.outcome, request.device));
       if (before?.state !== "closed" || before.requestId !== request.requestId) {
         this.hiding = setTimeout(() => {
           this.section.hidden = true;
@@ -143,12 +137,30 @@ export class PairingRequestWidget extends Widget {
     this.name.replaceChildren(...pieceNodes(doc, this.texts, detailsPieces(request.name)));
     this.agent.replaceChildren(
       ...(request.userAgent === null
-        ? ["No browser named"]
+        ? [this.texts.say("pairing.request.no_browser")]
         : pieceNodes(doc, this.texts, detailsPieces(request.userAgent))),
     );
-    this.address.replaceChildren(`From the address ${request.address}`);
+    this.address.textContent = this.texts.say("pairing.request.address", {
+      address: request.address,
+    });
     this.check.textContent = request.check;
     this.outcome.textContent = "";
+  }
+
+  /** How the request ended (`UI-53`); the name of the device that answered is text with its marks. */
+  private outcomeNodes(
+    outcome: NonNullable<PairingRequestView["outcome"]>,
+    device: string | undefined,
+  ): (Node | string)[] {
+    const { ownerDocument: doc, texts } = this;
+    if (outcome !== "confirmed" && outcome !== "declined") {
+      return [texts.say(`pairing.outcome.${outcome}`)];
+    }
+    if (device === undefined) return [texts.say(`pairing.outcome.${outcome}_unnamed`)];
+    return phraseNodes(
+      doc,
+      texts.compose(`pairing.outcome.${outcome}`, { device: nameNodes(doc, texts, device) }),
+    );
   }
 
   private showNotice(notice: PairingNoticeView | undefined): void {
@@ -159,9 +171,14 @@ export class PairingRequestWidget extends Widget {
     this.noticeId = notice.id;
     const at = this.texts.time(new Date(notice.at));
     this.noticeText.replaceChildren(
-      "Paired ",
-      ...pieceNodes(this.ownerDocument, this.texts, detailsPieces(notice.name)),
-      ` from ${notice.address} at ${at}`,
+      ...phraseNodes(
+        this.ownerDocument,
+        this.texts.compose("pairing.notice", {
+          device: pieceNodes(this.ownerDocument, this.texts, detailsPieces(notice.name)),
+          address: notice.address,
+          time: at,
+        }),
+      ),
     );
     this.notice.hidden = false;
   }

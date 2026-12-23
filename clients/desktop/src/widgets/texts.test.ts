@@ -128,6 +128,18 @@ describe("the language of the page", () => {
     );
   });
 
+  it("LANG-1, LANG-14: every word of the pairing screen is from the table", () => {
+    const form = page(bracketedTexts(), "unpaired").querySelector('[data-role="pairing"]');
+    expect(form?.textContent?.replace(/⟦[^⟦⟧]*⟧/g, "")).toBe("");
+    const code = form?.querySelector("input");
+    expect(code?.placeholder).toBe("⟦6-digit code⟧");
+    expect(code?.getAttribute("aria-label")).toBe("⟦Pairing code⟧");
+    form?.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(form?.querySelector('[data-role="pairing-error"]')?.textContent).toBe(
+      "⟦Enter the 6-digit code⟧",
+    );
+  });
+
   it("LANG-6: the date of a chat is written as in the locale of the page", () => {
     const texts = textsOf("ru", "ru-RU");
     expect(said(page(texts), "chat-time")).toBe(texts.dateTime(new Date(AT)));
