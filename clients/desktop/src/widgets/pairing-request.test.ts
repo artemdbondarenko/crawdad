@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatRegistry, type Conversation, type PairingRequestView } from "@crawdad/shared";
+import {
+  ChatRegistry,
+  textsOf,
+  type Conversation,
+  type PairingRequestView,
+  type Texts,
+} from "@crawdad/shared";
+import { bracketedTexts } from "@crawdad/shared/test-language";
 import { mountPage } from "../layout/mount";
 import type { ChatConnection } from "./widget";
 
@@ -95,6 +102,11 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   root = document.createElement("div");
   document.body.replaceChildren(root);
+  mount();
+});
+
+function mount(texts?: Texts): void {
+  root.replaceChildren();
   connection = new FakeConnection();
   mountPage(
     root,
@@ -104,9 +116,9 @@ beforeEach(() => {
         { root: { region: "app", slots: [{ slot: "main", widgets: ["pairing-request"] }] } },
       ],
     },
-    { connection, reload: () => {} },
+    { connection, reload: () => {}, ...(texts && { texts }) },
   );
-});
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -239,5 +251,60 @@ describe("the notice of a paired device", () => {
       pairingNotice: { id: 2, name: "tablet", address: "100.64.0.8", at: "2026-12-23T10:01:00Z" },
     });
     expect(notice.hidden).toBe(false);
+  });
+});
+
+describe("the words around a pairing in another language", () => {
+  const notice = { id: 1, name: "phone", address: "100.64.0.7", at: "2026-12-23T10:00:05Z" };
+  const outside = (element: Element) => element.textContent?.replace(/⟦[^⟦⟧]*⟧/g, "").trim();
+
+  it("LANG-1, LANG-14: every word is from the table", () => {
+    mount(bracketedTexts());
+    connection.change({
+      pairingRequest: { ...REQUEST, name: "", userAgent: null },
+      pairingNotice: { ...notice, name: "" },
+    });
+    expect(outside(request())).toBe("");
+    expect(outside(find("[data-role=pairing-notice]"))).toBe("");
+    for (const outcome of [
+      "confirmed",
+      "declined",
+      "expired",
+      "left",
+      "no_confirmer",
+      "failed",
+      "refused",
+    ] as const) {
+      const closed = { ...REQUEST, state: "closed", outcome } as const;
+      connection.change({ pairingRequest: closed });
+      expect(find("[data-role=pairing-request-outcome]").textContent).toMatch(/^⟦[^⟦⟧]+⟧$/);
+      connection.change({ pairingRequest: { ...closed, device: "tablet" } });
+      expect(find("[data-role=pairing-request-outcome]").textContent).toMatch(/^⟦[^⟦⟧]+⟧$/);
+    }
+  });
+
+  it("UI-53, UI-11: the direction characters in the name of the answering device are marks", () => {
+    connection.change({
+      pairingRequest: {
+        ...REQUEST,
+        state: "closed",
+        outcome: "confirmed",
+        device: "a\u202eb",
+      },
+    });
+    const outcome = find("[data-role=pairing-request-outcome]");
+    expect(outcome.textContent).not.toContain("\u202e");
+    expect(outcome.querySelector("[data-role=direction]")).not.toBeNull();
+  });
+
+  it("LANG-14: a value stands where the language puts it", () => {
+    mount(textsOf("ru", "ru-RU"));
+    connection.change({ pairingRequest: REQUEST, pairingNotice: notice });
+    expect(find("[data-role=pairing-request-check-line]").textContent).toBe(
+      "Контрольное значение: KXRT",
+    );
+    expect(find("[data-role=pairing-notice]").textContent).toMatch(
+      /^Сопряжено устройство phone с адреса 100\.64\.0\.7, время: \d+:00:05 ОК$/,
+    );
   });
 });

@@ -7,8 +7,12 @@ export interface PairResponse {
 /** Sends `POST /pair`; tests pass a fake one. */
 export type PairFetch = (url: string, init: RequestInit) => Promise<PairResponse>;
 
-/** Whether the service paired this device; on failure, the text to show the owner. */
-export type PairingResult = { paired: true } | { paired: false; error: string };
+/** Why this device was not paired. */
+export type PairingFailure =
+  "unreachable" | "invalid_code" | "declined" | "not_confirmed" | "refused";
+
+/** Whether the service paired this device; on failure, why not. */
+export type PairingResult = { paired: true } | { paired: false; failure: PairingFailure };
 
 const browserFetch: PairFetch = (url, init) => fetch(url, init);
 
@@ -54,18 +58,15 @@ export async function pairDevice(
       cache: "no-store",
     });
   } catch {
-    return { paired: false, error: "Could not reach the service" };
+    return { paired: false, failure: "unreachable" };
   }
   if (response.status === 204) return { paired: true };
-  if (response.status === 401) return { paired: false, error: "Invalid or expired code" };
+  if (response.status === 401) return { paired: false, failure: "invalid_code" };
   if (response.status === 403) {
     const error = await errorOf(response);
-    if (error === "declined")
-      return { paired: false, error: "Pairing was declined on a paired device" };
-    if (error === "not_confirmed")
-      return { paired: false, error: "Pairing was not confirmed in time" };
+    if (error === "declined" || error === "not_confirmed") return { paired: false, failure: error };
   }
-  return { paired: false, error: "Pairing was refused by the service" };
+  return { paired: false, failure: "refused" };
 }
 
 /** The `error` of a JSON answer, if it has one. */
