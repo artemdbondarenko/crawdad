@@ -80,6 +80,8 @@ export class ShownCodeBlock {
   ) {
     this.element = doc.createElement("div");
     this.element.dataset["role"] = "code-block";
+    // LANG-5: the buttons are of the client, the code around them is not.
+    this.element.lang = tools.texts.language;
     this.colours = new BlockColours(
       tools.highlights,
       work,
@@ -95,6 +97,7 @@ export class ShownCodeBlock {
     this.copy = new CopyButton(doc, tools);
     this.header.append(this.language.element, this.copy.button, this.copy.explanation);
     this.code = new ShownCode(doc, tools.texts);
+    this.code.element.lang = "";
     this.end = mark(doc, "code-end", "");
     this.arrow = mark(doc, "code-fold-arrow", "");
     this.arrow.setAttribute("aria-hidden", "true");

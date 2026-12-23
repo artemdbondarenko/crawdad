@@ -1,10 +1,11 @@
-import { ServiceConnection, textsOf } from "@crawdad/shared";
+import { preferredTexts, ServiceConnection } from "@crawdad/shared";
 import { loadLayout } from "./layout/load";
 import { mountPage } from "./layout/mount";
 
 const root = document.getElementById("app");
 if (root) {
-  const texts = textsOf("en");
+  // Chosen once, when the page is loaded (LANG-3).
+  const texts = preferredTexts(navigator.languages);
   // The service serves this page, so its WebSocket is on the same host and port.
   const connection = new ServiceConnection(location, { compareTitles: texts.compare });
   void loadLayout().then((layout) => {

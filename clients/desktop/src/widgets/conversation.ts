@@ -331,6 +331,11 @@ class EntryView {
     this.label = mark(doc, "kind-label", texts.say(`conversation.${kind}`));
     this.text = new ShownText(doc, tools);
     this.loading = mark(doc, "answer-loading", texts.say("conversation.loading"));
+    if (kind === "user" || kind === "agent") {
+      // LANG-5: nobody knows the language of what they wrote; what the client says among it is in its own.
+      this.element.lang = "";
+      this.label.lang = this.loading.lang = texts.language;
+    }
   }
 
   update(entry: ConversationEntry, version: string | undefined, choices: Choices): void {
@@ -378,12 +383,11 @@ class EntryView {
     this.ending = ending;
     this.element.toggleAttribute("data-interrupted", ending === "interrupted");
     this.element.toggleAttribute("data-stopped", ending === "stopped");
-    this.endingNodes = ending
-      ? [
-          this.doc.createTextNode(" "),
-          mark(this.doc, ending, this.texts.say(`conversation.${ending}`)),
-        ]
-      : [];
+    this.endingNodes = [];
+    if (!ending) return;
+    const said = mark(this.doc, ending, this.texts.say(`conversation.${ending}`));
+    said.lang = this.texts.language;
+    this.endingNodes = [this.doc.createTextNode(" "), said];
   }
 }
 
@@ -440,15 +444,14 @@ function answerItemElement(
     line.dataset["role"] = "tool";
     line.dataset["toolKind"] = part.toolKind;
     line.dataset["status"] = part.status;
-    line.append(
-      ...nameNodes(doc, texts, part.title),
-      " — ",
-      mark(doc, "tool-status", texts.say(`tool.${part.status}`)),
-    );
+    const status = mark(doc, "tool-status", texts.say(`tool.${part.status}`));
+    status.lang = texts.language;
+    line.append(...nameNodes(doc, texts, part.title), " — ", status);
     return line;
   }
   const box = doc.createElement("section");
   box.dataset["role"] = "request";
+  box.lang = texts.language;
   box.dataset["state"] = part.state;
   box.dataset["toolKind"] = part.toolKind;
 
@@ -461,14 +464,20 @@ function answerItemElement(
 
   const title = doc.createElement("p");
   title.dataset["role"] = "request-title";
+  title.lang = "";
   title.append(...nameNodes(doc, texts, part.title));
   box.append(title);
 
   if (part.details !== "") {
     const details = doc.createElement("pre");
     details.dataset["role"] = "request-details";
+    details.lang = "";
     details.append(...pieceNodes(doc, texts, detailsPieces(shown)));
-    if (cut) details.append(mark(doc, "cut", texts.say("details.cut")));
+    if (cut) {
+      const line = mark(doc, "cut", texts.say("details.cut"));
+      line.lang = texts.language;
+      details.append(line);
+    }
     box.append(details);
   }
 
@@ -477,6 +486,7 @@ function answerItemElement(
   for (const option of part.options) {
     const choice = doc.createElement("button");
     choice.type = "button";
+    choice.lang = "";
     choice.dataset["option"] = option.id;
     choice.dataset["optionKind"] = option.kind;
     choice.append(...nameNodes(doc, texts, option.label));

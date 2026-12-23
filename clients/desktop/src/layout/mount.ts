@@ -47,6 +47,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
 
   const { connection } = options;
   const texts = options.texts ?? textsOf("en");
+  doc.documentElement.lang = texts.language;
   const dictation = options.dictation ?? new Dictation(connection);
   // The title of the tab and of the app's window says that the microphone is on (VOICE-5).
   const showTitle = (): void => {

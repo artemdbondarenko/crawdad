@@ -10,7 +10,7 @@ import {
   shell,
   WebContentsView,
 } from "electron";
-import { textsOf } from "@crawdad/shared/texts";
+import { preferredTexts } from "@crawdad/shared/texts";
 import { contextMenu, menuBar } from "./menu.ts";
 import { APP_NAME } from "./name.ts";
 import { NOTICE_PREFERENCES, noticePage } from "./notice.ts";
@@ -40,7 +40,8 @@ declare const __TEST_BUILD__: boolean;
 /** Set by the build: the day of the build, `YYYY-MM-DD`. */
 declare const __BUILD_DAY__: string;
 
-const texts = textsOf("en");
+/** Known before the app is ready, so that a refused option is told in the language of the system too (LANG-4). */
+const texts = preferredTexts(app.getPreferredSystemLanguages());
 const args = process.argv.slice(1);
 const refused = refusedSwitch(args, __TEST_BUILD__);
 let window: BrowserWindow | undefined;

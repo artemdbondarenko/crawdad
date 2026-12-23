@@ -23,3 +23,26 @@ export function textsOf(language: string, locale?: string): Texts {
   const translation = TRANSLATIONS.get(language);
   return createTexts(ENGLISH, translation ? language : "en", translation, locale);
 }
+
+/**
+ * The texts in the first of the `preferred` languages the client has, and in English when it has none of them
+ * (`LANG-3`, `LANG-4`). Only the language is compared; the region decides how numbers and dates are written (`LANG-6`).
+ */
+export function preferredTexts(preferred: readonly string[]): Texts {
+  for (const tag of preferred) {
+    const language = languageOf(tag);
+    if (language === "en" || (language !== undefined && TRANSLATIONS.has(language))) {
+      return textsOf(language, tag);
+    }
+  }
+  return textsOf("en", "en");
+}
+
+/** The language of a tag such as `ru-RU`; undefined for what is no tag, such as `C` of a system without a language. */
+function languageOf(tag: string): string | undefined {
+  try {
+    return new Intl.Locale(tag).language;
+  } catch {
+    return undefined;
+  }
+}

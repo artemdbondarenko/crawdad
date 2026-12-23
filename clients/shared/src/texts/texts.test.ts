@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { ENGLISH } from "./en";
-import { textsOf, TRANSLATIONS } from "./index";
+import { preferredTexts, textsOf, TRANSLATIONS } from "./index";
 import type { EnglishTable, Translation } from "./phrase";
 import { bracketedTexts } from "./test-language";
 import { createTexts } from "./texts";
@@ -141,5 +141,31 @@ describe("the languages of the client", () => {
     const texts = bracketedTexts();
     expect(texts.say("chat.new")).toBe("⟦New chat⟧");
     expect(texts.say("title.microphone-on", { title: "A" })).toBe("⟦🎤 Microphone on – A⟧");
+  });
+});
+
+describe("the language of the client", () => {
+  it.each([
+    [["ru-RU", "en-US"], "ru"],
+    [["ru"], "ru"],
+    [["en-GB", "ru"], "en"],
+    [["de"], "en"],
+    [["de", "ru"], "ru"],
+    [["de-DE", "en-US", "ru"], "en"],
+    [["ru-Latn-RU"], "ru"],
+    [["RU-ru"], "ru"],
+    [["C", "ru"], "ru"],
+    [["", "en_US"], "en"],
+    [[], "en"],
+  ])("LANG-3, LANG-4: %j is %s", (preferred, language) => {
+    expect(preferredTexts(preferred).language).toBe(language);
+  });
+
+  it("LANG-6: numbers and dates are written for the region of the chosen language", () => {
+    const day = "2026-12-20";
+    expect(preferredTexts(["de-DE", "en-GB"]).day(day)).toBe("20 December 2026");
+    expect(preferredTexts(["en-US"]).day(day)).toBe("December 20, 2026");
+    expect(preferredTexts(["de-DE"]).number(12345)).toBe("12,345");
+    expect(plainSpaces(preferredTexts(["ru"]).number(12345))).toBe("12 345");
   });
 });
