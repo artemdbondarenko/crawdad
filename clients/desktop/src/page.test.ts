@@ -341,7 +341,7 @@ describe("the page with the built-in layout", () => {
         { kind: "user", text: "# Mine\n\n**mine**" },
         { kind: "agent", id: "m1", text: "# Plan\n\n**bold**", items: [], complete: true },
         { kind: "notice", notice: "mode_agent", mode: "**note**" },
-        { kind: "error", text: "**wrong**" },
+        { kind: "error", error: { message: "**wrong**" } },
       ],
     });
 
@@ -517,7 +517,7 @@ describe("the page with the built-in layout", () => {
   it("UI-7: shows an error from the service as a message", () => {
     connection.change({
       state: "connected",
-      entries: [{ kind: "error", text: "The agent could not answer" }],
+      entries: [{ kind: "error", error: { message: "The agent could not answer" } }],
       canSend: true,
     });
 
@@ -710,7 +710,7 @@ describe("the page with the built-in layout", () => {
         { kind: "user", text: "hi" },
         { kind: "agent", id: "m1", text: "You said: hi", items: [], complete: true },
         { kind: "notice", notice: "context_lost" },
-        { kind: "error", text: "Something failed" },
+        { kind: "error", error: { message: "Something failed" } },
       ],
     });
 
@@ -795,7 +795,7 @@ describe("the page with the built-in layout", () => {
           items: [],
           complete: true,
         },
-        { kind: "error", text: "<b>bold</b>" },
+        { kind: "error", error: { message: "<b>bold</b>" } },
       ],
       canSend: true,
     });

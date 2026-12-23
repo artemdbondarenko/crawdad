@@ -124,6 +124,16 @@ li[data-kind="error"] {
   text-decoration: line-through;
 }
 
+/* LANG-13: what the adapter reports stands apart from the words of Crawdad. */
+[data-role="adapter-message"] {
+  display: block;
+  border-left: var(--cd-border-width) solid var(--cd-color-border);
+  color: var(--cd-color-muted);
+  font-family: var(--cd-font-mono);
+  margin-top: calc(var(--cd-space) / 2);
+  padding-left: calc(var(--cd-space) / 2);
+}
+
 /* UI-14: a title cannot pass for the status; on its own, it is not struck through with a title either. */
 [data-role="tool-status"] {
   display: inline-block;
