@@ -7,6 +7,8 @@ import {
   type Mode,
 } from "@crawdad/shared";
 import { button, confirmElement, propertiesElement } from "./mode-parts";
+import { detailsPieces } from "../details";
+import { nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { MoreBelow } from "./more-below";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
@@ -34,7 +36,7 @@ export class ModeWidget extends Widget {
     this.connection = connection;
     this.guard = guard;
     this.box.dataset["role"] = "mode";
-    this.box.setAttribute("aria-label", "Mode of the chat");
+    this.box.setAttribute("aria-label", this.texts.say("mode.label"));
     this.append(this.box);
   }
 
@@ -52,11 +54,11 @@ export class ModeWidget extends Widget {
   }
 
   private parts(mode: ChatMode, connected: boolean): HTMLElement[] {
-    const doc = this.ownerDocument;
+    const { ownerDocument: doc, texts } = this;
     const { current, answering, modes, newChat } = mode;
-    const line = this.line("mode", "Mode: ", current);
+    const line = this.line("mode", "mode.line", current);
     const parts: HTMLElement[] = [line];
-    const keys = keysNotice(current);
+    const keys = keysNotice(texts, current);
     if (keys !== undefined) {
       // UI-55: the owner sees that this agent can read the device keys while they work with it.
       const notice = doc.createElement("p");
@@ -68,15 +70,23 @@ export class ModeWidget extends Widget {
     if (answering) {
       const next = doc.createElement("p");
       next.dataset["role"] = "mode-next";
-      next.textContent = `Now: ${answering.label}. From the next message: ${current.label}.`;
+      next.append(
+        ...phraseNodes(
+          doc,
+          texts.compose("mode.next", {
+            current: nameNodes(doc, texts, answering.label),
+            next: nameNodes(doc, texts, current.label),
+          }),
+        ),
+      );
       parts.push(next);
     }
     if (modes.length < 2) {
       // UI-28: the one mode of an agent cannot be changed, so what it allows is always in sight.
-      parts.push(propertiesElement(doc, current));
+      parts.push(propertiesElement(doc, texts, current));
       return parts;
     }
-    const change = button(doc, this.open ? "Close" : "Change", () => {
+    const change = button(doc, texts.say(this.open ? "mode.close" : "mode.change"), () => {
       if (this.open) this.close();
       else this.open = mode.empty ? "new-chat" : "chat";
       this.redraw();
@@ -88,12 +98,8 @@ export class ModeWidget extends Widget {
     if (!this.open) return parts;
 
     const forNew = this.open === "new-chat";
-    const newLine = this.line(
-      "new-chat-mode",
-      "New chats with this agent in this folder: ",
-      newChat,
-    );
-    const changeNew = button(doc, forNew ? "Back" : "Change", () => {
+    const newLine = this.line("new-chat-mode", "mode.new_chats_line", newChat);
+    const changeNew = button(doc, texts.say(forNew ? "mode.back" : "mode.change"), () => {
       this.open = forNew ? "chat" : "new-chat";
       this.confirming = undefined;
       this.redraw();
@@ -108,34 +114,35 @@ export class ModeWidget extends Widget {
     return parts;
   }
 
-  private line(role: string, text: string, mode: Mode): HTMLElement {
-    const line = this.ownerDocument.createElement("p");
+  private line(role: string, words: "mode.line" | "mode.new_chats_line", mode: Mode): HTMLElement {
+    const { ownerDocument: doc, texts } = this;
+    const line = doc.createElement("p");
     line.dataset["role"] = `${role}-line`;
-    const label = this.ownerDocument.createElement("strong");
+    const label = doc.createElement("strong");
     label.dataset["role"] = `${role}-label`;
     if (isFree(mode)) label.dataset["free"] = "";
-    label.textContent = mode.label;
-    line.append(text, label);
+    label.append(...nameNodes(doc, texts, mode.label));
+    line.append(...phraseNodes(doc, texts.compose(words, { mode: [label] })));
     return line;
   }
 
   private list(modes: readonly Mode[], current: Mode): HTMLElement {
-    const doc = this.ownerDocument;
+    const { ownerDocument: doc, texts } = this;
     const list = doc.createElement("ul");
     list.dataset["role"] = "mode-list";
     for (const mode of modes) {
       const item = doc.createElement("li");
       item.dataset["mode"] = mode.id;
-      const choose = button(doc, mode.label, () => this.choose(mode));
+      const choose = button(doc, nameNodes(doc, texts, mode.label), () => this.choose(mode));
       choose.dataset["role"] = "mode-choice";
       choose.disabled = !mode.available;
       if (isFree(mode)) choose.dataset["free"] = "";
       if (mode.id === current.id) choose.setAttribute("aria-current", "true");
       const description = doc.createElement("p");
       description.dataset["role"] = "mode-description";
-      description.textContent = mode.description;
-      item.append(choose, description, propertiesElement(doc, mode));
-      const why = whyUnavailable(mode);
+      description.append(...pieceNodes(doc, texts, detailsPieces(mode.description)));
+      item.append(choose, description, propertiesElement(doc, texts, mode));
+      const why = whyUnavailable(texts, mode);
       if (why !== undefined) {
         const reason = doc.createElement("p");
         reason.dataset["role"] = "mode-unavailable";
@@ -146,10 +153,9 @@ export class ModeWidget extends Widget {
         item.append(
           confirmElement(
             doc,
+            texts,
             mode,
-            this.open === "new-chat"
-              ? `Start new chats in ${mode.label}`
-              : `Switch to ${mode.label}`,
+            this.open === "new-chat" ? "start_new" : "switch",
             () => this.set(mode),
             () => {
               this.confirming = undefined;

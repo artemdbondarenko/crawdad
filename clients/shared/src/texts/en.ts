@@ -155,6 +155,95 @@ export const ENGLISH = {
       other: "Details shown: {lines} lines, {characters} characters — the rest was cut",
     },
   },
+  "mode.back": "Back",
+  "mode.bounded_by.agent_rules": {
+    decides: "Only the agent's own rules hold it to this.",
+  },
+  "mode.bounded_by.none": {
+    decides: "Nothing holds the agent to this.",
+  },
+  "mode.bounded_by.os_sandbox": {
+    decides: "A sandbox of the operating system holds the agent to this.",
+  },
+  "mode.cancel": {
+    decides: "Cancel",
+  },
+  "mode.change": "Change",
+  "mode.close": "Close",
+  "mode.decides.model": {
+    decides: "A model of the agent decides about everything else.",
+  },
+  "mode.decides.nobody": {
+    decides: "Nothing else is done.",
+  },
+  "mode.decides.owner": {
+    decides: "You decide about everything else.",
+  },
+  "mode.keys": {
+    decides: "This agent can read the device keys of browsers on this computer.",
+  },
+  "mode.label": "Mode of the chat",
+  "mode.line": "Mode: {mode}",
+  "mode.new_chats_line": "New chats with this agent in this folder: {mode}",
+  "mode.next": "Now: {current}. From the next message: {next}.",
+  "mode.start_new": {
+    decides: "Start new chats in {mode}",
+  },
+  "mode.start_new_question": {
+    decides: "Start new chats in {mode}?",
+  },
+  "mode.switch": {
+    decides: "Switch to {mode}",
+  },
+  "mode.switch_question": {
+    decides: "Switch to {mode}?",
+  },
+  "mode.unasked.anything": {
+    decides: "The agent may do anything without asking.",
+  },
+  "mode.unasked.change_command": {
+    decides: "Goes without asking: commands that change something.",
+  },
+  "mode.unasked.edit": {
+    decides: "Goes without asking: changing files in the folder.",
+  },
+  "mode.unasked.nothing": {
+    decides: "Nothing goes without asking.",
+  },
+  "mode.unasked.outside": {
+    decides: "Goes without asking: reaching outside the folder or the network.",
+  },
+  "mode.unasked.read_command": {
+    decides: "Goes without asking: commands that only read.",
+  },
+  "mode.unavailable": {
+    decides: "Not available.",
+  },
+  "mode.unavailable.data_directory": {
+    decides: "Not available: the working folder holds the data of Crawdad.",
+  },
+  "mode.unavailable.home_folder": {
+    decides: "Not available: the working folder is or holds your home folder.",
+  },
+  "mode.unavailable.keys_unprotected": {
+    decides: "Not available: this agent could read the device keys of browsers on this computer.",
+  },
+  "mode.warning.crawdad": {
+    decides: "A command of the agent may pair a new device and change the files of Crawdad.",
+  },
+  "mode.warning.goes_on": {
+    decides: "The agent goes on working while any client is open.",
+  },
+  "mode.warning.hooks": {
+    decides: "Files the agent changes, and the hooks of the repository, may run without asking.",
+  },
+  "mode.warning.instructions": {
+    decides: "The agent changes the files of its own instructions without asking.",
+  },
+  "mode.warning.keys": {
+    decides:
+      "The agent cannot read the device keys of the browsers and of the app Crawdad knows; other browsers, copies of a profile, servers of tools and what you approve or run yourself are not covered.",
+  },
   "more-below": "More below ↓",
   "notice.context_lost": "The agent does not remember the messages above.",
   "notice.device_revoked": "Stopped: the device that started it was unpaired.",
@@ -221,6 +310,113 @@ export const ENGLISH = {
   "tool.done": "done",
   "tool.failed": "failed",
   "tool.running": "running",
+  "trust.again": {
+    decides: "Try again",
+  },
+  "trust.agent": {
+    decides: "Agent: {agent}. Folder:",
+  },
+  "trust.change.changed": {
+    decides: "changed",
+  },
+  "trust.change.new": {
+    decides: "new",
+  },
+  "trust.change.removed": {
+    decides: "removed",
+  },
+  "trust.changes_cut": {
+    decides: "[The rest of the changes was cut.]",
+  },
+  "trust.commands": {
+    decides: "Can run or allow commands",
+  },
+  "trust.decline": {
+    decides: "Don't trust",
+  },
+  "trust.declined": {
+    decides: "The agent does not run in a folder you do not trust.",
+  },
+  "trust.empty": {
+    decides: "The agent found no configuration here.",
+  },
+  "trust.give": {
+    decides: "Trust",
+  },
+  "trust.instructions": {
+    decides: "Instructions and skills",
+  },
+  "trust.item.environment": {
+    decides: "Environment variable {path}",
+  },
+  "trust.item.hook": {
+    decides: "Hook {path}",
+  },
+  "trust.item.instructions": {
+    decides: "Instructions {path}",
+  },
+  "trust.item.mcp_server": {
+    decides: "MCP server {path}",
+  },
+  "trust.item.rule": {
+    decides: "Rule {path}",
+  },
+  "trust.item.settings": {
+    decides: "Settings {path}",
+  },
+  "trust.item.skill": {
+    decides: "Skill {path}",
+  },
+  "trust.item_named.environment": {
+    decides: "Environment variable {name} in {path}",
+  },
+  "trust.item_named.hook": {
+    decides: "Hook {name} in {path}",
+  },
+  "trust.item_named.instructions": {
+    decides: "Instructions {name} in {path}",
+  },
+  "trust.item_named.mcp_server": {
+    decides: "MCP server {name} in {path}",
+  },
+  "trust.item_named.rule": {
+    decides: "Rule {name} in {path}",
+  },
+  "trust.item_named.settings": {
+    decides: "Settings {name} in {path}",
+  },
+  "trust.item_named.skill": {
+    decides: "Skill {name} in {path}",
+  },
+  "trust.label": {
+    decides: "Trust in the folder",
+  },
+  "trust.not_checked": {
+    decides: "Not checked",
+  },
+  "trust.outside": {
+    decides: "→ outside the repository",
+  },
+  "trust.question": {
+    decides: "Do you trust this folder?",
+  },
+  "trust.reading": {
+    decides: "Reading what the agent finds there…",
+  },
+  "trust.show": {
+    decides: "Show the question",
+  },
+  "trust.unchanged": {
+    decides: {
+      by: "items",
+      one: "{items} item is as you trusted before.",
+      other: "{items} items are as you trusted before.",
+    },
+  },
+  "trust.unchecked": {
+    decides:
+      "Not checked: scripts, imports and files that these refer to, instructions in subfolders, Git hooks and build scripts. The agent may run them.",
+  },
   "voice.button.dictate": "Dictate",
   "voice.button.finish": "Finish the recording",
   "voice.button.turn_off": "Turn the microphone off",

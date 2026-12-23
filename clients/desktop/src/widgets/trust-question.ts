@@ -1,17 +1,7 @@
 import type { Texts, TrustItem, TrustQuestion } from "@crawdad/shared";
-import { detailsPieces } from "../details";
-import { mark, pieceNodes } from "./marks";
+import { CHANGES_CUT_LINE, detailsPieces, withoutCut } from "../details";
+import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import { button } from "./mode-parts";
-
-const KINDS: Record<TrustItem["kind"], string> = {
-  hook: "Hook",
-  mcp_server: "MCP server",
-  rule: "Rule",
-  environment: "Environment variable",
-  settings: "Settings",
-  skill: "Skill",
-  instructions: "Instructions",
-};
 
 /** What the owner can do with the question. */
 export interface TrustChoices {
@@ -32,7 +22,7 @@ export function questionElements(
   question: TrustQuestion,
   choices: TrustChoices,
 ): HTMLElement[] {
-  const title = paragraph(doc, "trust-title", "Do you trust this folder?");
+  const title = paragraph(doc, "trust-title", texts.say("trust.question"));
   const parts: HTMLElement[] = [title];
   if (question.problem !== undefined) {
     const problem = paragraph(doc, "trust-problem");
@@ -41,63 +31,72 @@ export function questionElements(
   }
   if (question.adapter === undefined || question.folder === undefined) {
     if (question.problem === undefined) {
-      parts.push(paragraph(doc, "trust-reading", "Reading what the agent finds there…"));
+      parts.push(paragraph(doc, "trust-reading", texts.say("trust.reading")));
     } else {
       // UI-37: what cannot be shown cannot be trusted.
-      parts.push(actions(doc, button(doc, "Try again", choices.askAgain), choices));
+      parts.push(
+        actions(doc, texts, button(doc, texts.say("trust.again"), choices.askAgain), choices),
+      );
     }
     return parts;
   }
 
   const folder = paragraph(doc, "trust-folder");
   folder.append(...pieceNodes(doc, texts, detailsPieces(question.folder)));
-  parts.push(paragraph(doc, "trust-adapter", `Agent: ${question.adapter}. Folder:`), folder);
+  const agent = paragraph(doc, "trust-adapter");
+  agent.append(
+    ...phraseNodes(
+      doc,
+      texts.compose("trust.agent", { agent: nameNodes(doc, texts, question.adapter) }),
+    ),
+  );
+  parts.push(agent, folder);
   const instructs = ({ kind }: TrustItem): boolean => kind === "skill" || kind === "instructions";
   parts.push(
     ...group(
       doc,
       texts,
-      "Can run or allow commands",
+      texts.say("trust.commands"),
       question.items.filter((item) => !instructs(item)),
     ),
-    ...group(doc, texts, "Instructions and skills", question.items.filter(instructs)),
+    ...group(doc, texts, texts.say("trust.instructions"), question.items.filter(instructs)),
   );
   const { unchanged } = question;
   if (unchanged > 0) {
-    const items = unchanged === 1 ? "1 item is" : `${unchanged} items are`;
-    parts.push(paragraph(doc, "trust-unchanged", `${items} as you trusted before.`));
+    parts.push(
+      paragraph(doc, "trust-unchanged", texts.say("trust.unchanged", { items: unchanged })),
+    );
   } else if (question.items.length === 0) {
-    parts.push(paragraph(doc, "trust-empty", "The agent found no configuration here."));
+    parts.push(paragraph(doc, "trust-empty", texts.say("trust.empty")));
   }
-  parts.push(
-    paragraph(
-      doc,
-      "trust-unchecked",
-      "Not checked: scripts, imports and files that these refer to, instructions in subfolders, " +
-        "Git hooks and build scripts. The agent may run them.",
-    ),
-  );
-  const trust = button(doc, "Trust", choices.trust, choices.hold);
+  parts.push(paragraph(doc, "trust-unchecked", texts.say("trust.unchecked")));
+  const trust = button(doc, texts.say("trust.give"), choices.trust, choices.hold);
   trust.dataset["role"] = "trust-give";
   trust.disabled = !question.canTrust;
-  parts.push(actions(doc, trust, choices));
+  parts.push(actions(doc, texts, trust, choices));
   return parts;
 }
 
 /** What stays after **Don't trust** (`UI-36`). */
-export function declinedElements(doc: Document, showAgain: () => void): HTMLElement[] {
-  const again = button(doc, "Show the question", showAgain);
+export function declinedElements(
+  doc: Document,
+  texts: Texts,
+  showAgain: () => void,
+): HTMLElement[] {
+  const again = button(doc, texts.say("trust.show"), showAgain);
   again.dataset["role"] = "trust-show";
-  return [
-    paragraph(doc, "trust-declined", "The agent does not run in a folder you do not trust."),
-    again,
-  ];
+  return [paragraph(doc, "trust-declined", texts.say("trust.declined")), again];
 }
 
-function actions(doc: Document, first: HTMLButtonElement, choices: TrustChoices): HTMLElement {
+function actions(
+  doc: Document,
+  texts: Texts,
+  first: HTMLButtonElement,
+  choices: TrustChoices,
+): HTMLElement {
   const box = doc.createElement("div");
   box.dataset["role"] = "trust-actions";
-  const decline = button(doc, "Don't trust", choices.decline);
+  const decline = button(doc, texts.say("trust.decline"), choices.decline);
   decline.dataset["role"] = "trust-decline";
   if (first.dataset["role"] === undefined) first.dataset["role"] = "trust-again";
   box.append(first, decline);
@@ -121,25 +120,32 @@ function itemElement(doc: Document, texts: Texts, item: TrustItem): HTMLElement 
   const element = doc.createElement("li");
   element.dataset["trustKind"] = item.kind;
   element.dataset["change"] = item.change;
-  element.append(mark(doc, "trust-change", item.change), ` ${KINDS[item.kind]} `);
-  if (item.name !== undefined) {
-    const name = doc.createElement("strong");
-    name.dataset["role"] = "trust-name";
-    name.append(...pieceNodes(doc, texts, detailsPieces(item.name)));
-    element.append(name, " in ");
-  }
   const path = doc.createElement("code");
   path.dataset["role"] = "trust-path";
   path.append(...pieceNodes(doc, texts, detailsPieces(item.path)));
-  element.append(path);
-  if (item.link === "outside") {
-    element.append(" ", mark(doc, "trust-outside", "→ outside the repository"));
+  let words: (string | Node[])[];
+  if (item.name === undefined) {
+    words = texts.compose(`trust.item.${item.kind}`, { path: [path] });
+  } else {
+    const name = doc.createElement("strong");
+    name.dataset["role"] = "trust-name";
+    name.append(...pieceNodes(doc, texts, detailsPieces(item.name)));
+    words = texts.compose(`trust.item_named.${item.kind}`, { name: [name], path: [path] });
   }
-  if (!item.checked) element.append(" ", mark(doc, "trust-not-checked", "Not checked"));
+  const change = mark(doc, "trust-change", texts.say(`trust.change.${item.change}`));
+  element.append(change, " ", ...phraseNodes(doc, words));
+  if (item.link === "outside") {
+    element.append(" ", mark(doc, "trust-outside", texts.say("trust.outside")));
+  }
+  if (!item.checked)
+    element.append(" ", mark(doc, "trust-not-checked", texts.say("trust.not_checked")));
   if (item.diff !== undefined && item.diff !== "") {
     const diff = doc.createElement("pre");
     diff.dataset["role"] = "trust-diff";
-    diff.append(...pieceNodes(doc, texts, detailsPieces(item.diff)));
+    const { shown, cut } = withoutCut(item.diff, CHANGES_CUT_LINE);
+    diff.append(...pieceNodes(doc, texts, detailsPieces(shown)));
+    // The same words anywhere else are the text of the file.
+    if (cut) diff.append(mark(doc, "cut", texts.say("trust.changes_cut")));
     element.append(diff);
   }
   return element;

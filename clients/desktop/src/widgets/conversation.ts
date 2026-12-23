@@ -492,7 +492,10 @@ function answerItemElement(
       // UI-31: what the option changes besides answering the request.
       const changes = doc.createElement("div");
       changes.dataset["role"] = "option-mode";
-      changes.append(`Mode: ${mode.label}`, propertiesElement(doc, mode));
+      const line: (string | Node[])[] = texts.compose("mode.line", {
+        mode: nameNodes(doc, texts, mode.label),
+      });
+      changes.append(...phraseNodes(doc, line), propertiesElement(doc, texts, mode));
       options.append(changes);
       const { confirming } = choices;
       const asked = confirming?.requestId === part.requestId && confirming.optionId === option.id;
@@ -500,8 +503,9 @@ function answerItemElement(
         options.append(
           confirmElement(
             doc,
+            texts,
             mode,
-            `Switch to ${mode.label}`,
+            "switch",
             () => choices.confirm(part.requestId, option.id),
             () => choices.cancel(),
             (yes) => choices.hold(yes, `${part.requestId} ${option.id} confirmed`),

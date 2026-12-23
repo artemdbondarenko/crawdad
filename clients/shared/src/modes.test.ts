@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Mode } from "./index";
+import { textsOf } from "./texts";
 import { isFree, keysNotice, modeProperties, modeWarnings, whyUnavailable } from "./modes";
 
+const english = textsOf("en");
 const ASK: Mode = {
   id: "ask",
   label: "Ask",
@@ -39,12 +41,17 @@ describe("modes", () => {
   });
 
   it("UI-28: the properties are told in words", () => {
-    expect(modeProperties({ ...ASK, unasked: ["edit", "outside"], decides: "model" })).toEqual([
-      "Goes without asking: changing files in the folder, reaching outside the folder or the network.",
+    expect(
+      modeProperties(english, { ...ASK, unasked: ["edit", "outside"], decides: "model" }),
+    ).toEqual([
+      "Goes without asking: changing files in the folder.",
+      "Goes without asking: reaching outside the folder or the network.",
       "A model of the agent decides about everything else.",
       "A sandbox of the operating system holds the agent to this.",
     ]);
-    expect(modeProperties({ ...ASK, unasked: [], decides: "nobody", bounded_by: "none" })).toEqual([
+    expect(
+      modeProperties(english, { ...ASK, unasked: [], decides: "nobody", bounded_by: "none" }),
+    ).toEqual([
       "Nothing goes without asking.",
       "Nothing else is done.",
       "Nothing holds the agent to this.",
@@ -52,23 +59,23 @@ describe("modes", () => {
   });
 
   it("UI-28: a mode that is not known may do anything", () => {
-    expect(modeProperties(UNKNOWN)).toEqual(["The agent may do anything without asking."]);
-    expect(modeProperties({ ...ASK, bounded_by: null })).toEqual([
+    expect(modeProperties(english, UNKNOWN)).toEqual(["The agent may do anything without asking."]);
+    expect(modeProperties(english, { ...ASK, bounded_by: null })).toEqual([
       "The agent may do anything without asking.",
     ]);
   });
 
   it("UI-28: a mode that is not available says why", () => {
     const because = (reason: NonNullable<Mode["unavailable_because"]>) =>
-      whyUnavailable({ ...ASK, available: false, unavailable_because: reason });
+      whyUnavailable(english, { ...ASK, available: false, unavailable_because: reason });
 
-    expect(whyUnavailable(ASK)).toBeUndefined();
+    expect(whyUnavailable(english, ASK)).toBeUndefined();
     expect(because("data_directory")).toContain("the data of Crawdad");
     expect(because("home_folder")).toContain("home folder");
     expect(because("keys_unprotected")).toBe(
       "Not available: this agent could read the device keys of browsers on this computer.",
     );
-    expect(whyUnavailable({ ...ASK, available: false })).toBe("Not available.");
+    expect(whyUnavailable(english, { ...ASK, available: false })).toBe("Not available.");
   });
 
   it.each<[string, Partial<Mode>, string[]]>([
@@ -88,12 +95,12 @@ describe("modes", () => {
       [INSTRUCTIONS, CRAWDAD],
     ],
   ])("UI-29: the warning: %s", (_name, change, more) => {
-    expect(modeWarnings({ ...ASK, ...change })).toEqual([HOOKS, GOES_ON, ...more, KEYS]);
+    expect(modeWarnings(english, { ...ASK, ...change })).toEqual([HOOKS, GOES_ON, ...more, KEYS]);
   });
 
   it("UI-55: a notice only for a mode that does not hide the device keys", () => {
-    expect(keysNotice(ASK)).toBeUndefined();
-    expect(keysNotice({ ...ASK, hides_paths: false })).toBe(
+    expect(keysNotice(english, ASK)).toBeUndefined();
+    expect(keysNotice(english, { ...ASK, hides_paths: false })).toBe(
       "This agent can read the device keys of browsers on this computer.",
     );
   });

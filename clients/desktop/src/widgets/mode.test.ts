@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ChatRegistry, type Conversation, type Mode } from "@crawdad/shared";
+import { ChatRegistry, textsOf, type Conversation, type Mode, type Texts } from "@crawdad/shared";
+import { bracketedTexts } from "@crawdad/shared/test-language";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
 import type { ChatConnection } from "./widget";
@@ -395,5 +396,69 @@ describe("an option of a request that changes the mode", () => {
     ask("unheard-of");
     press("go");
     expect(connection.answers).toEqual([]);
+  });
+});
+
+describe("the words about the modes in another language", () => {
+  const evil: Mode = { ...SANDBOX, label: "a\u202eb", description: "c\u202ed" };
+  const change = (current: Mode): void =>
+    connection.change({
+      mode: { modes: [ASK, evil], current, newChat: ASK, answering: evil },
+    });
+  const again = (texts: Texts): void => {
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, texts, buttonPauseMs: 0, reload: () => {} });
+  };
+
+  it("LANG-1, LANG-14: every word is from the table, and each phrase is one", () => {
+    const none = { label: "", description: "" };
+    const modes: Mode[] = [
+      { ...ASK, ...none, id: "a", unasked: [], hides_paths: false },
+      { ...ASK, ...none, id: "b", unasked: null, available: false },
+      { ...SANDBOX, ...none, id: "c", bounded_by: "none" },
+      ...(["data_directory", "home_folder", "keys_unprotected"] as const).map((why): Mode => ({
+        ...ASK,
+        ...none,
+        id: why,
+        unasked: ["edit", "read_command", "change_command", "outside"],
+        available: false,
+        unavailable_because: why,
+      })),
+    ];
+    const [current = ASK] = modes;
+    again(bracketedTexts());
+    connection.change({ mode: { modes, current, newChat: current, answering: current } });
+    role("mode-change").click();
+    root.querySelector<HTMLElement>('[data-mode="c"] [data-role="mode-choice"]')?.click();
+    expect(has("mode-confirm")).toBe(true);
+    expect(
+      role("mode")
+        .textContent?.replace(/⟦[^⟦⟧]*⟧/g, "")
+        .trim(),
+    ).toBe("");
+  });
+
+  it("UI-11: a label or a description of a mode shows its direction characters as marks", () => {
+    change(evil);
+    expect(role("mode-label").textContent).toBe("a⟨RLO⟩b");
+    expect(role("mode-next").textContent).toBe("Now: a⟨RLO⟩b. From the next message: a⟨RLO⟩b.");
+    change(ASK);
+    role("mode-change").click();
+    const item = root.querySelector<HTMLElement>('[data-mode="sandbox"]');
+    expect(item?.querySelector('[data-role="mode-description"]')?.textContent).toBe("c⟨RLO⟩d");
+    item?.querySelector<HTMLElement>('[data-role="mode-choice"]')?.click();
+    expect(role("mode-confirm-title").textContent).toBe("Switch to a⟨RLO⟩b?");
+    expect(role("mode-confirm-yes").textContent).toBe("Switch to a⟨RLO⟩b");
+  });
+
+  it("LANG-14: a warning is said in Russian", () => {
+    again(textsOf("ru"));
+    connection.change({ mode: { modes: [ASK, SANDBOX], current: ASK, newChat: ASK } });
+    role("mode-change").click();
+    root
+      .querySelector<HTMLElement>(`[data-mode="${SANDBOX.id}"] [data-role="mode-choice"]`)
+      ?.click();
+    expect(role("mode-confirm-title").textContent).toBe(`Перейти в режим ${SANDBOX.label}?`);
+    expect(role("mode-warnings").textContent).toContain("могут выполняться без вопроса");
   });
 });

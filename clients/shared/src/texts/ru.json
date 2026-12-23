@@ -177,6 +177,121 @@
       "many": "Показана часть деталей: {lines} строк, {characters} знаков. Остальное обрезано"
     }
   },
+  "mode.back": "Назад",
+  "mode.bounded_by.agent_rules": {
+    "of": "Only the agent's own rules hold it to this.",
+    "text": "Эти границы держат только собственные правила агента."
+  },
+  "mode.bounded_by.none": {
+    "of": "Nothing holds the agent to this.",
+    "text": "Эти границы ничто не держит."
+  },
+  "mode.bounded_by.os_sandbox": {
+    "of": "A sandbox of the operating system holds the agent to this.",
+    "text": "Эти границы держит песочница операционной системы."
+  },
+  "mode.cancel": {
+    "of": "Cancel",
+    "text": "Отмена"
+  },
+  "mode.change": "Изменить",
+  "mode.close": "Закрыть",
+  "mode.decides.model": {
+    "of": "A model of the agent decides about everything else.",
+    "text": "Всё остальное решает модель агента."
+  },
+  "mode.decides.nobody": {
+    "of": "Nothing else is done.",
+    "text": "Ничего другого агент не делает."
+  },
+  "mode.decides.owner": {
+    "of": "You decide about everything else.",
+    "text": "Всё остальное решаете вы."
+  },
+  "mode.keys": {
+    "of": "This agent can read the device keys of browsers on this computer.",
+    "text": "Этот агент может читать ключи устройств браузеров на этом компьютере."
+  },
+  "mode.label": "Режим чата",
+  "mode.line": "Режим: {mode}",
+  "mode.new_chats_line": "Новые чаты с этим агентом в этой папке: {mode}",
+  "mode.next": "Сейчас: {current}. Со следующего сообщения: {next}.",
+  "mode.start_new": {
+    "of": "Start new chats in {mode}",
+    "text": "Начинать новые чаты в режиме {mode}"
+  },
+  "mode.start_new_question": {
+    "of": "Start new chats in {mode}?",
+    "text": "Начинать новые чаты в режиме {mode}?"
+  },
+  "mode.switch": {
+    "of": "Switch to {mode}",
+    "text": "Перейти в режим {mode}"
+  },
+  "mode.switch_question": {
+    "of": "Switch to {mode}?",
+    "text": "Перейти в режим {mode}?"
+  },
+  "mode.unasked.anything": {
+    "of": "The agent may do anything without asking.",
+    "text": "Агент может делать что угодно без вопроса."
+  },
+  "mode.unasked.change_command": {
+    "of": "Goes without asking: commands that change something.",
+    "text": "Без вопроса: команды, которые что-то меняют."
+  },
+  "mode.unasked.edit": {
+    "of": "Goes without asking: changing files in the folder.",
+    "text": "Без вопроса: изменение файлов в папке."
+  },
+  "mode.unasked.nothing": {
+    "of": "Nothing goes without asking.",
+    "text": "Без вопроса не делается ничего."
+  },
+  "mode.unasked.outside": {
+    "of": "Goes without asking: reaching outside the folder or the network.",
+    "text": "Без вопроса: выход за пределы папки или в сеть."
+  },
+  "mode.unasked.read_command": {
+    "of": "Goes without asking: commands that only read.",
+    "text": "Без вопроса: команды, которые только читают."
+  },
+  "mode.unavailable": {
+    "of": "Not available.",
+    "text": "Недоступен."
+  },
+  "mode.unavailable.data_directory": {
+    "of": "Not available: the working folder holds the data of Crawdad.",
+    "text": "Недоступен: в рабочей папке лежат данные Crawdad."
+  },
+  "mode.unavailable.home_folder": {
+    "of": "Not available: the working folder is or holds your home folder.",
+    "text": "Недоступен: рабочая папка совпадает с вашей домашней папкой или содержит её."
+  },
+  "mode.unavailable.keys_unprotected": {
+    "of": "Not available: this agent could read the device keys of browsers on this computer.",
+    "text": "Недоступен: этот агент мог бы прочитать ключи устройств браузеров на этом компьютере."
+  },
+  "mode.warning.crawdad": {
+    "of": "A command of the agent may pair a new device and change the files of Crawdad.",
+    "text": "Команда агента может сопрячь новое устройство и изменить файлы Crawdad."
+  },
+  "mode.warning.goes_on": {
+    "of": "The agent goes on working while any client is open.",
+    "text": "Агент продолжает работать, пока открыт хотя бы один клиент."
+  },
+  "mode.warning.hooks": {
+    "of": "Files the agent changes, and the hooks of the repository, may run without asking.",
+    "text": "Файлы, которые меняет агент, и хуки репозитория могут выполняться без вопроса."
+  },
+  "mode.warning.instructions": {
+    "of": "The agent changes the files of its own instructions without asking.",
+    "text": "Агент без вопроса меняет файлы с собственными инструкциями."
+  },
+  "mode.warning.keys": {
+    "of": "The agent cannot read the device keys of the browsers and of the app Crawdad knows; other browsers, copies of a profile, servers of tools and what you approve or run yourself are not covered.",
+    "text": "Агент не может читать ключи устройств тех браузеров и того приложения, о которых знает Crawdad. На другие браузеры, копии профиля, серверы инструментов и то, что вы одобряете или запускаете сами, это не распространяется."
+  },
   "more-below": "Ниже есть ещё ↓",
   "notice.context_lost": "Агент не помнит сообщений выше.",
   "notice.device_revoked": "Остановлено: сопряжение устройства, с которого начат ответ, отменено.",
@@ -245,6 +360,151 @@
   "tool.done": "готово",
   "tool.failed": "не удалось",
   "tool.running": "выполняется",
+  "trust.again": {
+    "of": "Try again",
+    "text": "Попробовать ещё раз"
+  },
+  "trust.agent": {
+    "of": "Agent: {agent}. Folder:",
+    "text": "Агент: {agent}. Папка:"
+  },
+  "trust.change.changed": {
+    "of": "changed",
+    "text": "изменено"
+  },
+  "trust.change.new": {
+    "of": "new",
+    "text": "новое"
+  },
+  "trust.change.removed": {
+    "of": "removed",
+    "text": "удалено"
+  },
+  "trust.changes_cut": {
+    "of": "[The rest of the changes was cut.]",
+    "text": "[Остальные изменения обрезаны.]"
+  },
+  "trust.commands": {
+    "of": "Can run or allow commands",
+    "text": "Может запускать или разрешать команды"
+  },
+  "trust.decline": {
+    "of": "Don't trust",
+    "text": "Не доверять"
+  },
+  "trust.declined": {
+    "of": "The agent does not run in a folder you do not trust.",
+    "text": "Агент не запускается в папке, которой вы не доверяете."
+  },
+  "trust.empty": {
+    "of": "The agent found no configuration here.",
+    "text": "Агент не нашёл здесь никаких настроек."
+  },
+  "trust.give": {
+    "of": "Trust",
+    "text": "Доверять"
+  },
+  "trust.instructions": {
+    "of": "Instructions and skills",
+    "text": "Инструкции и навыки"
+  },
+  "trust.item.environment": {
+    "of": "Environment variable {path}",
+    "text": "Переменная окружения {path}"
+  },
+  "trust.item.hook": {
+    "of": "Hook {path}",
+    "text": "Хук {path}"
+  },
+  "trust.item.instructions": {
+    "of": "Instructions {path}",
+    "text": "Инструкции {path}"
+  },
+  "trust.item.mcp_server": {
+    "of": "MCP server {path}",
+    "text": "Сервер MCP {path}"
+  },
+  "trust.item.rule": {
+    "of": "Rule {path}",
+    "text": "Правило {path}"
+  },
+  "trust.item.settings": {
+    "of": "Settings {path}",
+    "text": "Настройки {path}"
+  },
+  "trust.item.skill": {
+    "of": "Skill {path}",
+    "text": "Навык {path}"
+  },
+  "trust.item_named.environment": {
+    "of": "Environment variable {name} in {path}",
+    "text": "Переменная окружения {name} в {path}"
+  },
+  "trust.item_named.hook": {
+    "of": "Hook {name} in {path}",
+    "text": "Хук {name} в {path}"
+  },
+  "trust.item_named.instructions": {
+    "of": "Instructions {name} in {path}",
+    "text": "Инструкции {name} в {path}"
+  },
+  "trust.item_named.mcp_server": {
+    "of": "MCP server {name} in {path}",
+    "text": "Сервер MCP {name} в {path}"
+  },
+  "trust.item_named.rule": {
+    "of": "Rule {name} in {path}",
+    "text": "Правило {name} в {path}"
+  },
+  "trust.item_named.settings": {
+    "of": "Settings {name} in {path}",
+    "text": "Настройки {name} в {path}"
+  },
+  "trust.item_named.skill": {
+    "of": "Skill {name} in {path}",
+    "text": "Навык {name} в {path}"
+  },
+  "trust.label": {
+    "of": "Trust in the folder",
+    "text": "Доверие к папке"
+  },
+  "trust.not_checked": {
+    "of": "Not checked",
+    "text": "Не проверено"
+  },
+  "trust.outside": {
+    "of": "→ outside the repository",
+    "text": "→ за пределами репозитория"
+  },
+  "trust.question": {
+    "of": "Do you trust this folder?",
+    "text": "Доверяете ли вы этой папке?"
+  },
+  "trust.reading": {
+    "of": "Reading what the agent finds there…",
+    "text": "Читаю, что агент находит там…"
+  },
+  "trust.show": {
+    "of": "Show the question",
+    "text": "Показать вопрос"
+  },
+  "trust.unchanged": {
+    "of": {
+      "by": "items",
+      "one": "{items} item is as you trusted before.",
+      "other": "{items} items are as you trusted before."
+    },
+    "text": {
+      "by": "items",
+      "one": "{items} элемент такой же, каким вы ему доверяли раньше.",
+      "few": "{items} элемента такие же, какими вы им доверяли раньше.",
+      "many": "{items} элементов такие же, какими вы им доверяли раньше."
+    }
+  },
+  "trust.unchecked": {
+    "of": "Not checked: scripts, imports and files that these refer to, instructions in subfolders, Git hooks and build scripts. The agent may run them.",
+    "text": "Не проверено: скрипты, импорты и файлы, на которые всё это ссылается, инструкции во вложенных папках, хуки Git и скрипты сборки. Агент может их запускать."
+  },
   "voice.button.dictate": "Диктовать",
   "voice.button.finish": "Закончить запись",
   "voice.button.turn_off": "Выключить микрофон",

@@ -44,7 +44,7 @@ export class ComposerWidget extends Widget {
     this.guard = guard;
     this.dictation = dictation;
     this.question.dataset["role"] = "trust";
-    this.question.setAttribute("aria-label", "Trust in the folder");
+    this.question.setAttribute("aria-label", this.texts.say("trust.label"));
     const { form, input, send, stop, voice, dictated } = this;
     form.dataset["role"] = "chat";
     // UI-18: several lines; autocomplete off keeps the browser from restoring the text after a reload.
@@ -199,7 +199,7 @@ export class ComposerWidget extends Widget {
       this.scrolled.fill([], this.texts.say("more-below"));
     } else if (this.declined) {
       this.scrolled.fill(
-        declinedElements(doc, () => this.decline(false)),
+        declinedElements(doc, this.texts, () => this.decline(false)),
         this.texts.say("more-below"),
       );
     } else {
