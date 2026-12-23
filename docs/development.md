@@ -25,7 +25,9 @@ This one command builds and checks the whole repository:
 - fails if a runtime or production dependency uses a license outside the allow-list
   ([ADR-0005](adr/0005-license-policy.md)).
 
-CI runs the same command on every pull request.
+CI runs the same command on every pull request. A pull request that changes only Markdown, `LICENSE`,
+`.gitignore` or `mvnw.cmd` skips it, unless one of the files is `specs/client-ui.md`, which a test of the
+client reads.
 
 ## Run the service
 

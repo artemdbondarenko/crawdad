@@ -13,8 +13,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether anything the build reads changed. A skipped build counts as passed for the required check.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.files.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Decide whether to build
+        id: files
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A push that starts a branch has no commit before it: build.
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$(git merge-base "$BASE" "$HEAD")" "$HEAD")
+          printf '%s\n' "$changed"
+          # Markdown, the license, .gitignore and the Windows wrapper of Maven are not read by the build. Markdown
+          # that a test reads still builds: clients/desktop/src/layout/format.test.ts reads specs/client-ui.md.
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '\.md$|^(LICENSE|\.gitignore|mvnw\.cmd)$' \
+              && ! printf '%s\n' "$changed" | grep -qxF 'specs/client-ui.md'; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: build
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
