@@ -49,9 +49,6 @@ export type {
 } from "./generated/protocol";
 
 export {
-  BUSY_NOTICE,
-  FIRST_TEXT_LOST,
-  NOTES,
   ServiceConnection,
   browserSocket,
   serviceUrl,

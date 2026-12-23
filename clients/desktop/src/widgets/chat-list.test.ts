@@ -273,7 +273,7 @@ describe("the place in the conversation", () => {
     expect(main.scrollTop).toBe(1040);
 
     // What comes below changes nothing.
-    const below = { kind: "notice", text: "4" } as const;
+    const below = { kind: "notice", notice: "no_client" } as const;
     connection.change({ entries: [user("1"), user("2"), user("3"), below], hasOlder: true });
     expect(main.scrollTop).toBe(1040);
   });

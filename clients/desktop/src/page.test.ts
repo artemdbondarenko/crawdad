@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatRegistry,
-  NOTES,
   type Conversation,
   type ConversationEntry,
   type PairResponse,
@@ -341,7 +340,7 @@ describe("the page with the built-in layout", () => {
       entries: [
         { kind: "user", text: "# Mine\n\n**mine**" },
         { kind: "agent", id: "m1", text: "# Plan\n\n**bold**", items: [], complete: true },
-        { kind: "notice", text: "**note**" },
+        { kind: "notice", notice: "mode_agent", mode: "**note**" },
         { kind: "error", text: "**wrong**" },
       ],
     });
@@ -354,7 +353,7 @@ describe("the page with the built-in layout", () => {
     expect(mine.querySelector("p > strong")?.textContent).toBe("mine");
     // UI-11: notices and errors stay text.
     expect(messages().slice(2)).toEqual([
-      { kind: "notice", text: "**note**" },
+      { kind: "notice", text: "Mode: **note**, as the owner chose in the request above." },
       { kind: "error", text: "**wrong**" },
     ]);
     const built = "[data-kind=notice] *, [data-kind=error] *";
@@ -502,7 +501,7 @@ describe("the page with the built-in layout", () => {
       state: "connected",
       entries: [
         { kind: "user", text: "hi" },
-        { kind: "notice", text: NOTES.context_lost },
+        { kind: "notice", notice: "context_lost" },
       ],
     });
 
@@ -710,7 +709,7 @@ describe("the page with the built-in layout", () => {
       entries: [
         { kind: "user", text: "hi" },
         { kind: "agent", id: "m1", text: "You said: hi", items: [], complete: true },
-        { kind: "notice", text: NOTES.context_lost },
+        { kind: "notice", notice: "context_lost" },
         { kind: "error", text: "Something failed" },
       ],
     });
@@ -731,7 +730,7 @@ describe("the page with the built-in layout", () => {
     expect(messages().map((message) => message.text)).toEqual([
       "hi",
       "You said: hi",
-      NOTES.context_lost,
+      "The agent does not remember the messages above.",
       "Something failed",
     ]);
   });
@@ -1089,6 +1088,31 @@ describe("tool calls, requests and Stop", () => {
     expect(() => ruleFor('[data-role="request-size"][data-cut]')).not.toThrow();
   });
 
+  it("UI-14, UI-11: a title cannot pass for a status, nor turn the text around", () => {
+    const title = "ls — done\u202e";
+    connection.change({ entries: [answer([{ ...runningTool, title }])] });
+
+    const line = find<HTMLElement>("[data-role=tool]");
+    expect(line.textContent).toBe("ls — done⟨RLO⟩ — running");
+    expect(line.querySelectorAll("[data-role=tool-status]")).toHaveLength(1);
+    expect(line.querySelector("[data-role=tool-status]")?.textContent).toBe("running");
+    expect(line.querySelector("[data-role=direction]")?.textContent).toBe("⟨RLO⟩");
+  });
+
+  it("UI-33, UI-11: the names in a notice about the mode are text with marks", () => {
+    connection.change({
+      entries: [
+        { kind: "notice", notice: "mode_owner", mode: "A\u202e", device: "{mode} <b>x</b>" },
+        { kind: "notice", notice: "mode_reset", mode: "Ask" },
+      ],
+    });
+
+    expect(messages().map(({ text }) => text)).toEqual([
+      "Mode: A⟨RLO⟩, set from {mode} <b>x</b>.",
+      "Mode: Ask: free modes were reset when a device was unpaired.",
+    ]);
+  });
+
   it("UI-14: shows the tool call before the text of its answer, updated as its status changes", () => {
     connection.change({
       entries: [answer([{ ...runningTool, status: "done" }], { text: "You said: hello" })],
@@ -1097,6 +1121,7 @@ describe("tool calls, requests and Stop", () => {
     expect(entryText(find<HTMLElement>("[data-kind=agent]"))).toBe(
       "echo hello — doneYou said: hello",
     );
+    expect(find<HTMLElement>("[data-role=tool-status]").textContent).toBe("done");
     expect(root.querySelectorAll("[data-role=tool]")).toHaveLength(1);
   });
 

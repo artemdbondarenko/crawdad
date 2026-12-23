@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  BUSY_NOTICE,
-  FIRST_TEXT_LOST,
   ServiceConnection,
   browserSocket,
   serviceUrl,
@@ -332,7 +330,7 @@ describe("ServiceConnection", () => {
 
     expect(connection.conversation.entries).toEqual([
       { kind: "user", text: "hello" },
-      { kind: "error", text: FIRST_TEXT_LOST },
+      { kind: "error", problem: "first_text_lost" },
     ]);
     expect(connection.conversation.canSend).toBe(true);
     expect(socket.sent).toHaveLength(1);
@@ -344,7 +342,7 @@ describe("ServiceConnection", () => {
 
     socket.receive({ type: "session.busy", session_id: "s1" });
 
-    expect(connection.conversation.entries).toEqual([{ kind: "notice", text: BUSY_NOTICE }]);
+    expect(connection.conversation.entries).toEqual([{ kind: "notice", notice: "elsewhere" }]);
     expect(connection.conversation.returned).toEqual({ id: 1, text: "hi" });
     expect(connection.conversation.canSend).toBe(true);
   });
@@ -463,7 +461,7 @@ describe("ServiceConnection", () => {
     socket.receiveRaw("{not json");
 
     expect(connection.conversation.entries).toEqual([
-      { kind: "error", text: "The service sent a message the client cannot read" },
+      { kind: "error", problem: "unreadable_message" },
     ]);
   });
 
@@ -675,7 +673,7 @@ describe("ServiceConnection with device keys", () => {
         complete: false,
         interrupted: true,
       },
-      { kind: "notice", text: "The answer was interrupted when the service stopped." },
+      { kind: "notice", notice: "interrupted" },
     ]);
     expect(connection.conversation.canSend).toBe(true);
     connection.send("again");
@@ -1535,10 +1533,10 @@ describe("the mode of the chat", () => {
     );
 
     expect(connection.conversation.entries).toEqual([
-      { kind: "notice", text: "Mode: Sandbox, set from laptop." },
-      { kind: "notice", text: "Mode: Sandbox, as the owner chose in the request above." },
-      { kind: "notice", text: "Mode: Ask: free modes were reset when a device was unpaired." },
-      { kind: "notice", text: "Mode: gone: free modes were reset when a device was unpaired." },
+      { kind: "notice", notice: "mode_owner", mode: "Sandbox", device: "laptop" },
+      { kind: "notice", notice: "mode_agent", mode: "Sandbox" },
+      { kind: "notice", notice: "mode_reset", mode: "Ask" },
+      { kind: "notice", notice: "mode_reset", mode: "gone" },
       { kind: "user", text: "hi" },
     ]);
     expect(connection.conversation.canSend).toBe(false);
@@ -1593,12 +1591,12 @@ describe("the timeline of the chat", () => {
     );
 
     expect(connection.conversation.entries).toEqual([
-      { kind: "notice", text: "The agent does not remember the messages above." },
+      { kind: "notice", notice: "context_lost" },
       { kind: "agent", id: "m1", text: "one, two", items: [], complete: true },
       { kind: "agent", id: "m3", text: "x", items: [], complete: true, stopped: true },
-      { kind: "notice", text: "Stopped: no client was connected." },
+      { kind: "notice", notice: "no_client" },
       { kind: "agent", id: "m4", text: "y", items: [], complete: false, interrupted: true },
-      { kind: "notice", text: "Stopped: the device that started it was unpaired." },
+      { kind: "notice", notice: "device_revoked" },
     ]);
   });
 
@@ -1971,7 +1969,7 @@ describe("several chats", () => {
   const user = (text: string): TimelineEntry => ({ entry: "user", text, at: text + AT });
   const texts = (connection: ServiceConnection): string[] =>
     connection.conversation.entries.map((entry) =>
-      entry.kind === "agent" ? entry.id : entry.text,
+      entry.kind === "agent" ? entry.id : "text" in entry ? entry.text : entry.kind,
     );
 
   /** The chat `s1` is shown, and the list has `s2` too. */
@@ -2173,7 +2171,11 @@ describe("several chats", () => {
       socket.sent.filter((message) => (message as { type: string }).type === "session.history");
     const shown = (connection: ServiceConnection) =>
       connection.conversation.entries.map((entry) =>
-        entry.kind === "agent" ? [entry.text, entry.beginningMissing ?? false] : entry.text,
+        entry.kind === "agent"
+          ? [entry.text, entry.beginningMissing ?? false]
+          : "text" in entry
+            ? entry.text
+            : entry.kind,
       );
 
     async function opening(state: SessionSummary["state"] = "idle"): Promise<Parts> {

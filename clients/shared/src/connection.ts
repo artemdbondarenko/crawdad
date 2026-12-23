@@ -150,25 +150,25 @@ export type ConversationEntry =
       /** `text` may begin in the middle: the pages with its beginning are asked for and not here yet (`UI-50`). */
       beginningMissing?: true;
     }
+  /** What the service answered, in its words. */
   | { kind: "error"; text: string }
-  | { kind: "notice"; text: string };
+  /** What the client found itself. */
+  | { kind: "error"; problem: ClientProblem }
+  | { kind: "notice"; notice: NoteEntry["note"] | "elsewhere" }
+  | ModeNotice;
+
+/**
+ * What went wrong without an answer of the service: the connection went before the first text of a new chat was
+ * answered, or a message could not be read.
+ */
+export type ClientProblem = "first_text_lost" | "unreadable_message";
+
+/** A change of the mode, by its label, and who made it (`UI-33`). */
+export type ModeNotice =
+  | { kind: "notice"; notice: "mode_owner"; mode: string; device: string }
+  | { kind: "notice"; notice: "mode_agent" | "mode_reset"; mode: string };
 
 type AgentEntry = Extract<ConversationEntry, { kind: "agent" }>;
-
-/** What a note of the timeline says (`UI-24`). */
-export const NOTES: Readonly<Record<NoteEntry["note"], string>> = {
-  context_lost: "The agent does not remember the messages above.",
-  interrupted: "The answer was interrupted when the service stopped.",
-  no_client: "Stopped: no client was connected.",
-  device_revoked: "Stopped: the device that started it was unpaired.",
-};
-
-/** Shown when the session of the chat is held by another program (`UI-26`). */
-export const BUSY_NOTICE = "This chat is open elsewhere. The text was not sent.";
-
-/** Shown when the connection went before the service had answered the first text of a new chat. */
-export const FIRST_TEXT_LOST =
-  "The connection was lost before the service answered. The text may not have been sent.";
 
 /** The modes of the agent and the one of the chat (`UI-27`, `UI-28`). */
 export interface ChatMode {
@@ -706,7 +706,7 @@ export class ServiceConnection {
     if (this.pairingRequest && this.pairingRequest.state !== "closed")
       this.pairingRequest = undefined;
     if (this.chat.draftId !== undefined) {
-      this.chat.entries.push({ kind: "error", text: FIRST_TEXT_LOST });
+      this.chat.entries.push({ kind: "error", problem: "first_text_lost" });
       this.chat.draftId = undefined;
     }
     this.leftDrafts.clear();
@@ -752,10 +752,7 @@ export class ServiceConnection {
     try {
       message = JSON.parse(data) as ProtocolMessage;
     } catch {
-      this.chat.entries.push({
-        kind: "error",
-        text: "The service sent a message the client cannot read",
-      });
+      this.chat.entries.push({ kind: "error", problem: "unreadable_message" });
       this.changed();
       return;
     }
@@ -786,7 +783,7 @@ export class ServiceConnection {
       case "session.busy":
         if (message.session_id !== this.chat.sessionId) return;
         this.takeBackText();
-        this.chat.entries.push({ kind: "notice", text: BUSY_NOTICE });
+        this.chat.entries.push({ kind: "notice", notice: "elsewhere" });
         break;
       case "settings.changed":
         this.newChatModeId = message.new_chat_mode;
@@ -1284,16 +1281,15 @@ function fromTimeline(
         break;
       }
       case "note":
-        entries.push({ kind: "notice", text: NOTES[part.note] });
+        entries.push({ kind: "notice", notice: part.note });
         break;
       case "mode": {
-        const label = modes.find((mode) => mode.id === part.mode_id)?.label ?? part.mode_id;
-        const how = {
-          owner: `, set from ${part.device}.`,
-          agent: ", as the owner chose in the request above.",
-          reset: ": free modes were reset when a device was unpaired.",
-        }[part.by];
-        entries.push({ kind: "notice", text: `Mode: ${label}${how}` });
+        const mode = modes.find(({ id }) => id === part.mode_id)?.label ?? part.mode_id;
+        entries.push(
+          part.by === "owner"
+            ? { kind: "notice", notice: "mode_owner", mode, device: part.device ?? "" }
+            : { kind: "notice", notice: part.by === "agent" ? "mode_agent" : "mode_reset", mode },
+        );
         break;
       }
     }

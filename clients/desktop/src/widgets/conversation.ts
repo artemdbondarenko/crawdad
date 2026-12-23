@@ -6,24 +6,17 @@ import {
   type Conversation,
   type ConversationEntry,
   type Mode,
+  type Texts,
 } from "@crawdad/shared";
-import { CUT_LINE, detailsPieces, sizeLine, sizeOf, titlePieces, withoutCut } from "../details";
+import { CUT_LINE, detailsPieces, sizeLine, sizeOf, withoutCut } from "../details";
 import { browserTools, type CodeTools, type TextEnd } from "../code-block";
 import { ShownBlocks } from "../markdown";
 import { align, place, same, setText } from "../place";
-import { mark, pieceNodes } from "./marks";
+import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
 import { EndOfScroll, scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
-
-/** UI-19: the label each entry starts with; it comes from the kind of the entry, never from its text. */
-const KIND_LABELS: Record<ConversationEntry["kind"], string> = {
-  user: "You",
-  agent: "Agent",
-  notice: "Notice",
-  error: "Error",
-};
 
 /** What the requests of an answer need besides themselves: the modes, and how an option is chosen. */
 interface Choices {
@@ -74,7 +67,7 @@ export class ConversationWidget extends Widget {
     this.older.type = "button";
     this.older.hidden = true;
     this.older.dataset["role"] = "older";
-    this.older.textContent = "Earlier messages";
+    this.older.textContent = this.texts.say("conversation.older");
     this.older.addEventListener("click", () => connection.loadOlder());
     const view = this.ownerDocument.defaultView;
     if (view && "IntersectionObserver" in view) {
@@ -198,7 +191,8 @@ export class ConversationWidget extends Widget {
     );
     this.entries = entries.map((entry, index) => {
       const known = this.entries[was[index] ?? -1];
-      const view = known?.view ?? new EntryView(this.ownerDocument, entry.kind, this.tools);
+      const view =
+        known?.view ?? new EntryView(this.ownerDocument, this.texts, entry.kind, this.tools);
       view.update(entry, markdownVersion, choices);
       return { key: keys[index] ?? "", view };
     });
@@ -254,9 +248,9 @@ function firstKey(entries: readonly ConversationEntry[]): string | undefined {
   return first && entryKey(first);
 }
 
-/** Tells an entry from others while its chat is shown; entries of equal text have equal keys. */
+/** Tells an entry from others while its chat is shown; equal entries have equal keys. */
 function entryKey(entry: ConversationEntry): string {
-  return entry.kind === "agent" ? `agent ${entry.id}` : `${entry.kind} ${entry.text}`;
+  return entry.kind === "agent" ? `agent ${entry.id}` : JSON.stringify(entry);
 }
 
 /**
@@ -306,8 +300,6 @@ interface ShownItem {
   readonly element: HTMLElement;
 }
 
-const LOADING_LINE = "Loading the beginning of this answer…";
-
 /**
  * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
  * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection, as
@@ -319,6 +311,8 @@ class EntryView {
   private readonly label: HTMLElement;
   private readonly text: ShownText;
   private readonly loading: HTMLElement;
+  /** What a notice or an error says. */
+  private words: Node[] | undefined;
   private items: ShownItem[] = [];
   /** How the answer ended, as its mark says, and the nodes of the mark. */
   private ending: "interrupted" | "stopped" | undefined;
@@ -326,21 +320,26 @@ class EntryView {
 
   constructor(
     private readonly doc: Document,
+    private readonly texts: Texts,
     kind: ConversationEntry["kind"],
     tools: CodeTools,
   ) {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
-    this.label = mark(doc, "kind-label", KIND_LABELS[kind]);
+    this.label = mark(doc, "kind-label", texts.say(`conversation.${kind}`));
     this.text = new ShownText(doc, tools);
-    this.loading = mark(doc, "answer-loading", LOADING_LINE);
+    this.loading = mark(doc, "answer-loading", texts.say("conversation.loading"));
   }
 
   update(entry: ConversationEntry, version: string | undefined, choices: Choices): void {
-    const rendered = entry.kind === "user" || entry.kind === "agent";
     const loading = entry.kind === "agent" && entry.beginningMissing === true;
     // UI-50: a part of a text may read quite unlike the whole, so it is not shown.
-    if (!loading) this.text.update(entry.text, rendered ? version : undefined, textEnd(entry));
+    if (entry.kind === "notice" || entry.kind === "error") {
+      // Such an entry never changes; another one has a view of its own.
+      this.words ??= wordsOf(this.doc, this.texts, entry);
+    } else if (!loading) {
+      this.text.update(entry.text, version, textEnd(entry));
+    }
     if (entry.kind === "agent") {
       this.showItems(entry.items, choices);
       // UI-9: cut off by a lost connection, it is no longer shown as still arriving. UI-15: the owner stopped it.
@@ -350,7 +349,7 @@ class EntryView {
     place(this.element, [
       this.label,
       ...this.items.map(({ element }) => element),
-      ...(loading ? [this.loading] : this.text.nodes),
+      ...(loading ? [this.loading] : (this.words ?? this.text.nodes)),
       ...this.endingNodes,
     ]);
   }
@@ -367,7 +366,7 @@ class EntryView {
       const from = [part, ...choicesFor(part, choices)];
       const known = this.items[was[index] ?? -1];
       if (known && same(known.from, from)) return known;
-      const element = answerItemElement(this.doc, part, choices);
+      const element = answerItemElement(this.doc, this.texts, part, choices);
       return { key: keys[index] ?? "", from, element };
     });
   }
@@ -377,9 +376,34 @@ class EntryView {
     this.ending = ending;
     this.element.toggleAttribute("data-interrupted", ending === "interrupted");
     this.element.toggleAttribute("data-stopped", ending === "stopped");
-    const word = ending === "interrupted" ? "Interrupted" : "Stopped";
-    this.endingNodes = ending ? [this.doc.createTextNode(" "), mark(this.doc, ending, word)] : [];
+    this.endingNodes = ending
+      ? [
+          this.doc.createTextNode(" "),
+          mark(this.doc, ending, this.texts.say(`conversation.${ending}`)),
+        ]
+      : [];
   }
+}
+
+/** A notice or an error in words; the names in it are text with marks (`UI-11`). */
+function wordsOf(
+  doc: Document,
+  texts: Texts,
+  entry: Extract<ConversationEntry, { kind: "notice" | "error" }>,
+): Node[] {
+  if (entry.kind === "error") {
+    return [
+      doc.createTextNode("text" in entry ? entry.text : texts.say(`problem.${entry.problem}`)),
+    ];
+  }
+  if (!("mode" in entry)) return [doc.createTextNode(texts.say(`notice.${entry.notice}`))];
+  const mode = nameNodes(doc, entry.mode);
+  return phraseNodes(
+    doc,
+    entry.notice === "mode_owner"
+      ? texts.compose("notice.mode_owner", { mode, device: nameNodes(doc, entry.device) })
+      : texts.compose(`notice.${entry.notice}`, { mode }),
+  );
 }
 
 function textEnd(entry: ConversationEntry): TextEnd {
@@ -398,18 +422,27 @@ function choicesFor(part: AnswerItem, { modes, confirming }: Choices): unknown[]
 }
 
 /**
- * A tool call is one line, "title — status" (`UI-14`). A request shows the size of its details, its
+ * A tool call is one line with its title and, in an element of its own, its status (`UI-14`). A request shows the size of its details, its
  * title, all of its details with runs and direction characters as marks, then one button per option
  * (`UI-12`); allowing buttons and declining ones differ by `data-option-kind`. Once the request is answered or
  * closed, all its buttons are disabled and the chosen one is marked (`UI-13`).
  */
-function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): HTMLElement {
+function answerItemElement(
+  doc: Document,
+  texts: Texts,
+  part: AnswerItem,
+  choices: Choices,
+): HTMLElement {
   if (part.kind === "tool") {
     const line = doc.createElement("div");
     line.dataset["role"] = "tool";
     line.dataset["toolKind"] = part.toolKind;
     line.dataset["status"] = part.status;
-    line.textContent = `${part.title} — ${part.status}`;
+    line.append(
+      ...nameNodes(doc, part.title),
+      " — ",
+      mark(doc, "tool-status", texts.say(`tool.${part.status}`)),
+    );
     return line;
   }
   const box = doc.createElement("section");
@@ -426,7 +459,7 @@ function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): H
 
   const title = doc.createElement("p");
   title.dataset["role"] = "request-title";
-  title.append(...pieceNodes(doc, titlePieces(part.title)));
+  title.append(...nameNodes(doc, part.title));
   box.append(title);
 
   if (part.details !== "") {
@@ -444,7 +477,7 @@ function answerItemElement(doc: Document, part: AnswerItem, choices: Choices): H
     choice.type = "button";
     choice.dataset["option"] = option.id;
     choice.dataset["optionKind"] = option.kind;
-    choice.textContent = option.label;
+    choice.append(...nameNodes(doc, option.label));
     choice.disabled = part.state !== "open";
     if (part.chosenOptionId === option.id) {
       choice.dataset["chosen"] = "";

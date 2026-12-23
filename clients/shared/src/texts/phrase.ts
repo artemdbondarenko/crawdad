@@ -50,9 +50,12 @@ type NumberIn<Part> = Part extends { readonly by: infer Name extends string } ? 
 type NumbersOf<P> = NumberIn<Parts<P>>;
 type Names<P> = Places<Extract<Parts<P>, string>>;
 
-/** The values a phrase needs, by name; the compiler finds a call that lacks one. */
-export type Values<P> = Readonly<
-  Record<NumbersOf<P>, number> & Record<Exclude<Names<P>, NumbersOf<P>>, Value>
+/**
+ * The values a phrase needs, by name; the compiler finds a call that lacks one. `T` is what a value may be besides
+ * text and numbers.
+ */
+export type Values<P, T = never> = Readonly<
+  Record<NumbersOf<P>, number> & Record<Exclude<Names<P>, NumbersOf<P>>, Value | T>
 >;
 
 /** Nothing for a phrase without places, so that a plain label needs no empty object. */
@@ -65,7 +68,20 @@ export function placesOf(text: string): string[] {
   return Array.from(text.matchAll(PLACE), ([, name = ""]) => name);
 }
 
-/** Puts `values` into the places. It goes over the text once, so a place inside a value stays text (`LANG-11`). */
-export function fillPlaces(text: string, write: (name: string) => string | undefined): string {
-  return text.replace(PLACE, (place, name: string) => write(name) ?? place);
+/**
+ * The parts of a text in order: its own words, and what `write` puts into each place. It goes over the text once, so a
+ * place inside a value stays text (`LANG-11`).
+ */
+export function fillPlaces<T>(
+  text: string,
+  write: (name: string) => string | T | undefined,
+): (string | T)[] {
+  const parts: (string | T)[] = [];
+  let from = 0;
+  for (const place of text.matchAll(PLACE)) {
+    parts.push(text.slice(from, place.index), write(place[1] ?? "") ?? place[0]);
+    from = place.index + place[0].length;
+  }
+  parts.push(text.slice(from));
+  return parts.filter((part) => part !== "");
 }
