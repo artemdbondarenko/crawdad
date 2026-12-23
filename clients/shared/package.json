@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./texts": "./src/texts/index.ts",
     "./test-language": "./src/texts/test-language.ts"
   },
   "scripts": {

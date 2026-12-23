@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { App, BrowserWindow, Session, WebContents } from "electron";
+import { textsOf } from "@crawdad/shared/texts";
 import { describe, expect, it, vi } from "vitest";
 import type { PortOwner } from "./port-owner.ts";
 import type { Presses } from "./press.ts";
@@ -319,7 +320,7 @@ describe("openPage", () => {
     const contents = Object.assign(new EventEmitter(), { loadURL });
     const notice = { show: vi.fn(), hide: vi.fn() };
     const schedule = vi.fn();
-    openPage(contents as unknown as WebContents, service, notice, schedule);
+    openPage(contents as unknown as WebContents, service, notice, textsOf("en"), schedule);
     const fail = (code: number, name: string, isMainFrame = true): void => {
       contents.emit("did-fail-load", event(), code, name, LOOPBACK, isMainFrame);
     };

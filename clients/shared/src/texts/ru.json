@@ -1,4 +1,62 @@
 {
+  "app.address.argument": "Адрес «{address}» из аргумента {argument} использовать нельзя.",
+  "app.address.file": "Адрес «{address}» из поля {field} в файле {file} использовать нельзя.",
+  "app.address.http_not_local": "По http можно открыть только 127.0.0.1 с портом.",
+  "app.address.invalid": "Имя или порт в нём записаны неправильно.",
+  "app.address.more_after_port": "После порта в нём ничего быть не должно.",
+  "app.address.not_web": "Это не адрес http или https.",
+  "app.address.use": "Укажите http://127.0.0.1:<порт> или https://<имя>:<порт>.",
+  "app.address.user": "В нём не должно быть имени пользователя или пароля.",
+  "app.build_again": "Пора собрать Crawdad заново",
+  "app.build_again.detail": "{date} была сделана эта сборка Crawdad. Её браузерный движок, Electron {version}, сам не получает исправлений безопасности. Обновите Electron в репозитории и соберите приложение заново, а на Ubuntu ещё и установите его заново.",
+  "app.cannot_open": "Не удалось открыть {address}",
+  "app.cannot_open_app": "Не удалось открыть Crawdad",
+  "app.failure.certificate": {
+    "of": "The certificate of the service is not accepted ({error}). Nothing was sent to it.",
+    "text": "Сертификат сервиса не принят ({error}). Сервису ничего не отправлено."
+  },
+  "app.failure.leads_away": "То, что там отвечает, ведёт на другой адрес, значит, это не сервис Crawdad.",
+  "app.failure.other_user": {
+    "of": "The port is used by a program of another user. Nothing was sent to it.",
+    "text": "Порт занят программой другого пользователя. Ей ничего не отправлено."
+  },
+  "app.failure.unknown_user": {
+    "of": "The system does not tell whose program uses the port. Nothing was sent to it.",
+    "text": "Система не сообщает, чья программа заняла порт. Ей ничего не отправлено."
+  },
+  "app.failure.unreachable": "Не удалось связаться с сервисом.",
+  "app.failure.unreachable_error": "Не удалось связаться с сервисом ({error}).",
+  "app.keeps_trying": "Crawdad продолжает попытки.",
+  "app.menu.copy": "Копировать",
+  "app.menu.cut": "Вырезать",
+  "app.menu.edit": "Правка",
+  "app.menu.paste": "Вставить",
+  "app.menu.quit": "Завершить Crawdad",
+  "app.menu.select_all": "Выделить всё",
+  "app.refused.certificates": {
+    "of": "Crawdad does not start with the option {option}: it turns off the check of certificates.",
+    "text": "Crawdad не запускается с параметром {option}: он отключает проверку сертификатов."
+  },
+  "app.refused.debugging": {
+    "of": "Crawdad does not start with the option {option}: it opens a debugging port.",
+    "text": "Crawdad не запускается с параметром {option}: он открывает порт отладки."
+  },
+  "app.refused.names": {
+    "of": "Crawdad does not start with the option {option}: it sends names to other addresses.",
+    "text": "Crawdad не запускается с параметром {option}: он направляет имена на другие адреса."
+  },
+  "app.refused.sandbox": {
+    "of": "Crawdad does not start with the option {option}: it turns off the sandbox.",
+    "text": "Crawdad не запускается с параметром {option}: он отключает песочницу."
+  },
+  "app.refused.sites": {
+    "of": "Crawdad does not start with the option {option}: it turns off the rules between sites.",
+    "text": "Crawdad не запускается с параметром {option}: он отключает правила между сайтами."
+  },
+  "app.settings.not_object": "В файле настроек {file} должен быть объект JSON.",
+  "app.settings.not_text": "Поле {field} в файле {file} должно быть текстом.",
+  "app.settings.unreadable": "Не удалось прочитать файл настроек {file}: {error}",
+  "app.start_again": "Когда исправите это, запустите Crawdad ещё раз.",
   "chat.new": "Новый чат",
   "more-below": "Ниже есть ещё ↓",
   "status.connecting": "Подключение…",

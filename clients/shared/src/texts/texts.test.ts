@@ -67,6 +67,11 @@ describe("the texts of a language", () => {
     expect(plainSpaces(russian.time(at))).toBe("23:05:07");
   });
 
+  it("LANG-6: a day is the same day in every time zone", () => {
+    expect(textsOf("ru", "ru-RU").day("2026-12-20")).toBe("20 декабря 2026 г.");
+    expect(textsOf("en", "en-US").day("2026-12-20")).toBe("December 20, 2026");
+  });
+
   it("LANG-6: a number that is a name is passed as text and stays as it is", () => {
     expect(english.say("name", { device: "Phone", address: "port 18080" })).toContain("18080");
   });

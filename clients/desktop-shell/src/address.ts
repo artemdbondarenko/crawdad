@@ -1,5 +1,7 @@
 /** An address of the service, or why a text is not one. */
-export type ParsedAddress = { url: string } | { problem: string };
+export type ParsedAddress = { url: string } | { problem: AddressProblem };
+
+export type AddressProblem = "http_not_local" | "invalid" | "more_after_port" | "not_web" | "user";
 
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/i;
 const NETWORK = /^https:\/\/[^\s/?#@:\\[\]%]+(:\d{1,5})?\/?$/i;
@@ -14,24 +16,24 @@ export function parseAddress(text: string): ParsedAddress {
     if (url && url.port !== "0") {
       return { url: url.href };
     }
-    return { problem: "its name or port is not valid" };
+    return { problem: "invalid" };
   }
   return { problem: whatIsWrong(text) };
 }
 
-function whatIsWrong(text: string): string {
+function whatIsWrong(text: string): AddressProblem {
   const url = URL.canParse(text) ? new URL(text) : undefined;
   if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) {
-    return "it is not an http or https address";
+    return "not_web";
   }
   if (url.username || url.password) {
-    return "it must not have a user name or a password";
+    return "user";
   }
   if (url.pathname !== "/" || /[?#]/.test(text)) {
-    return "it must not have anything after the port";
+    return "more_after_port";
   }
   if (url.protocol === "http:") {
-    return "over http only 127.0.0.1 with a port is allowed";
+    return "http_not_local";
   }
-  return "its name or port is not valid";
+  return "invalid";
 }

@@ -209,6 +209,9 @@ importers:
 
   desktop-shell:
     devDependencies:
+      '@crawdad/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@electron/fuses':
         specifier: 2.1.3
         version: 2.1.3

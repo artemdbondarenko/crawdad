@@ -1,3 +1,4 @@
+import type { Texts } from "@crawdad/shared/texts";
 import type {
   App,
   BrowserWindow,
@@ -9,6 +10,7 @@ import { explainFailure, LEADS_AWAY } from "./failure.ts";
 import { Opener } from "./opener.ts";
 import type { PortOwner } from "./port-owner.ts";
 import type { Presses } from "./press.ts";
+import { failureWords } from "./words.ts";
 import { asksToListen, externalAddress, isOnService, mayUse } from "./rules.ts";
 
 /** The window gives the page nothing but the engine (APP-11). */
@@ -64,6 +66,7 @@ export function openPage(
   contents: WebContents,
   service: Service,
   notice: Notice,
+  texts: Texts,
   schedule: (run: () => void, milliseconds: number) => void,
 ): void {
   const load = (): void => {
@@ -72,9 +75,11 @@ export function openPage(
   };
   const opener = new Opener({
     load,
-    show: ({ reason, retry }) => {
-      const next = retry ? "Crawdad keeps trying." : "Start Crawdad again once this is fixed.";
-      notice.show(`Cannot open ${service.url}`, [reason, next]);
+    show: (failure) => {
+      notice.show(
+        texts.say("app.cannot_open", { address: service.url }),
+        failureWords(texts, failure),
+      );
     },
     hide: notice.hide,
     schedule,

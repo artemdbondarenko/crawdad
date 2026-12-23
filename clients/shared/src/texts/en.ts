@@ -6,6 +6,60 @@ import type { EnglishTable } from "./phrase";
  * (`LANG-14`). A phrase by which the owner allows or trusts something is written as `{ decides: "…" }` (`LANG-9`).
  */
 export const ENGLISH = {
+  "app.address.argument": 'The address "{address}" from the argument {argument} cannot be used.',
+  "app.address.file": 'The address "{address}" from the field {field} in {file} cannot be used.',
+  "app.address.http_not_local": "Over http only 127.0.0.1 with a port is allowed.",
+  "app.address.invalid": "Its name or port is not valid.",
+  "app.address.more_after_port": "It must not have anything after the port.",
+  "app.address.not_web": "It is not an http or https address.",
+  "app.address.use": "Use http://127.0.0.1:<port> or https://<name>:<port>.",
+  "app.address.user": "It must not have a user name or a password.",
+  "app.build_again": "Time to build Crawdad again",
+  "app.build_again.detail":
+    "This build of Crawdad is from {date}. Its browser engine, Electron {version}, does not get security fixes by itself. Update Electron in the repository and build the app again; on Ubuntu, install it again too.",
+  "app.cannot_open": "Cannot open {address}",
+  "app.cannot_open_app": "Cannot open Crawdad",
+  "app.failure.certificate": {
+    decides: "The certificate of the service is not accepted ({error}). Nothing was sent to it.",
+  },
+  "app.failure.leads_away":
+    "What answers there leads to another address, so it is not the service of Crawdad.",
+  "app.failure.other_user": {
+    decides: "The port is used by a program of another user. Nothing was sent to it.",
+  },
+  "app.failure.unknown_user": {
+    decides: "The system does not tell whose program uses the port. Nothing was sent to it.",
+  },
+  "app.failure.unreachable": "The service cannot be reached.",
+  "app.failure.unreachable_error": "The service cannot be reached ({error}).",
+  "app.keeps_trying": "Crawdad keeps trying.",
+  "app.menu.copy": "Copy",
+  "app.menu.cut": "Cut",
+  "app.menu.edit": "Edit",
+  "app.menu.paste": "Paste",
+  "app.menu.quit": "Quit Crawdad",
+  "app.menu.select_all": "Select All",
+  "app.refused.certificates": {
+    decides:
+      "Crawdad does not start with the option {option}: it turns off the check of certificates.",
+  },
+  "app.refused.debugging": {
+    decides: "Crawdad does not start with the option {option}: it opens a debugging port.",
+  },
+  "app.refused.names": {
+    decides: "Crawdad does not start with the option {option}: it sends names to other addresses.",
+  },
+  "app.refused.sandbox": {
+    decides: "Crawdad does not start with the option {option}: it turns off the sandbox.",
+  },
+  "app.refused.sites": {
+    decides:
+      "Crawdad does not start with the option {option}: it turns off the rules between sites.",
+  },
+  "app.settings.not_object": "The settings file {file} must hold a JSON object.",
+  "app.settings.not_text": "The field {field} in {file} must be a text.",
+  "app.settings.unreadable": "Cannot read the settings file {file}: {error}",
+  "app.start_again": "Start Crawdad again once this is fixed.",
   "chat.new": "New chat",
   "more-below": "More below ↓",
   "status.connecting": "Connecting…",

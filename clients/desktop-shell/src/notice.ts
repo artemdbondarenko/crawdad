@@ -11,10 +11,14 @@ export const NOTICE_PREFERENCES: WebPreferences = {
   spellcheck: false,
 };
 
-/** A page with a heading and paragraphs, as a `data:` address. All of it is shown as text. */
-export function noticePage(heading: string, paragraphs: readonly string[]): string {
+/** A page with a heading and paragraphs, in `language`, as a `data:` address. All of it is shown as text. */
+export function noticePage(
+  language: string,
+  heading: string,
+  paragraphs: readonly string[],
+): string {
   const html = `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(language)}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
