@@ -94,7 +94,7 @@
       "type": "object",
       "properties": {
         "path": { "type": "string", "minLength": 1 },
-        "kind": { "enum": ["hook", "mcp_server", "rule", "environment", "settings", "skill", "instructions"] },
+        "kind": { "$ref": "#/$defs/TrustItemKind" },
         "name": { "type": "string", "minLength": 1 },
         "change": { "enum": ["new", "changed", "removed"] },
         "link": { "enum": ["inside", "outside"] },
@@ -105,6 +105,22 @@
       "if": { "required": ["diff"] },
       "then": { "properties": { "kind": { "const": "instructions" }, "change": { "enum": ["new", "changed"] } } },
       "additionalProperties": false
+    },
+    "TrustItemKind": {
+      "description": "What an item of the configuration is.",
+      "enum": ["hook", "mcp_server", "rule", "environment", "settings", "skill", "instructions"]
+    },
+    "ErrorCode": {
+      "description": "What an error is about; the client shows its own text for it.",
+      "enum": [
+        "invalid_message", "unknown_cursor", "unknown_chat", "chat_not_open", "unknown_request",
+        "unknown_option", "cannot_stop", "folder_untrusted", "new_chat_mode_changed", "chat_mode_changed",
+        "too_many_new_chats", "too_many_answers", "chat_not_created", "timeline_unreadable", "text_not_kept",
+        "agent_not_released", "agent_failed", "agent_mode_not_changed", "mode_unavailable",
+        "mode_changes_too_often", "mode_not_saved", "new_chat_mode_not_saved", "device_unpaired",
+        "folder_changed", "folder_replaced", "folder_unreadable", "trust_not_saved",
+        "configuration_unlisted", "configuration_item_too_long", "adapter_message", "pairing_request_closed"
+      ]
     },
     "AdapterName": {
       "description": "The name of the adapter the service runs.",
@@ -864,15 +880,21 @@
         "type": { "const": "error" },
         "session_id": { "$ref": "#/$defs/SessionId" },
         "draft_id": { "$ref": "#/$defs/DraftId" },
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "item_kind": { "$ref": "#/$defs/TrustItemKind" },
         "message": { "type": "string", "minLength": 1 }
       },
-      "required": ["type", "message"],
+      "required": ["type", "code", "message"],
       "not": { "required": ["session_id", "draft_id"] },
+      "if": { "properties": { "code": { "const": "configuration_item_too_long" } } },
+      "then": { "required": ["item_kind"] },
+      "else": { "properties": { "item_kind": false } },
       "additionalProperties": false,
       "examples": [
-        { "type": "error", "session_id": "3f2b9c1e", "message": "Unknown message type: user.typing" },
-        { "type": "error", "draft_id": "5d0c41a7", "message": "Too many new chats; try again in a minute" },
-        { "type": "error", "message": "Not a protocol message" }
+        { "type": "error", "session_id": "3f2b9c1e", "code": "invalid_message", "message": "Unknown message type: user.typing" },
+        { "type": "error", "draft_id": "5d0c41a7", "code": "too_many_new_chats", "message": "Too many new chats; try again in a minute" },
+        { "type": "error", "code": "invalid_message", "message": "Not a protocol message" },
+        { "type": "error", "code": "configuration_item_too_long", "item_kind": "hook", "message": "An item of the kind hook in the configuration has a path or a name too long to show" }
       ]
     }
   }

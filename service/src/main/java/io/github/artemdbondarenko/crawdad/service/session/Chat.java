@@ -5,6 +5,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
@@ -141,10 +142,10 @@ final class Chat {
             client.send(TimelineMessages.page(id, chats.timelines().page(id, underWay, before,
                     TimelineMessages.pageBytes(id))));
         } catch (IllegalArgumentException e) {
-            error(client, "Unknown cursor");
+            error(client, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor");
         } catch (IOException e) {
             LOG.log(Level.WARNING, "The timeline of chat " + LogText.safe(id) + " cannot be read: " + LogText.cause(e));
-            error(client, "The timeline of the chat could not be read");
+            error(client, ErrorCode.TIMELINE_UNREADABLE, "The timeline of the chat could not be read");
         }
     }
 
@@ -154,14 +155,14 @@ final class Chat {
             return true;
         }
         if (!viewers.contains(client)) {
-            error(client, "The chat is not open: " + id);
+            error(client, ErrorCode.CHAT_NOT_OPEN, "The chat is not open: " + id);
             return true;
         }
         return false;
     }
 
-    private void error(ChatClient client, String text) {
-        client.send(new ProtocolMessage.Error(id, text));
+    private void error(ChatClient client, ErrorCode code, String text) {
+        client.send(new ProtocolMessage.Error(id, code, text));
     }
 
     private void tellViewers(ProtocolMessage message) {
@@ -210,7 +211,8 @@ final class Chat {
             }
             if (lettingGo) {
                 // Behind that turn the text would wait without a word, for as long as the agent takes.
-                error(from, "The agent has not let go of the answer that was stopped; send the text again in a moment");
+                error(from, ErrorCode.AGENT_NOT_RELEASED,
+                        "The agent has not let go of the answer that was stopped; send the text again in a moment");
                 return;
             }
         }
@@ -258,7 +260,7 @@ final class Chat {
         if (chats.folder().trusted()) {
             return false;
         }
-        error(from, Chats.UNTRUSTED);
+        error(from, ErrorCode.FOLDER_UNTRUSTED, Chats.UNTRUSTED);
         return true;
     }
 
@@ -280,7 +282,8 @@ final class Chat {
             changes = mode.changes();
         }
         if (!chats.makeRoomFor(this)) {
-            error(from, "Too many chats have an answer under way; send the text again when one has ended");
+            error(from, ErrorCode.TOO_MANY_ANSWERS,
+                    "Too many chats have an answer under way; send the text again when one has ended");
             return false;
         }
         String resumed = null;
@@ -304,7 +307,7 @@ final class Chat {
         } catch (RuntimeException e) {
             chats.limits().releaseLive(this);
             LOG.log(Level.WARNING, "The agent failed to start in session " + LogText.safe(id), e);
-            error(from, "The agent could not answer");
+            error(from, ErrorCode.AGENT_FAILED, "The agent could not answer");
             return false;
         }
         String raised = resumed != null ? resumed : started.id();
@@ -338,7 +341,7 @@ final class Chat {
     /** Has the agent answer one text in the mode of the chat; false when the agent did not get the text. */
     private boolean turn(ChatClient from, String text, String shownMode, Instant at) {
         if (!dropGrants()) {
-            error(from, "The agent could not change its mode; send the text again");
+            error(from, ErrorCode.AGENT_MODE_NOT_CHANGED, "The agent could not change its mode; send the text again");
             return false;
         }
         Answer current;
@@ -352,7 +355,8 @@ final class Chat {
             turnMode = mode.id();
             if (!shownMode.equals(turnMode)) {
                 // Changed after the client sent the text: the owner has not seen the mode it would run in (SES-30).
-                error(from, "The mode of the chat has changed; check it and send the text again");
+                error(from, ErrorCode.CHAT_MODE_CHANGED,
+                        "The mode of the chat has changed; check it and send the text again");
                 return false;
             }
             try {
@@ -364,7 +368,8 @@ final class Chat {
                 chats.timelines().append(id, new TimelineEntry.User(text, at));
             } catch (IOException e) {
                 unwritten(e);
-                error(from, "The text could not be kept in the chat and was not sent to the agent");
+                error(from, ErrorCode.TEXT_NOT_KEPT,
+                        "The text could not be kept in the chat and was not sent to the agent");
                 return false;
             }
             session = live;
@@ -381,7 +386,7 @@ final class Chat {
                 if (answer == current) {
                     // The cause stays in the log: it may hold internals the client has no business seeing.
                     LOG.log(Level.WARNING, "The agent failed to answer in session " + LogText.safe(id), e);
-                    error(from, "The agent could not answer");
+                    error(from, ErrorCode.AGENT_FAILED, "The agent could not answer");
                 }
             }
         }
@@ -588,7 +593,7 @@ final class Chat {
                 return;
             }
             if (!shown) {
-                error(from, "Unknown request: " + requestId);
+                error(from, ErrorCode.UNKNOWN_REQUEST, "Unknown request: " + requestId);
                 return;
             }
             Answer.OpenRequest request = answer == null ? null : answer.open.get(requestId);
@@ -598,7 +603,7 @@ final class Chat {
             }
             optionKind = request.optionKinds().get(optionId);
             if (optionKind == null) {
-                error(from, "Unknown option: " + optionId);
+                error(from, ErrorCode.UNKNOWN_OPTION, "Unknown option: " + optionId);
                 return;
             }
             String optionMode = request.optionModes().get(optionId);
@@ -628,7 +633,7 @@ final class Chat {
                 return;
             }
             if (!chats.canStop()) {
-                error(from, "The agent cannot stop an answer");
+                error(from, ErrorCode.CANNOT_STOP, "The agent cannot stop an answer");
                 return;
             }
             if (answer == null) {
@@ -677,7 +682,7 @@ final class Chat {
                         new ProtocolMessage.AgentApprovalClosed(id, current.messageId(), requestId)));
                 tellViewers(new ProtocolMessage.AgentMessageStopped(id, current.messageId()));
             } else {
-                error(current.from, "The agent could not answer");
+                error(current.from, ErrorCode.AGENT_FAILED, "The agent could not answer");
             }
         }
         if (current != null) {
@@ -775,11 +780,12 @@ final class Chat {
                 return true;
             }
             case UNAVAILABLE -> {
-                error(from, "The mode is not available: " + modeId);
+                error(from, ErrorCode.MODE_UNAVAILABLE, "The mode is not available: " + modeId);
                 return false;
             }
             case TOO_OFTEN -> {
-                error(from, "The mode of the chat changes too often; try again in a minute");
+                error(from, ErrorCode.MODE_CHANGES_TOO_OFTEN,
+                        "The mode of the chat changes too often; try again in a minute");
                 return false;
             }
             case CHANGED -> {
@@ -790,7 +796,7 @@ final class Chat {
                 } catch (IOException e) {
                     LOG.log(Level.WARNING, "The mode of session " + LogText.safe(id) + " cannot be saved: "
                             + LogText.cause(e));
-                    error(from, "The mode of the chat could not be saved");
+                    error(from, ErrorCode.MODE_NOT_SAVED, "The mode of the chat could not be saved");
                     return false;
                 }
                 entry = changed;

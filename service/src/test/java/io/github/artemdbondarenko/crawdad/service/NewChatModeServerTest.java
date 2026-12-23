@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
@@ -123,7 +124,8 @@ class NewChatModeServerTest {
         laptop.send(new SettingsNewChatModeSet("sandbox"));
         laptop.send(new SettingsNewChatModeSet("nothing"));
         assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(null, "The mode is not available: nothing"));
+                .isEqualTo(new ProtocolMessage.Error(null, ErrorCode.MODE_UNAVAILABLE,
+                        "The mode is not available: nothing"));
     }
 
     @Test
@@ -137,7 +139,8 @@ class NewChatModeServerTest {
         laptop.send(new SettingsNewChatModeSet("sandbox"));
 
         assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(null, "The mode of new chats could not be saved"));
+                .isEqualTo(new ProtocolMessage.Error(null, ErrorCode.NEW_CHAT_MODE_NOT_SAVED,
+                        "The mode of new chats could not be saved"));
         Files.move(moved, data.data());
         assertThat(connect(laptopKey).next(ServiceReady.class).newChatMode()).isEqualTo("ask");
     }

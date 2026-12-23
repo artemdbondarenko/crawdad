@@ -85,7 +85,7 @@ class ProtocolCodecTest {
         // a text that names both its chat and a new chat, or neither; an error that names both
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"text\":\"hello\",\"mode_id\":\"ask\"}",
         "{\"type\":\"user.message\",\"text\":\"hello\",\"mode_id\":\"ask\"}",
-        "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"message\":\"bad\"}",
+        "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"code\":\"invalid_message\",\"message\":\"bad\"}",
         // service.ready with a number for the version, or a version that is not MAJOR.MINOR
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":1.0" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
@@ -122,8 +122,8 @@ class ProtocolCodecTest {
         assertThat(ProtocolCodec.write(new ProtocolMessage.SessionList(null))).isEqualTo("{\"type\":\"session.list\"}");
         assertThat(ProtocolCodec.write(new ProtocolMessage.SessionListPage(java.util.List.of(), null)))
                 .isEqualTo("{\"type\":\"session.list.page\",\"sessions\":[],\"next_cursor\":null}");
-        assertThat(ProtocolCodec.write(new ProtocolMessage.Error(null, "bad")))
-                .isEqualTo("{\"type\":\"error\",\"message\":\"bad\"}");
+        assertThat(ProtocolCodec.write(new ProtocolMessage.Error(null, ErrorCode.INVALID_MESSAGE, "bad")))
+                .isEqualTo("{\"type\":\"error\",\"code\":\"invalid_message\",\"message\":\"bad\"}");
     }
 
     @Test
@@ -138,15 +138,15 @@ class ProtocolCodecTest {
     @Tag("MSG-8")
     void aRefusalNamesTheChatOfTheRejectedText() {
         assertThat(ProtocolCodec.refusal("{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"\"}", "no"))
-                .isEqualTo(new ProtocolMessage.Error("s1", null, "no"));
+                .isEqualTo(new ProtocolMessage.Error("s1", null, ErrorCode.INVALID_MESSAGE, "no"));
         assertThat(ProtocolCodec.refusal("{\"draft_id\":\"d1\"}", "no"))
-                .isEqualTo(new ProtocolMessage.Error(null, "d1", "no"));
+                .isEqualTo(new ProtocolMessage.Error(null, "d1", ErrorCode.INVALID_MESSAGE, "no"));
         // An error names one of them at most.
         assertThat(ProtocolCodec.refusal("{\"draft_id\":\"d1\",\"session_id\":\"s1\"}", "no"))
-                .isEqualTo(new ProtocolMessage.Error("s1", null, "no"));
+                .isEqualTo(new ProtocolMessage.Error("s1", null, ErrorCode.INVALID_MESSAGE, "no"));
         for (String nameless : java.util.List.of("{not json", "", "[1]", "{\"session_id\":7}", "{\"session_id\":\"\"}")) {
             assertThat(ProtocolCodec.refusal(nameless, "no")).as(nameless)
-                    .isEqualTo(new ProtocolMessage.Error(null, null, "no"));
+                    .isEqualTo(new ProtocolMessage.Error(null, null, ErrorCode.INVALID_MESSAGE, "no"));
         }
     }
 

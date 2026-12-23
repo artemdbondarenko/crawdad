@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.protocol;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -103,6 +105,37 @@ class ProtocolSchemaTest {
         assertThat(checked).containsAll(MESSAGE_TYPES.values());
     }
 
+    @Test
+    @Tag("MSG-10")
+    void theCodesOfErrorsAreThoseOfTheSpecification() throws IOException {
+        String specification = Files.readString(PROTOCOL_SCHEMA.resolveSibling("../../specs/conversation.md"));
+        String table = specification.substring(specification.indexOf("### Codes of errors"),
+                specification.indexOf("A code MUST NOT be reused"));
+        List<String> specified = Pattern.compile("^\\| `([a-z_]+)` \\| ", Pattern.MULTILINE).matcher(table)
+                .results().map(row -> row.group(1)).filter(code -> !code.equals("code")).toList();
+        List<String> inSchema = new ArrayList<>();
+        schemaJson.get("$defs").get("ErrorCode").get("enum").forEach(code -> inSchema.add(code.asString()));
+
+        assertThat(inSchema).isEqualTo(specified);
+        assertThat(ErrorCode.values()).extracting(ErrorCode::value).isEqualTo(specified);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // no code, and one that is not in the list
+        "{\"type\":\"error\",\"message\":\"bad\"}",
+        "{\"type\":\"error\",\"code\":\"odd\",\"message\":\"bad\"}",
+        // item_kind without its code, the code without it, and a kind that is not in the list
+        "{\"type\":\"error\",\"code\":\"agent_failed\",\"item_kind\":\"hook\",\"message\":\"bad\"}",
+        "{\"type\":\"error\",\"code\":\"configuration_item_too_long\",\"message\":\"bad\"}",
+        "{\"type\":\"error\",\"code\":\"configuration_item_too_long\",\"item_kind\":\"odd\",\"message\":\"bad\"}"
+    })
+    @Tag("MSG-10")
+    void rejectsAnErrorWithoutItsCode(String message) {
+        assertThat(validate(message)).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(message)).isInstanceOf(ProtocolException.class);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         // no session_id
@@ -163,7 +196,7 @@ class ProtocolSchemaTest {
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"text\":\"hello\",\"mode_id\":\"ask\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"\",\"text\":\"hello\",\"mode_id\":\"ask\"}",
         // an error that names both
-        "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"message\":\"bad\"}",
+        "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"code\":\"invalid_message\",\"message\":\"bad\"}",
         // service.ready without markdown_version, with a version that is not MAJOR.MINOR, or with a session
         "{\"type\":\"service.ready\",\"can_stop\":true" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
@@ -209,8 +242,8 @@ class ProtocolSchemaTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hello\",\"mode_id\":\"ask\"}",
-        "{\"type\":\"error\",\"message\":\"Not a protocol message\"}",
-        "{\"type\":\"error\",\"draft_id\":\"d1\",\"message\":\"Too many new chats\"}",
+        "{\"type\":\"error\",\"code\":\"invalid_message\",\"message\":\"Not a protocol message\"}",
+        "{\"type\":\"error\",\"draft_id\":\"d1\",\"code\":\"too_many_new_chats\",\"message\":\"Too many new chats\"}",
         "{\"type\":\"session.opened\",\"session_id\":\"s1\",\"summary\":%s}",
         "{\"type\":\"session.list.page\",\"sessions\":[%s,%s],\"next_cursor\":null}"
     })

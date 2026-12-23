@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.PairingClosed;
@@ -113,7 +114,8 @@ class PairingConfirmationTest {
         // The answer that came too late changes nothing.
         phone.send(new PairingAnswer(asked.requestId(), false));
         assertThat(phone.next()).isEqualTo(
-                new ProtocolMessage.Error(null, "The request to confirm a new device is closed"));
+                new ProtocolMessage.Error(null, ErrorCode.PAIRING_REQUEST_CLOSED,
+                        "The request to confirm a new device is closed"));
         assertThat(devices.devices(false)).hasSize(3);
     }
 
@@ -130,7 +132,8 @@ class PairingConfirmationTest {
         Inbox late = connect(phoneKey);
         late.send(new PairingAnswer(asked.requestId(), true));
         assertThat(late.next()).isEqualTo(
-                new ProtocolMessage.Error(null, "The request to confirm a new device is closed"));
+                new ProtocolMessage.Error(null, ErrorCode.PAIRING_REQUEST_CLOSED,
+                        "The request to confirm a new device is closed"));
         assertThat(pairing).isNotDone();
 
         laptop.send(new PairingAnswer(asked.requestId(), false));

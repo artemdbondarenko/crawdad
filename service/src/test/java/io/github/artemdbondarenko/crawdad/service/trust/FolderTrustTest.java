@@ -8,6 +8,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
@@ -154,12 +155,14 @@ class FolderTrustTest {
         };
         assertThat(trust.check()).isFalse();
         assertThatThrownBy(trust::ask).isInstanceOf(RepositoryConfigurationException.class)
-                .hasMessage("The agent adapter failed to list what its agent reads");
+                .hasMessage("The agent adapter failed to list what its agent reads")
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.CONFIGURATION_UNLISTED));
 
         interruption = () -> {};
         Files.delete(folder);
         assertThatThrownBy(trust::ask).isInstanceOf(RepositoryConfigurationException.class)
-                .hasMessage("The working folder cannot be read");
+                .hasMessage("The working folder cannot be read")
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.FOLDER_UNREADABLE));
     }
 
     @Test
@@ -173,7 +176,8 @@ class FolderTrustTest {
 
         assertThatThrownBy(() -> give("fake", folder.toString(), fingerprint, "d1"))
                 .isInstanceOf(RepositoryConfigurationException.class)
-                .hasMessage("The working folder was replaced while it was read");
+                .hasMessage("The working folder was replaced while it was read")
+                .satisfies(e -> assertThat(codeOf(e)).isEqualTo(ErrorCode.FOLDER_REPLACED));
         interruption = () -> {};
         assertThat(trust.check()).isFalse();
     }
@@ -396,5 +400,9 @@ class FolderTrustTest {
         public boolean executesRepositoryConfiguration() {
             return agent.executesRepositoryConfiguration();
         }
+    }
+
+    private static ErrorCode codeOf(Throwable e) {
+        return UnusableConfigurationException.errorOf((RepositoryConfigurationException) e).code();
     }
 }

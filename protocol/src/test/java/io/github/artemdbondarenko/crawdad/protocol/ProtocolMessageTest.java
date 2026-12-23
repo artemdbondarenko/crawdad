@@ -66,8 +66,8 @@ class ProtocolMessageTest {
                 field("message_id", v -> new AgentMessageDelta("s1", v, "part")),
                 field("session_id", v -> new AgentMessageEnd(v, "m1")),
                 field("message_id", v -> new AgentMessageEnd("s1", v)),
-                field("message", v -> new Error("s1", v)),
-                field("message", v -> new Error(null, "d1", v)),
+                field("message", v -> new Error("s1", ErrorCode.INVALID_MESSAGE, v)),
+                field("message", v -> new Error(null, "d1", ErrorCode.INVALID_MESSAGE, v)),
                 field("session_id", v -> new AgentMessageStopped(v, "m1")),
                 field("message_id", v -> new AgentMessageStopped("s1", v)),
                 field("session_id", v -> tool(v, "m1", "t1", "execute", "running")),
@@ -312,17 +312,33 @@ class ProtocolMessageTest {
     }
 
     @Test
+    @Tag("MSG-10")
+    void anErrorHasACodeAndTheKindOfAnItemThatIsTooLong() {
+        ErrorCode tooLong = ErrorCode.CONFIGURATION_ITEM_TOO_LONG;
+        assertThat(new Error(null, null, tooLong, "hook", "too long").itemKind()).isEqualTo("hook");
+        assertThatThrownBy(() -> new Error(null, null, "bad"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Missing field: code");
+        assertThatThrownBy(() -> new Error(null, tooLong, "too long"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Error(null, null, ErrorCode.AGENT_FAILED, "hook", "bad"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Error(null, null, tooLong, "hammer", "too long"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @Tag("MSG-8")
     void anErrorNamesAtMostOneOfItsChatAndANewChat() {
-        assertThat(new Error(null, "Not a protocol message").sessionId()).isNull();
-        assertThat(new Error(null, "d1", "Too many").draftId()).isEqualTo("d1");
-        assertThatThrownBy(() -> new Error("s1", "d1", "bad"))
+        assertThat(new Error(null, ErrorCode.INVALID_MESSAGE, "Not a protocol message").sessionId()).isNull();
+        assertThat(new Error(null, "d1", ErrorCode.TOO_MANY_NEW_CHATS, "Too many").draftId()).isEqualTo("d1");
+        assertThatThrownBy(() -> new Error("s1", "d1", ErrorCode.INVALID_MESSAGE, "bad"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Both fields: session_id and draft_id");
-        assertThatThrownBy(() -> new Error("", null, "bad"))
+        assertThatThrownBy(() -> new Error("", null, ErrorCode.INVALID_MESSAGE, "bad"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Empty field: session_id");
-        assertThatThrownBy(() -> new Error(null, "", "bad"))
+        assertThatThrownBy(() -> new Error(null, "", ErrorCode.INVALID_MESSAGE, "bad"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Empty field: draft_id");
     }

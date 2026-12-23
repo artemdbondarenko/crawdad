@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
@@ -135,7 +136,7 @@ class FolderTrustServerTest {
 
         laptop.send(UserMessage.ofDraft("draft", "hi", "ask"));
         assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(null, "draft", UNTRUSTED));
+                .isEqualTo(new ProtocolMessage.Error(null, "draft", ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
         // No chat was created for it.
         laptop.send(new SessionList(null));
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new SessionListPage(List.of(), null));
@@ -180,7 +181,8 @@ class FolderTrustServerTest {
         phone.send(new UserMessage(session, "hi", "ask"));
 
         assertThat(phone.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
-        assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
+        assertThat(phone.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(session, ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
         assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
         agent.await("end");
         // A new connection is told too, and starts nothing.
@@ -243,19 +245,27 @@ class FolderTrustServerTest {
         give(laptop, page);
 
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(null,
-                "What the agent reads in the folder has changed; look at it again"));
+                ErrorCode.FOLDER_CHANGED, "What the agent reads in the folder has changed; look at it again"));
         assertThat(ask(laptop).items()).hasSize(1);
         laptop.send(new FolderTrustGet("7"));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(null, "Unknown cursor"));
+        assertThat(laptop.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(null, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor"));
 
         Files.write(folder.resolve("FAKE.md"), new byte[2 * 1024 * 1024]);
         laptop.send(new FolderTrustGet(null));
-        assertThat(laptop.next(ProtocolMessage.Error.class).message()).contains("FAKE.md");
+        assertThat(laptop.next(ProtocolMessage.Error.class)).satisfies(error -> {
+            assertThat(error.code()).isEqualTo(ErrorCode.ADAPTER_MESSAGE);
+            assertThat(error.message()).contains("FAKE.md");
+        });
         // The pages of the question before are gone with it.
         laptop.send(new FolderTrustGet("1"));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(null, "Unknown cursor"));
+        assertThat(laptop.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(null, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor"));
         give(laptop, page);
-        assertThat(laptop.next(ProtocolMessage.Error.class).message()).contains("FAKE.md");
+        assertThat(laptop.next(ProtocolMessage.Error.class)).satisfies(error -> {
+            assertThat(error.code()).isEqualTo(ErrorCode.ADAPTER_MESSAGE);
+            assertThat(error.message()).contains("FAKE.md");
+        });
         laptop.nothing();
     }
 
@@ -313,7 +323,8 @@ class FolderTrustServerTest {
         laptop.send(new UserMessage(session, "hi", "ask"));
 
         assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
+        assertThat(laptop.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(session, ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
     }
 
     @Test
@@ -344,7 +355,8 @@ class FolderTrustServerTest {
         String session = laptop.newChat("hi");
 
         assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
-        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(session, UNTRUSTED));
+        assertThat(laptop.next(ProtocolMessage.class))
+                .isEqualTo(new ProtocolMessage.Error(session, ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
         agent.await("end");
     }
 
@@ -358,7 +370,7 @@ class FolderTrustServerTest {
 
         String session = laptop.newChat("hi");
         assertThat(laptop.next(ProtocolMessage.Error.class))
-                .isEqualTo(new ProtocolMessage.Error(session, "The agent could not answer"));
+                .isEqualTo(new ProtocolMessage.Error(session, ErrorCode.AGENT_FAILED, "The agent could not answer"));
 
         laptop.send(new UserMessage(session, "again", "ask"));
         laptop.next(AgentMessageEnd.class);
@@ -376,7 +388,8 @@ class FolderTrustServerTest {
         give(laptop, page);
 
         assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(null, "The trust in the folder could not be saved"));
+                .isEqualTo(new ProtocolMessage.Error(null, ErrorCode.TRUST_NOT_SAVED,
+                        "The trust in the folder could not be saved"));
         assertThat(connect(laptopKey).next(ServiceReady.class).folderTrusted()).isFalse();
     }
 

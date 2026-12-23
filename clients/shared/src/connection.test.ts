@@ -303,7 +303,12 @@ describe("ServiceConnection", () => {
     socket.receive(ready());
     connection.send("hello");
 
-    socket.receive({ type: "error", draft_id: "draft-1", message: "Not now" });
+    socket.receive({
+      type: "error",
+      draft_id: "draft-1",
+      code: "new_chat_mode_changed",
+      message: "Not now",
+    });
 
     expect(connection.conversation.entries.at(-1)).toEqual({ kind: "error", text: "Not now" });
     expect(connection.conversation.canSend).toBe(true);
@@ -438,7 +443,12 @@ describe("ServiceConnection", () => {
     const { socket, connection } = await connected();
     connection.send("hi");
 
-    socket.receive({ type: "error", session_id: "s1", message: "The agent could not answer" });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "agent_failed",
+      message: "The agent could not answer",
+    });
 
     expect(connection.conversation.entries.at(-1)).toEqual({
       kind: "error",
@@ -685,8 +695,18 @@ describe("ServiceConnection with device keys", () => {
     socket.receive(ready());
 
     // One answer to session.open, one to session.history.
-    socket.receive({ type: "error", session_id: "s1", message: "Unknown session: s1" });
-    socket.receive({ type: "error", session_id: "s1", message: "Unknown session: s1" });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "unknown_chat",
+      message: "Unknown session: s1",
+    });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "unknown_chat",
+      message: "Unknown session: s1",
+    });
 
     expect(connection.conversation.entries).toEqual([
       { kind: "user", text: "hi" },
@@ -703,7 +723,12 @@ describe("ServiceConnection with device keys", () => {
     socket.receive(ready());
     socket.receive({ type: "session.opened", session_id: "s1", summary: summary("idle") });
 
-    socket.receive({ type: "error", session_id: "s1", message: "The timeline could not be read" });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "timeline_unreadable",
+      message: "The timeline could not be read",
+    });
 
     expect(connection.conversation.canSend).toBe(true);
     connection.send("again");
@@ -1202,7 +1227,12 @@ describe("ServiceConnection with tool calls, requests and Stop", () => {
     socket.receive(start("m2"));
     socket.receive(request());
 
-    socket.receive({ type: "error", session_id: "s1", message: "The agent could not answer" });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "agent_failed",
+      message: "The agent could not answer",
+    });
 
     expect(answerOf(connection.conversation).items[0]).toMatchObject({ state: "closed" });
     expect(connection.conversation.canSend).toBe(true);
@@ -1298,6 +1328,7 @@ describe("the mode of the chat", () => {
   const error = (message: string): ProtocolMessage => ({
     type: "error",
     session_id: "s1",
+    code: "agent_failed",
     message,
   });
 
@@ -1462,7 +1493,11 @@ describe("the mode of the chat", () => {
     connection.send("hi");
     socket.receive(start("m1"));
     connection.setMode("sandbox");
-    socket.receive({ type: "error", message: "The mode of new chats could not be saved" });
+    socket.receive({
+      type: "error",
+      code: "new_chat_mode_not_saved",
+      message: "The mode of new chats could not be saved",
+    });
 
     expect(connection.conversation.entries.at(-1)).toMatchObject({ kind: "error" });
     expect(connection.conversation).toMatchObject({ canSend: false, canStop: true });
@@ -1790,7 +1825,7 @@ describe("trust in the folder", () => {
     socket.receive(page([hook], null));
     connection.giveTrust();
 
-    socket.receive({ type: "error", message: "It has changed" });
+    socket.receive({ type: "error", code: "folder_changed", message: "It has changed" });
     expect(connection.conversation.trust).toEqual({ ...nothing, problem: "It has changed" });
     expect(socket.sent.at(-1)).toEqual({ type: "folder.trust.get" });
     socket.receive(page([text], null, "f2"));
@@ -1807,9 +1842,9 @@ describe("trust in the folder", () => {
     const { socket, connection } = await open(false);
     expect(connection.askAgain()).toBe(true);
     // The reply to the first reading is not the one to the second.
-    socket.receive({ type: "error", message: "Old" });
+    socket.receive({ type: "error", code: "folder_changed", message: "Old" });
     expect(connection.conversation.trust).toEqual(nothing);
-    socket.receive({ type: "error", message: "FAKE.md cannot be read" });
+    socket.receive({ type: "error", code: "adapter_message", message: "FAKE.md cannot be read" });
     expect(connection.conversation.trust).toEqual({
       ...nothing,
       problem: "FAKE.md cannot be read",
@@ -1822,7 +1857,11 @@ describe("trust in the folder", () => {
     expect(connection.conversation.trust?.canTrust).toBe(true);
 
     // With nothing asked, an error without a chat is an entry as before.
-    socket.receive({ type: "error", message: "The mode is not available" });
+    socket.receive({
+      type: "error",
+      code: "mode_unavailable",
+      message: "The mode is not available",
+    });
     expect(connection.conversation.entries).toEqual([
       { kind: "error", text: "The mode is not available" },
     ]);
@@ -1854,7 +1893,12 @@ describe("trust in the folder", () => {
     socket.receive({ type: "agent.message.end", session_id: "s1", message_id: "m1" });
     connection.send("two");
     socket.receive(changed(false));
-    socket.receive({ type: "error", session_id: "s1", message: "Not trusted" });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "folder_untrusted",
+      message: "Not trusted",
+    });
 
     expect(connection.conversation.entries.map((entry) => entry.kind)).toEqual(["user", "agent"]);
     expect(connection.conversation.returned).toEqual({ id: 1, text: "two" });
@@ -1877,7 +1921,12 @@ describe("trust in the folder", () => {
     socket.receive(changed(false));
     expect(connection.conversation.canStop).toBe(true);
 
-    socket.receive({ type: "error", session_id: "s1", message: "The agent could not answer" });
+    socket.receive({
+      type: "error",
+      session_id: "s1",
+      code: "agent_failed",
+      message: "The agent could not answer",
+    });
     expect(connection.conversation.entries.at(-1)).toEqual({
       kind: "error",
       text: "The agent could not answer",
@@ -1969,7 +2018,7 @@ describe("several chats", () => {
 
     // What still comes of the chat that was left is not shown.
     socket.receive(delta("m1", "late"));
-    socket.receive({ type: "error", session_id: "s1", message: "late" });
+    socket.receive({ type: "error", session_id: "s1", code: "agent_failed", message: "late" });
     socket.receive(opened(of("s2", "idle", "sandbox")));
     socket.receive(pageOf("s2", [user("two")]));
     expect(texts(connection)).toEqual(["two"]);
@@ -2074,7 +2123,12 @@ describe("several chats", () => {
   it("UI-5: a chat that is gone from the service is left, and can be asked for again", async () => {
     const { socket, connection } = await two();
     connection.openChat("s2");
-    socket.receive({ type: "error", session_id: "s2", message: "Unknown session: s2" });
+    socket.receive({
+      type: "error",
+      session_id: "s2",
+      code: "unknown_chat",
+      message: "Unknown session: s2",
+    });
     expect(connection.chats.list).not.toHaveProperty("current");
 
     connection.openChat("s2");
@@ -2353,7 +2407,11 @@ describe("confirming a new device", () => {
     socket.receive(request);
     connection.answerPairing("p1", false);
 
-    socket.receive({ type: "error", message: "The request to confirm a new device is closed" });
+    socket.receive({
+      type: "error",
+      code: "pairing_request_closed",
+      message: "The request to confirm a new device is closed",
+    });
 
     expect(connection.conversation.pairingRequest).toMatchObject({
       state: "closed",

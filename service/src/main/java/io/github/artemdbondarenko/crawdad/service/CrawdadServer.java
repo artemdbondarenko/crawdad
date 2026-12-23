@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.service;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
@@ -735,17 +736,19 @@ public final class CrawdadServer {
     }
 
     /**
-     * Sets the mode of a new chat as {@code device} asked and tells every connection ({@code SES-34}); returns why
-     * not, if so. It holds the registry's monitor: a device revoked meanwhile cannot undo the reset of
-     * {@link #resetModes}.
+     * Sets the mode of a new chat as {@code device} asked and tells every connection ({@code SES-34}); returns the
+     * error that says why not, if so. It holds the registry's monitor: a device revoked meanwhile cannot undo the
+     * reset of {@link #resetModes}.
      */
-    private Optional<String> setNewChatMode(Device device, String modeId) {
+    private Optional<ProtocolMessage.Error> setNewChatMode(Device device, String modeId) {
         synchronized (devices) {
             if (!devices.isActive(device.id())) {
-                return Optional.of("The device is not paired any more");
+                return Optional.of(new ProtocolMessage.Error(null, ErrorCode.DEVICE_UNPAIRED,
+                        "The device is not paired any more"));
             }
             if (!newChats.available(modeId)) {
-                return Optional.of("The mode is not available: " + modeId);
+                return Optional.of(new ProtocolMessage.Error(null, ErrorCode.MODE_UNAVAILABLE,
+                        "The mode is not available: " + modeId));
             }
             String before = newChats.id();
             try {
@@ -754,7 +757,8 @@ public final class CrawdadServer {
                 }
             } catch (IOException e) {
                 LOG.log(Level.WARNING, "The mode of new chats cannot be saved: " + LogText.cause(e));
-                return Optional.of("The mode of new chats could not be saved");
+                return Optional.of(new ProtocolMessage.Error(null, ErrorCode.NEW_CHAT_MODE_NOT_SAVED,
+                        "The mode of new chats could not be saved"));
             }
             LOG.log(Level.INFO, "The mode of new chats changed from {0} to {1} on {2}", before, modeId,
                     LogText.safe(device.name()));
@@ -914,7 +918,7 @@ public final class CrawdadServer {
 
         private final Chats chats;
         private final NewChatMode newChats;
-        private final BiFunction<Device, String, Optional<String>> setNewChatMode;
+        private final BiFunction<Device, String, Optional<ProtocolMessage.Error>> setNewChatMode;
         private final FolderGate folder;
         private final ConnectionRegistry connections;
         private final Device device;
@@ -941,7 +945,7 @@ public final class CrawdadServer {
                 Executors.newSingleThreadExecutor(Thread.ofVirtual().name("crawdad-trust").factory());
 
         Endpoint(Chats chats, NewChatMode newChats,
-                BiFunction<Device, String, Optional<String>> setNewChatMode, FolderGate folder,
+                BiFunction<Device, String, Optional<ProtocolMessage.Error>> setNewChatMode, FolderGate folder,
                 ConnectionRegistry connections, Device device, Scheduler scheduler, Heartbeat heartbeat,
                 ClientConnection.PairingAnswers pairingAnswers) {
             this.pairingAnswers = pairingAnswers;

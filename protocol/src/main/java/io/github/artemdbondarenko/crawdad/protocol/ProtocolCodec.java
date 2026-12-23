@@ -75,7 +75,7 @@ public final class ProtocolCodec {
         } catch (JacksonException e) {
             // Not JSON: it names nothing.
         }
-        return new ProtocolMessage.Error(sessionId, draftId, message);
+        return new ProtocolMessage.Error(sessionId, draftId, ErrorCode.INVALID_MESSAGE, message);
     }
 
     private static String idIn(JsonNode named, String field) {

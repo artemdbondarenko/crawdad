@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.service.trust;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
@@ -180,13 +181,16 @@ public final class FolderTrust {
             Identity before = Identity.of(path);
             Configuration configuration = new Configuration(agent.repositoryConfiguration());
             if (!Identity.of(path).equals(before)) {
-                throw new RepositoryConfigurationException("The working folder was replaced while it was read");
+                throw new UnusableConfigurationException(ErrorCode.FOLDER_REPLACED,
+                        "The working folder was replaced while it was read", null);
             }
             return new Current(before, configuration);
         } catch (IOException e) {
-            throw new RepositoryConfigurationException("The working folder cannot be read", e);
+            throw new UnusableConfigurationException(ErrorCode.FOLDER_UNREADABLE,
+                    "The working folder cannot be read", e);
         } catch (RuntimeException | LinkageError e) {
-            throw new RepositoryConfigurationException("The agent adapter failed to list what its agent reads", e);
+            throw new UnusableConfigurationException(ErrorCode.CONFIGURATION_UNLISTED,
+                    UnusableConfigurationException.UNLISTED, e);
         }
     }
 }
