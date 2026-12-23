@@ -1,5 +1,6 @@
 import type { Texts, TrustItem, TrustQuestion } from "@crawdad/shared";
 import { CHANGES_CUT_LINE, detailsPieces, withoutCut } from "../details";
+import { errorWords } from "./error-words";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import { button } from "./mode-parts";
 
@@ -26,7 +27,7 @@ export function questionElements(
   const parts: HTMLElement[] = [title];
   if (question.problem !== undefined) {
     const problem = paragraph(doc, "trust-problem");
-    problem.append(...pieceNodes(doc, texts, detailsPieces(question.problem)));
+    problem.append(...errorWords(doc, texts, question.problem));
     parts.push(problem);
   }
   if (question.adapter === undefined || question.folder === undefined) {

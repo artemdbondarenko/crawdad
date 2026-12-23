@@ -6,6 +6,8 @@ import type {
   ApprovalAnswer,
   ApprovalOption,
   CrawdadProtocolMessage as ProtocolMessage,
+  Error as ProtocolError,
+  ErrorCode,
   FolderTrustGet,
   FolderTrustGive,
   FolderTrustPage,
@@ -152,12 +154,22 @@ export type ConversationEntry =
       /** `text` may begin in the middle: the pages with its beginning are asked for and not here yet (`UI-50`). */
       beginningMissing?: true;
     }
-  /** What the service answered, in its words. */
-  | { kind: "error"; text: string }
+  /** What the service answered. */
+  | { kind: "error"; error: ServiceError }
   /** What the client found itself. */
   | { kind: "error"; problem: ClientProblem }
   | { kind: "notice"; notice: NoteEntry["note"] | "elsewhere" }
   | ModeNotice;
+
+/** An `error` of the service (`MSG-10`): the page has its own text for a code it knows (`LANG-12`). */
+export interface ServiceError {
+  /** Absent, or not one of the protocol of this page, when the service is of another version. */
+  code?: ErrorCode;
+  /** What is too long, for `configuration_item_too_long`. */
+  itemKind?: TrustItem["kind"];
+  /** In English, or in the words of the adapter for `adapter_message`. */
+  message: string;
+}
 
 /**
  * What went wrong without an answer of the service: the connection went before the first text of a new chat was
@@ -198,11 +210,12 @@ export interface TrustQuestion {
   /** Every page has arrived, and no answer is on its way: the owner can trust the folder (`UI-36`). */
   canTrust: boolean;
   /** Why the last answer was not taken, or, without `adapter`, why there is nothing to show (`UI-37`). */
-  problem?: string;
+  problem?: ServiceError;
 }
 
-/** The error the service answers an answer to a request to confirm a new device with when the wait is over. */
-export const PAIRING_CLOSED_ERROR = "The request to confirm a new device is closed";
+function serviceError({ code, item_kind: itemKind, message }: ProtocolError): ServiceError {
+  return { code, ...(itemKind && { itemKind }), message };
+}
 
 /** A request to confirm a new device (`UI-52`, `UI-53`). Name, `User-Agent` and check come from that device. */
 export interface PairingRequestView {
@@ -856,7 +869,7 @@ export class ServiceConnection {
         const ofNoChat = message.session_id === undefined && message.draft_id === undefined;
         if (
           ofNoChat &&
-          message.message === PAIRING_CLOSED_ERROR &&
+          message.code === "pairing_request_closed" &&
           this.pairingRequest?.state === "answered"
         ) {
           this.pairingRequest.state = "closed";
@@ -864,7 +877,7 @@ export class ServiceConnection {
           break;
         }
         if (ofNoChat && this.trustRequests.length > 0) {
-          this.trustFailed(message.message);
+          this.trustFailed(serviceError(message));
           break;
         }
         if (message.draft_id !== undefined) {
@@ -887,7 +900,7 @@ export class ServiceConnection {
           }
         }
         if (!ofNoChat && this.question && this.takeBackText()) break;
-        this.chat.entries.push({ kind: "error", text: message.message });
+        this.chat.entries.push({ kind: "error", error: serviceError(message) });
         // Not about the chat, such as a refused setting: an answer or a change of its mode goes on.
         if (ofNoChat) break;
         if (this.chat.modeRequest && !this.chat.modeRequest.refused && this.chat.waitingForAnswer) {
@@ -1078,7 +1091,7 @@ export class ServiceConnection {
   }
 
   /** Asks for the question from its first page on. */
-  private ask(problem?: string): void {
+  private ask(problem?: ServiceError): void {
     this.question = { items: [], unchanged: 0, canTrust: false };
     if (problem !== undefined) this.question.problem = problem;
     this.get();
@@ -1124,7 +1137,7 @@ export class ServiceConnection {
     this.trustRequests = this.trustRequests.filter((request) => request === "get");
   }
 
-  private trustFailed(problem: string): void {
+  private trustFailed(problem: ServiceError): void {
     const request = this.trustRequests.shift();
     if (!this.question || this.trustRequests.length > 0) return;
     // What was shown is out of date, so it is read anew; what cannot be read waits for the owner.

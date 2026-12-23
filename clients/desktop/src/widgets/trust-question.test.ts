@@ -332,7 +332,12 @@ describe("the question about trust in the folder", () => {
 
   it("UI-37: shows why the question cannot be read, with a button to try again", () => {
     connection.change({
-      trust: { items: [], unchanged: 0, canTrust: false, problem: "FAKE.md cannot be read" },
+      trust: {
+        items: [],
+        unchanged: 0,
+        canTrust: false,
+        problem: { message: "FAKE.md cannot be read" },
+      },
     });
     expect(role("trust-problem").textContent).toBe("FAKE.md cannot be read");
     expect(has("trust-give")).toBe(false);

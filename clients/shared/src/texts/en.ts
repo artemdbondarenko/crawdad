@@ -155,6 +155,51 @@ export const ENGLISH = {
       other: "Details shown: {lines} lines, {characters} characters — the rest was cut",
     },
   },
+  "error.adapter_message": "The adapter reports:",
+  "error.agent_failed": "The agent could not answer.",
+  "error.agent_mode_not_changed": "The agent could not change its mode for this text.",
+  "error.agent_not_released":
+    "The agent has not let go of the answer that was stopped. Send the text again in a moment.",
+  "error.cannot_stop": "The agent cannot stop an answer.",
+  "error.chat_mode_changed": "The mode of the chat has changed. Check it and send the text again.",
+  "error.chat_not_created": "The chat could not be created.",
+  "error.chat_not_open": "The chat is not open on this page. Open it again.",
+  "error.configuration_unlisted": "The adapter could not list the configuration of the folder.",
+  "error.device_unpaired": "This device is not paired any more.",
+  "error.folder_changed": "The folder has changed since the question was shown. Read it again.",
+  "error.folder_replaced": "The working folder became another one while it was read.",
+  "error.folder_unreadable": "The working folder cannot be read.",
+  "error.folder_untrusted": "You have not trusted the working folder.",
+  "error.invalid_message":
+    "The service did not understand a message of this page. Load the page again.",
+  "error.mode_changes_too_often": "The mode of the chat changes too often. Try again in a minute.",
+  "error.mode_not_saved": "The mode of the chat could not be saved.",
+  "error.mode_unavailable": "The mode is not available.",
+  "error.new_chat_mode_changed":
+    "The mode of new chats has changed. Check it and send the text again.",
+  "error.new_chat_mode_not_saved": "The mode of new chats could not be saved.",
+  "error.pairing_request_closed": "The request to confirm a new device is closed.",
+  "error.text_not_kept": "The text could not be kept in the chat and was not sent to the agent.",
+  "error.timeline_unreadable": "The conversation of this chat could not be read.",
+  "error.too_many_answers":
+    "Too many chats have an answer under way. Send the text again when one has ended.",
+  "error.too_many_new_chats": "Too many new chats. Try again in a minute.",
+  "error.trust_not_saved": "The trust in the folder could not be saved.",
+  "error.unknown_chat": "The service does not have this chat.",
+  "error.unknown_cursor": "The service could not go on with a list. Load the page again.",
+  "error.unknown_option": "The request does not have this answer.",
+  "error.unknown_request": "The request is closed already.",
+  "item_too_long.environment":
+    "An environment variable in the configuration has a path or a name too long to show.",
+  "item_too_long.hook": "A hook in the configuration has a path or a name too long to show.",
+  "item_too_long.instructions":
+    "A file of instructions in the configuration has a path or a name too long to show.",
+  "item_too_long.mcp_server":
+    "An MCP server in the configuration has a path or a name too long to show.",
+  "item_too_long.rule": "A rule in the configuration has a path or a name too long to show.",
+  "item_too_long.settings":
+    "A file of settings in the configuration has a path or a name too long to show.",
+  "item_too_long.skill": "A skill in the configuration has a path or a name too long to show.",
   "mode.back": "Back",
   "mode.bounded_by.agent_rules": {
     decides: "Only the agent's own rules hold it to this.",

@@ -12,6 +12,7 @@ import { detailsPieces, sizeLine, sizeOf, withoutCut } from "../details";
 import { browserTools, type CodeTools, type TextEnd } from "../code-block";
 import { ShownBlocks } from "../markdown";
 import { align, place, same, setText } from "../place";
+import { errorWords } from "./error-words";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
@@ -393,9 +394,9 @@ function wordsOf(
   entry: Extract<ConversationEntry, { kind: "notice" | "error" }>,
 ): Node[] {
   if (entry.kind === "error") {
-    return [
-      doc.createTextNode("text" in entry ? entry.text : texts.say(`problem.${entry.problem}`)),
-    ];
+    return "error" in entry
+      ? errorWords(doc, texts, entry.error)
+      : [doc.createTextNode(texts.say(`problem.${entry.problem}`))];
   }
   if (!("mode" in entry)) return [doc.createTextNode(texts.say(`notice.${entry.notice}`))];
   const mode = nameNodes(doc, texts, entry.mode);

@@ -59,6 +59,7 @@ export {
   type ConnectionState,
   type Conversation,
   type ConversationEntry,
+  type ServiceError,
   type DeviceFetch,
   type DeviceResponse,
   type PageLocation,
@@ -126,3 +127,4 @@ export { textsOf, type Texts } from "./texts/index";
 export function appTitle(clientName: string): string {
   return `Crawdad (${clientName})`;
 }
+export { ENGLISH } from "./texts/en";

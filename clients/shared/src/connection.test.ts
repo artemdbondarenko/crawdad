@@ -308,7 +308,10 @@ describe("ServiceConnection", () => {
       message: "Not now",
     });
 
-    expect(connection.conversation.entries.at(-1)).toEqual({ kind: "error", text: "Not now" });
+    expect(connection.conversation.entries.at(-1)).toEqual({
+      kind: "error",
+      error: { code: "new_chat_mode_changed", message: "Not now" },
+    });
     expect(connection.conversation.canSend).toBe(true);
     connection.send("again");
     expect(socket.sent.at(-1)).toEqual({
@@ -450,7 +453,7 @@ describe("ServiceConnection", () => {
 
     expect(connection.conversation.entries.at(-1)).toEqual({
       kind: "error",
-      text: "The agent could not answer",
+      error: { code: "agent_failed", message: "The agent could not answer" },
     });
     expect(connection.conversation.canSend).toBe(true);
   });
@@ -708,7 +711,7 @@ describe("ServiceConnection with device keys", () => {
 
     expect(connection.conversation.entries).toEqual([
       { kind: "user", text: "hi" },
-      { kind: "error", text: "Unknown session: s1" },
+      { kind: "error", error: { code: "unknown_chat", message: "Unknown session: s1" } },
     ]);
     connection.send("again");
     expect(socket.sent.at(-1)).toMatchObject({ type: "user.message", draft_id: "draft-2" });
@@ -1824,14 +1827,17 @@ describe("trust in the folder", () => {
     connection.giveTrust();
 
     socket.receive({ type: "error", code: "folder_changed", message: "It has changed" });
-    expect(connection.conversation.trust).toEqual({ ...nothing, problem: "It has changed" });
+    expect(connection.conversation.trust).toEqual({
+      ...nothing,
+      problem: { code: "folder_changed", message: "It has changed" },
+    });
     expect(socket.sent.at(-1)).toEqual({ type: "folder.trust.get" });
     socket.receive(page([text], null, "f2"));
     expect(connection.conversation.trust).toEqual({
       ...shown,
       items: [text],
       canTrust: true,
-      problem: "It has changed",
+      problem: { code: "folder_changed", message: "It has changed" },
     });
     expect(connection.conversation.entries).toEqual([]);
   });
@@ -1845,7 +1851,7 @@ describe("trust in the folder", () => {
     socket.receive({ type: "error", code: "adapter_message", message: "FAKE.md cannot be read" });
     expect(connection.conversation.trust).toEqual({
       ...nothing,
-      problem: "FAKE.md cannot be read",
+      problem: { code: "adapter_message", message: "FAKE.md cannot be read" },
     });
     expect(socket.sent).toHaveLength(2);
 
@@ -1861,8 +1867,26 @@ describe("trust in the folder", () => {
       message: "The mode is not available",
     });
     expect(connection.conversation.entries).toEqual([
-      { kind: "error", text: "The mode is not available" },
+      { kind: "error", error: { code: "mode_unavailable", message: "The mode is not available" } },
     ]);
+  });
+
+  it("LANG-12: keeps the kind of the item, and an error without a code of an older service", async () => {
+    const { socket, connection } = await open(false);
+    socket.receive({
+      type: "error",
+      code: "configuration_item_too_long",
+      item_kind: "hook",
+      message: "Too long",
+    });
+    expect(connection.conversation.trust?.problem).toEqual({
+      code: "configuration_item_too_long",
+      itemKind: "hook",
+      message: "Too long",
+    });
+    connection.askAgain();
+    socket.receive({ type: "error", message: "Old words" } as unknown as ProtocolMessage);
+    expect(connection.conversation.trust?.problem).toEqual({ message: "Old words" });
   });
 
   it("UI-37: only the last of two questions asked is shown", async () => {
@@ -1927,7 +1951,7 @@ describe("trust in the folder", () => {
     });
     expect(connection.conversation.entries.at(-1)).toEqual({
       kind: "error",
-      text: "The agent could not answer",
+      error: { code: "agent_failed", message: "The agent could not answer" },
     });
     expect(connection.conversation.returned).toBeUndefined();
   });
@@ -2412,7 +2436,8 @@ describe("confirming a new device", () => {
     socket.receive({
       type: "error",
       code: "pairing_request_closed",
-      message: "The request to confirm a new device is closed",
+      // LANG-12: what the client does about it depends on the code alone.
+      message: "Any words",
     });
 
     expect(connection.conversation.pairingRequest).toMatchObject({
