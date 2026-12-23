@@ -157,9 +157,12 @@ export function titlePieces(text: string): Piece[] {
   return pieces;
 }
 
+/** The line the service adds after the changes of a file it has cut (`TRUST-7`). */
+export const CHANGES_CUT_LINE = "[The rest of the changes was cut.]";
+
 /** The details without the line about the cut, and whether it was there, at the very end only. */
-export function withoutCut(details: string): { shown: string; cut: boolean } {
-  const tail = "\n" + CUT_LINE;
+export function withoutCut(details: string, line = CUT_LINE): { shown: string; cut: boolean } {
+  const tail = "\n" + line;
   return details.endsWith(tail)
     ? { shown: details.slice(0, -tail.length), cut: true }
     : { shown: details, cut: false };

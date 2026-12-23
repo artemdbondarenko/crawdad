@@ -1079,4 +1079,3 @@ an entry in the client's table of languages.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `UI-7`, `UI-37` | The `message` of an `error` is shown, not a text for its `code`. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
-| `UI-11`, `UI-35` | The labels of modes next to the choice of a mode and the name of the adapter are text without marks; the line about cut changes is not a mark. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |

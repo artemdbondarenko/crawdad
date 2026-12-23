@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ChatRegistry,
+  textsOf,
   type Conversation,
   type TrustItem,
   type TrustQuestion,
 } from "@crawdad/shared";
+import { bracketedTexts } from "@crawdad/shared/test-language";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
 import type { ChatConnection } from "./widget";
@@ -214,6 +216,69 @@ describe("the question about trust in the folder", () => {
     connection.ask({ items: [] });
     expect(role("trust-empty").textContent).toBe("The agent found no configuration here.");
     expect(role("trust-unchecked").textContent).toBe(NOT_CHECKED);
+  });
+
+  it("UI-35: the line of the service about cut changes is a mark, the same words of a file are not", () => {
+    const line = "[The rest of the changes was cut.]";
+    connection.ask({ items: [{ ...TEXT, diff: `+a\n${line}\n+b\n${line}` }] });
+    const diff = role("trust-diff");
+    expect(diff.textContent).toBe(`+a\n${line}\n+b${line}`);
+    expect(diff.querySelectorAll('[data-role="cut"]')).toHaveLength(1);
+    expect(diff.lastElementChild?.textContent).toBe(line);
+    connection.ask({ items: [{ ...TEXT, diff: `${line}\n+b` }] });
+    expect(role("trust-diff").querySelector('[data-role="cut"]')).toBeNull();
+  });
+
+  it("UI-11: the name of the adapter shows its direction characters as marks", () => {
+    connection.ask({ adapter: "a\u202eb" });
+    expect(role("trust-adapter").textContent).toBe("Agent: a⟨RLO⟩b. Folder:");
+  });
+
+  it("LANG-1, LANG-14: every word of the question is from the table", () => {
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, texts: bracketedTexts(), reload: () => {} });
+    const outside = (): string | undefined => {
+      const box = role("trust").cloneNode(true) as HTMLElement;
+      // Names, paths and lines are of the repository, and may stand inside a phrase.
+      for (const own of box.querySelectorAll("strong, code, pre, [data-role=trust-folder]")) {
+        own.remove();
+      }
+      return box.textContent?.replace(/⟦[^⟦⟧]*⟧/g, "").trim();
+    };
+    const kinds = [
+      "hook",
+      "mcp_server",
+      "rule",
+      "environment",
+      "settings",
+      "skill",
+      "instructions",
+    ] as const;
+    connection.ask({
+      items: kinds.flatMap((kind): TrustItem[] => [
+        { path: "p", kind, change: "removed", checked: true },
+        { path: "p", name: "n", kind, change: "new", checked: false, link: "outside" },
+      ]),
+      unchanged: 2,
+    });
+    expect(outside()).toBe("");
+    connection.ask({ items: [] });
+    expect(outside()).toBe("");
+    role("trust-decline").click();
+    expect(outside()).toBe("");
+  });
+
+  it("LANG-14: says in Russian how much is as before", () => {
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, texts: textsOf("ru"), reload: () => {} });
+    for (const [unchanged, words] of [
+      [1, "1 элемент такой же, каким вы ему доверяли раньше."],
+      [3, "3 элемента такие же, какими вы им доверяли раньше."],
+      [5, "5 элементов такие же, какими вы им доверяли раньше."],
+    ] as const) {
+      connection.ask({ unchanged });
+      expect(role("trust-unchanged").textContent).toBe(words);
+    }
   });
 
   it("UI-11, UI-12: text of the repository is never markup and cannot hide its direction", () => {
