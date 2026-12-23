@@ -10,6 +10,7 @@ import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalClosed;
@@ -225,7 +226,7 @@ class ChatsTest {
                     new ApprovalAnswer(id, "r", "o"), new SessionModeSet(id, "sandbox"))) {
                 laptop.send(message);
                 assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(
-                        new ProtocolMessage.Error(id, "Unknown session: " + id));
+                        new ProtocolMessage.Error(id, ErrorCode.UNKNOWN_CHAT, "Unknown session: " + id));
             }
         }
 
@@ -301,12 +302,12 @@ class ChatsTest {
                 new SessionModeSet(one, "sandbox"))) {
             phone.send(message);
             assertThat(phone.next(ProtocolMessage.Error.class)).isEqualTo(
-                    new ProtocolMessage.Error(one, "The chat is not open: " + one));
+                    new ProtocolMessage.Error(one, ErrorCode.CHAT_NOT_OPEN, "The chat is not open: " + one));
         }
         // Open, but not shown the request yet.
         phone.open(one);
         phone.answer(one, request, "allow");
-        assertThat(phone.next(ProtocolMessage.Error.class).message()).startsWith("Unknown request");
+        assertThat(phone.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.UNKNOWN_REQUEST);
         assertThat(agent.answers).isEmpty();
 
         assertThat(kinds(phone.history(one))).contains("Approval null");
@@ -437,7 +438,8 @@ class ChatsTest {
         again.send(new UserMessage(one, "are you there?", "ask"));
 
         assertThat(again.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
-                "The agent has not let go of the answer that was stopped; send the text again in a moment"));
+                ErrorCode.AGENT_NOT_RELEASED,
+                        "The agent has not let go of the answer that was stopped; send the text again in a moment"));
         assertThat(kinds(again.history(one))).containsExactly("User long", "Agent  stopped", "Note no_client");
         assertThat(again.list()).extracting(SessionSummary::state).containsExactly("idle");
         agent.script = null;
@@ -700,7 +702,7 @@ class ChatsTest {
         for (String wrong : List.of("0", "301", "x", "-1")) {
             laptop.send(new SessionList(wrong));
             assertThat(laptop.next(ProtocolMessage.Error.class))
-                    .isEqualTo(new ProtocolMessage.Error(null, "Unknown cursor"));
+                    .isEqualTo(new ProtocolMessage.Error(null, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor"));
         }
     }
 
@@ -738,7 +740,8 @@ class ChatsTest {
         assertThat(whole).isEqualTo(part + part);
         assertThat(laptop.frames).allMatch(frame -> frame.getBytes(StandardCharsets.UTF_8).length <= 64 * 1024);
         laptop.send(new SessionHistory(one, "99:0"));
-        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one, "Unknown cursor"));
+        assertThat(laptop.next(ProtocolMessage.Error.class))
+                .isEqualTo(new ProtocolMessage.Error(one, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor"));
     }
 
     @Test
@@ -853,7 +856,8 @@ class ChatsTest {
         laptop.send(UserMessage.ofDraft("draft", "hi", "ask"));
 
         assertThat(laptop.next(ProtocolMessage.class))
-                .isEqualTo(new ProtocolMessage.Error(null, "draft", "The chat could not be created"));
+                .isEqualTo(new ProtocolMessage.Error(null, "draft", ErrorCode.CHAT_NOT_CREATED,
+                        "The chat could not be created"));
         assertThat(laptop.list()).isEmpty();
         assertThat(agent.started).hasValue(0);
     }
@@ -869,7 +873,7 @@ class ChatsTest {
         laptop.send(new UserMessage(one, "lost", "ask"));
 
         assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
-                "The text could not be kept in the chat and was not sent to the agent"));
+                ErrorCode.TEXT_NOT_KEPT, "The text could not be kept in the chat and was not sent to the agent"));
         assertThat(agent.texts).containsExactly("hello");
     }
 
@@ -884,7 +888,8 @@ class ChatsTest {
         laptop.send(new SessionModeSet(one, "sandbox"));
 
         assertThat(laptop.next(ProtocolMessage.Error.class))
-                .isEqualTo(new ProtocolMessage.Error(one, "The mode of the chat could not be saved"));
+                .isEqualTo(new ProtocolMessage.Error(one, ErrorCode.MODE_NOT_SAVED,
+                        "The mode of the chat could not be saved"));
         assertThat(laptop.list()).extracting(SessionSummary::modeId).containsExactly("ask");
     }
 
@@ -902,7 +907,7 @@ class ChatsTest {
         String one = laptop.newChat("hello");
 
         assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(
-                new ProtocolMessage.Error(one, "The agent could not answer"));
+                new ProtocolMessage.Error(one, ErrorCode.AGENT_FAILED, "The agent could not answer"));
         laptop.idle(one);
 
         assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent so far failed");
@@ -929,7 +934,7 @@ class ChatsTest {
             for (int i = 0; i < 2; i++) {
                 tab.send(UserMessage.ofDraft("draft", "one more", "ask"));
                 assertThat(tab.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(null, "draft",
-                        "Too many new chats; try again in a minute"));
+                        ErrorCode.TOO_MANY_NEW_CHATS, "Too many new chats; try again in a minute"));
             }
             connect("phone").newChat("from the phone");
             assertThat(tab.list()).hasSize(31);
@@ -961,7 +966,7 @@ class ChatsTest {
         List<String> logged = logged(() -> laptop.newChat("one more"));
 
         laptop.send(new SessionHistory(created.get(2), null));
-        assertThat(laptop.next(ProtocolMessage.Error.class).message()).startsWith("The chat is not open");
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_NOT_OPEN);
         for (String open : List.of(created.get(0), created.get(1), created.get(3))) {
             laptop.history(open);
         }
@@ -1016,7 +1021,8 @@ class ChatsTest {
         List<String> logged = logged(() -> {
             refused[0] = laptop.newChat("ninth");
             assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(refused[0],
-                    "Too many chats have an answer under way; send the text again when one has ended"));
+                    ErrorCode.TOO_MANY_ANSWERS,
+                            "Too many chats have an answer under way; send the text again when one has ended"));
         });
         String ninth = refused[0];
         assertThat(logged).contains("A limit of chats is reached: 8 live sessions (from " + ninth + ")");
@@ -1101,7 +1107,7 @@ class ChatsTest {
             laptop.idle(one);
             laptop.send(new UserMessage(one, "x".repeat(400), "ask"));
             assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(one,
-                    "The text could not be kept in the chat and was not sent to the agent"));
+                    ErrorCode.TEXT_NOT_KEPT, "The text could not be kept in the chat and was not sent to the agent"));
         });
 
         assertThat(kinds(laptop.history(one))).endsWith("User fits", "Agent short end");

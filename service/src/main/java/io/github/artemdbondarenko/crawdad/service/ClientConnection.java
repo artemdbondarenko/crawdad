@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.service;
 
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolException;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
@@ -10,6 +11,7 @@ import io.github.artemdbondarenko.crawdad.service.session.ChatClient;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
 import io.github.artemdbondarenko.crawdad.service.trust.TrustQuestion;
+import io.github.artemdbondarenko.crawdad.service.trust.UnusableConfigurationException;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -31,7 +33,7 @@ final class ClientConnection implements ChatClient {
 
     private final Chats chats;
     private final NewChatMode newChats;
-    private final Function<String, Optional<String>> setNewChatMode;
+    private final Function<String, Optional<ProtocolMessage.Error>> setNewChatMode;
     private final FolderGate folder;
     private final Device device;
     private final Consumer<String> send;
@@ -61,13 +63,15 @@ final class ClientConnection implements ChatClient {
      * {@code setNewChatMode} sets the mode of a new chat for the device of the connection and returns why it did
      * not, if so; {@code send} delivers one text frame to the client.
      */
-    ClientConnection(Chats chats, NewChatMode newChats, Function<String, Optional<String>> setNewChatMode,
+    ClientConnection(Chats chats, NewChatMode newChats,
+            Function<String, Optional<ProtocolMessage.Error>> setNewChatMode,
             FolderGate folder, Device device, Consumer<String> send) {
         this(chats, newChats, setNewChatMode, folder, device, send, (answering, requestId, confirm) -> false);
     }
 
     /** As the other constructor; {@code pairingAnswers} takes the answers to requests to confirm a new device. */
-    ClientConnection(Chats chats, NewChatMode newChats, Function<String, Optional<String>> setNewChatMode,
+    ClientConnection(Chats chats, NewChatMode newChats,
+            Function<String, Optional<ProtocolMessage.Error>> setNewChatMode,
             FolderGate folder, Device device, Consumer<String> send, PairingAnswers pairingAnswers) {
         this.pairingAnswers = pairingAnswers;
         this.chats = chats;
@@ -178,13 +182,14 @@ final class ClientConnection implements ChatClient {
             case ProtocolMessage.SessionModeSet set ->
                     work.accept(() -> chats.setMode(this, set.sessionId(), set.modeId()));
             case ProtocolMessage.SettingsNewChatModeSet set ->
-                    setNewChatMode.apply(set.modeId()).ifPresent(this::sendErrorOfNoChat);
+                    setNewChatMode.apply(set.modeId()).ifPresent(this::send);
             case ProtocolMessage.FolderTrustGet get -> questions.accept(() -> ask(get.cursor()));
             case ProtocolMessage.FolderTrustGive give -> questions.accept(
-                    () -> folder.give(give, device).ifPresent(this::sendErrorOfNoChat));
+                    () -> folder.give(give, device).ifPresent(this::send));
             case ProtocolMessage.PairingAnswer answer -> {
                 if (!wasShown(answer) || !pairingAnswers.answer(device, answer.requestId(), answer.confirm())) {
-                    sendErrorOfNoChat("The request to confirm a new device is closed");
+                    sendErrorOfNoChat(ErrorCode.PAIRING_REQUEST_CLOSED,
+                            "The request to confirm a new device is closed");
                 }
             }
             default -> send(ProtocolCodec.refusal(text, "Only the service sends this message"));
@@ -207,18 +212,20 @@ final class ClientConnection implements ChatClient {
                 question = folder.ask();
             }
             if (question == null) {
-                sendErrorOfNoChat("Unknown cursor");
+                sendErrorOfNoChat(ErrorCode.UNKNOWN_CURSOR, "Unknown cursor");
                 return;
             }
             send(question.page(cursor));
-        } catch (RepositoryConfigurationException | IllegalArgumentException e) {
-            sendErrorOfNoChat(e.getMessage());
+        } catch (RepositoryConfigurationException e) {
+            send(UnusableConfigurationException.errorOf(e));
+        } catch (IllegalArgumentException e) {
+            sendErrorOfNoChat(ErrorCode.UNKNOWN_CURSOR, e.getMessage());
         }
     }
 
     /** An error that is not about a chat, whose answer may be under way. */
-    private void sendErrorOfNoChat(String text) {
-        send(new ProtocolMessage.Error(null, text));
+    private void sendErrorOfNoChat(ErrorCode code, String text) {
+        send(new ProtocolMessage.Error(null, code, text));
     }
 
     @Override

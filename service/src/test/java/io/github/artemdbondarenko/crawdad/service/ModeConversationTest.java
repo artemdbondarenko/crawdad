@@ -8,6 +8,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
@@ -52,7 +53,7 @@ class ModeConversationTest {
     private final List<ProtocolMessage> sent = new CopyOnWriteArrayList<>();
     private final List<String> asked = new CopyOnWriteArrayList<>();
     private NewChatMode newChats;
-    private String refusal;
+    private ProtocolMessage.Error refusal;
     private ClientConnection connection;
     private Chats chats;
     private String session = Endpoints.CHAT;
@@ -362,7 +363,8 @@ class ModeConversationTest {
         connection.open();
         connection.receive(ProtocolCodec.write(new UserMessage(null, "draft", "hi", "ask")));
         assertThat(sent.getLast()).isEqualTo(new ProtocolMessage.Error(null, "draft",
-                "The mode of new chats has changed; check it and send the text again"));
+                ErrorCode.NEW_CHAT_MODE_CHANGED,
+                        "The mode of new chats has changed; check it and send the text again"));
         connection.receive(ProtocolCodec.write(new UserMessage(null, "draft", "hi", "sandbox")));
 
         assertThat(((ServiceReady) sent.getFirst()).newChatMode()).isEqualTo("sandbox");
@@ -380,11 +382,11 @@ class ModeConversationTest {
         connection.receive(ProtocolCodec.write(new SettingsNewChatModeSet("sandbox")));
         assertThat(asked).containsExactly("sandbox");
         assertThat(sent).isEmpty();
-        refusal = "no";
+        refusal = new ProtocolMessage.Error(null, ErrorCode.MODE_UNAVAILABLE, "no");
         connection.receive(ProtocolCodec.write(new SettingsNewChatModeSet("sandbox")));
         connection.newChatModeChanged("sandbox");
 
-        assertThat(sent).containsExactly(new ProtocolMessage.Error(null, "no"), new SettingsChanged("sandbox"));
+        assertThat(sent).containsExactly(refusal, new SettingsChanged("sandbox"));
         say("hi", "ask");
         assertThat(agent.turnModes).containsExactly("ask");
     }

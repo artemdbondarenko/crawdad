@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
@@ -261,7 +262,7 @@ public final class Chats {
         List<Chat> all = all();
         // The cursor of a page is the number of chats before it; none is ever removed.
         if (cursor != null && (!CURSOR.matcher(cursor).matches() || Integer.parseInt(cursor) > all.size())) {
-            client.send(new ProtocolMessage.Error(null, "Unknown cursor"));
+            client.send(new ProtocolMessage.Error(null, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor"));
             return;
         }
         int index = cursor == null ? 0 : Integer.parseInt(cursor);
@@ -329,7 +330,8 @@ public final class Chats {
             chat = chats.get(sessionId);
         }
         if (chat == null) {
-            client.send(new ProtocolMessage.Error(sessionId, "Unknown session: " + sessionId));
+            client.send(new ProtocolMessage.Error(sessionId, ErrorCode.UNKNOWN_CHAT,
+                    "Unknown session: " + sessionId));
         } else {
             action.accept(chat);
         }
@@ -346,17 +348,18 @@ public final class Chats {
             return;
         }
         if (!folder.trusted()) {
-            client.send(new ProtocolMessage.Error(null, draftId, UNTRUSTED));
+            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
             return;
         }
         String modeId = newChats.id();
         if (!shownMode.equals(modeId)) {
-            client.send(new ProtocolMessage.Error(null, draftId,
+            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.NEW_CHAT_MODE_CHANGED,
                     "The mode of new chats has changed; check it and send the text again"));
             return;
         }
         if (!limits.mayCreate(client, at)) {
-            client.send(new ProtocolMessage.Error(null, draftId, "Too many new chats; try again in a minute"));
+            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.TOO_MANY_NEW_CHATS,
+                    "Too many new chats; try again in a minute"));
             return;
         }
         SessionEntry entry = new SessionEntry(UUID.randomUUID().toString(), newChats.adapter(),
@@ -372,7 +375,8 @@ public final class Chats {
                 registry.add(entry);
             } catch (IOException e) {
                 LOG.log(Level.WARNING, "A new chat cannot be saved: " + LogText.cause(e));
-                client.send(new ProtocolMessage.Error(null, draftId, "The chat could not be created"));
+                client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.CHAT_NOT_CREATED,
+                        "The chat could not be created"));
                 return;
             }
             chats.put(entry.sessionId(), chat);

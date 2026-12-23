@@ -44,8 +44,7 @@ public final class TrustQuestion {
             int bytes = size(new FolderTrustPage(adapter, folder, fingerprint, unchanged, List.of(item),
                     String.valueOf(Integer.MAX_VALUE))) - empty;
             if (empty + bytes > PAGE_BYTES) {
-                throw new RepositoryConfigurationException("An item of the kind " + item.kind()
-                        + " in the configuration has a path or a name too long to show");
+                throw UnusableConfigurationException.itemTooLong(item.kind());
             }
             // One byte more for the comma between two items.
             if (used + bytes + 1 > PAGE_BYTES && !page.isEmpty()) {

@@ -11,6 +11,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalClosed;
@@ -317,7 +318,8 @@ class ClientConnectionTest {
 
         connection.receive(ProtocolCodec.write(new ApprovalAnswer("session-2", "r1", "allow")));
 
-        assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", "Unknown session: session-2"));
+        assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", ErrorCode.UNKNOWN_CHAT,
+                "Unknown session: session-2"));
         assertThat(adapter.answers).isEmpty();
         connection.receive(ProtocolCodec.write(new ApprovalAnswer(SESSION, "r1", "allow")));
         turn.get(5, SECONDS);
@@ -496,7 +498,8 @@ class ClientConnectionTest {
 
         connection.receive("{not json");
 
-        assertThat(received()).containsExactly(new ProtocolMessage.Error(null, "Not a protocol message"));
+        assertThat(received()).containsExactly(new ProtocolMessage.Error(null, ErrorCode.INVALID_MESSAGE,
+                "Not a protocol message"));
         assertThat(adapter.texts).isEmpty();
         assertNextMessageIsHandled();
     }
@@ -523,7 +526,8 @@ class ClientConnectionTest {
 
         connection.receive(ProtocolCodec.write(new UserMessage("session-2", "hi", "default")));
 
-        assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", "Unknown session: session-2"));
+        assertThat(received()).containsExactly(new ProtocolMessage.Error("session-2", ErrorCode.UNKNOWN_CHAT,
+                "Unknown session: session-2"));
         assertThat(adapter.texts).isEmpty();
         assertNextMessageIsHandled();
     }
@@ -552,8 +556,10 @@ class ClientConnectionTest {
         // A request it was never sent goes no further; one that is closed is told so.
         assertThat(answers).containsExactly("laptop closed false", "laptop p1 true");
         assertThat(received()).containsExactly(
-                new ProtocolMessage.Error(null, "The request to confirm a new device is closed"),
-                new ProtocolMessage.Error(null, "The request to confirm a new device is closed"));
+                new ProtocolMessage.Error(null, ErrorCode.PAIRING_REQUEST_CLOSED,
+                        "The request to confirm a new device is closed"),
+                new ProtocolMessage.Error(null, ErrorCode.PAIRING_REQUEST_CLOSED,
+                        "The request to confirm a new device is closed"));
     }
 
     @Test

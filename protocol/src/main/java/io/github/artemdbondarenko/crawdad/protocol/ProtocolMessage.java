@@ -674,13 +674,26 @@ public sealed interface ProtocolMessage {
     /**
      * Service to client: the last message from the client was rejected; the connection stays open. It names the chat
      * or the new chat of that message, when it named one: at most one of {@code sessionId} and {@code draftId}.
+     * {@code itemKind} is the kind of the item of {@link ErrorCode#CONFIGURATION_ITEM_TOO_LONG}, null with any other
+     * code. {@code message} is in English, for people who read the protocol; a client shows the {@code code}.
      */
     record Error(
             @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String draftId,
+            ErrorCode code,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String itemKind,
             String message)
             implements ProtocolMessage {
         public Error {
+            if (code == null) {
+                throw new IllegalArgumentException("Missing field: code");
+            }
+            if ((itemKind != null) != (code == ErrorCode.CONFIGURATION_ITEM_TOO_LONG)) {
+                throw new IllegalArgumentException("The field item_kind is for configuration_item_too_long only");
+            }
+            if (itemKind != null) {
+                requireOneOf(itemKind, "item_kind", TRUST_KINDS);
+            }
             if (sessionId != null && draftId != null) {
                 throw new IllegalArgumentException("Both fields: session_id and draft_id");
             }
@@ -690,8 +703,12 @@ public sealed interface ProtocolMessage {
         }
 
         /** An error about the chat {@code sessionId}, or about no chat when it is null. */
-        public Error(String sessionId, String message) {
-            this(sessionId, null, message);
+        public Error(String sessionId, ErrorCode code, String message) {
+            this(sessionId, null, code, message);
+        }
+
+        public Error(String sessionId, String draftId, ErrorCode code, String message) {
+            this(sessionId, draftId, code, null, message);
         }
     }
 
