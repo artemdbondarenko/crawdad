@@ -1,4 +1,4 @@
-import type { Conversation } from "@crawdad/shared";
+import type { Conversation, Texts } from "@crawdad/shared";
 import { DictatedText } from "../voice/dictated-text";
 import type { Dictation, DictationEnd, DictationState } from "../voice/dictation";
 import { VoiceLine } from "../voice/voice-line";
@@ -50,14 +50,14 @@ export class ComposerWidget extends Widget {
     // UI-18: several lines; autocomplete off keeps the browser from restoring the text after a reload.
     input.name = "text";
     input.autocomplete = "off";
-    input.setAttribute("aria-label", "Message");
+    input.setAttribute("aria-label", this.texts.say("composer.message"));
     send.type = "submit";
-    iconButton(send, "send", "Send");
+    iconButton(send, "send", this.texts.say("composer.send"));
     guard.hold(send, "send");
     // UI-15: in the place of Send while an answer is under way and the agent can stop it.
     stop.type = "button";
     stop.dataset["role"] = "stop";
-    iconButton(stop, "stop", "Stop");
+    iconButton(stop, "stop", this.texts.say("composer.stop"));
     guard.hold(stop, "stop");
     stop.addEventListener("click", () => connection.stop());
     voice.type = "button";
@@ -70,7 +70,7 @@ export class ComposerWidget extends Widget {
       else if (phase === "waiting") dictation.cancel();
       else void dictation.finish();
     });
-    const line = new VoiceLine(this.ownerDocument, guard, () => dictation.cancel());
+    const line = new VoiceLine(this.ownerDocument, this.texts, guard, () => dictation.cancel());
     this.line = line;
     this.showButton(dictation.state);
     dictation.subscribe((state) => this.follow(state));
@@ -104,7 +104,7 @@ export class ComposerWidget extends Widget {
     this.form.hidden = PAIRING_STATES.has(conversation.state);
     // Stop is there without the trust too: an answer under way goes on.
     this.send.hidden = conversation.canStop;
-    this.input.placeholder = whyDisabled(conversation);
+    this.input.placeholder = whyDisabled(this.texts, conversation);
     // UI-18: New chat and choosing another chat leave the field empty.
     if (this.visit !== undefined && this.visit !== conversation.visit) {
       this.input.value = "";
@@ -151,7 +151,7 @@ export class ComposerWidget extends Widget {
   private showButton({ phase }: DictationState): void {
     const { voice } = this;
     voice.dataset["voiceState"] = phase;
-    iconButton(voice, "microphone", NAMES[phase] ?? "Dictate");
+    iconButton(voice, "microphone", this.texts.say(NAMES[phase] ?? "voice.button.dictate"));
     // Not disabled, which would take the focus from it.
     const idle = phase === "starting" || phase === "recognizing";
     voice.setAttribute("aria-disabled", String(idle));
@@ -222,16 +222,22 @@ export class ComposerWidget extends Widget {
 }
 
 /** What the microphone button does while the microphone is on. */
-const NAMES: Partial<Record<DictationState["phase"], string>> = {
-  waiting: "Turn the microphone off",
-  recording: "Finish the recording",
-};
+const NAMES = {
+  off: undefined,
+  starting: undefined,
+  waiting: "voice.button.turn_off",
+  recording: "voice.button.finish",
+  recognizing: undefined,
+} as const satisfies Record<DictationState["phase"], string | undefined>;
 
 /** What the empty field says while it takes no text (`UI-42`). */
-function whyDisabled({ canSend, canStop, entries, state, trust }: Conversation): string {
+function whyDisabled(
+  texts: Texts,
+  { canSend, canStop, entries, state, trust }: Conversation,
+): string {
   if (canSend) return "";
-  if (trust !== undefined) return "Answer the question above first";
+  if (trust !== undefined) return texts.say("composer.answer_question");
   const last = entries.at(-1);
   const answering = last?.kind === "user" || (last?.kind === "agent" && !last.complete);
-  return state === "connected" && (canStop || answering) ? "The agent is answering…" : "";
+  return state === "connected" && (canStop || answering) ? texts.say("composer.answering") : "";
 }

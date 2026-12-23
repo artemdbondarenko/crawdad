@@ -1,3 +1,4 @@
+import type { Texts } from "@crawdad/shared";
 import type { ButtonGuard } from "../widgets/guard";
 import {
   isMicrophoneOn,
@@ -21,7 +22,12 @@ export class VoiceLine {
   private readonly graph: LevelGraph;
   private readonly cancel: HTMLButtonElement;
 
-  constructor(doc: Document, guard: ButtonGuard, cancel: () => void) {
+  constructor(
+    doc: Document,
+    private readonly texts: Texts,
+    guard: ButtonGuard,
+    cancel: () => void,
+  ) {
     this.element = doc.createElement("div");
     this.element.dataset["role"] = "voice-status";
     this.element.hidden = true;
@@ -33,7 +39,7 @@ export class VoiceLine {
     this.cancel = doc.createElement("button");
     this.cancel.type = "button";
     this.cancel.dataset["role"] = "voice-cancel";
-    this.cancel.textContent = "Cancel";
+    this.cancel.textContent = texts.say("voice.cancel");
     guard.hold(this.cancel, "voice-cancel");
     this.cancel.addEventListener("click", cancel);
     this.element.append(this.words, this.time, this.graph.element, this.cancel);
@@ -46,7 +52,7 @@ export class VoiceLine {
 
   /** Shows the dictation or, once it is off, how the last one ended, as long as that matters. */
   show(state: DictationState, end: DictationEnd | undefined): void {
-    const [kind, words] = lineFor(state, end);
+    const [kind, words] = lineFor(this.texts, state, end);
     this.element.hidden = words === "";
     const on = isMicrophoneOn(state);
     // SVG has no property `hidden`. Nothing of what was heard stays.
@@ -61,25 +67,26 @@ export class VoiceLine {
 }
 
 function lineFor(
+  texts: Texts,
   state: DictationState,
   end: DictationEnd | undefined,
 ): [kind: Kind | undefined, words: string] {
   switch (state.phase) {
     case "starting":
-      return [undefined, "Turning the microphone on…"];
+      return [undefined, texts.say("voice.starting")];
     case "waiting":
-      return ["waiting", "Microphone on. Wait for the signal…"];
+      return ["waiting", texts.say("voice.waiting")];
     case "recording":
       if (state.ending) {
-        return ["warning", `Microphone on, ends in less than ${WARNING_SECONDS} seconds`];
+        return ["warning", texts.say("voice.ending", { seconds: WARNING_SECONDS })];
       }
       return state.silent
-        ? ["warning", "Microphone on, but silent. Is it muted?"]
-        : ["recording", "Microphone on"];
+        ? ["warning", texts.say("voice.silent")]
+        : ["recording", texts.say("voice.recording")];
     case "recognizing":
-      return ["recognizing", "Recognizing…"];
+      return ["recognizing", texts.say("voice.recognizing")];
     case "off":
       if (!end) return [undefined, ""];
-      return [end.kind === "text" ? "check" : "error", wordsFor(end)];
+      return [end.kind === "text" ? "check" : "error", wordsFor(texts, end)];
   }
 }
