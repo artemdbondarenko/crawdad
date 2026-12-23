@@ -140,7 +140,9 @@ export class ChatListWidget extends Widget {
     time.dateTime = chat.last_turn_at;
     time.textContent = this.texts.dateTime(new Date(chat.last_turn_at));
     // The title is the owner's text, shown as text only (UI-11).
-    choice.replaceChildren(mark(doc, "chat-title", chat.title), " ", time);
+    const title = mark(doc, "chat-title", chat.title);
+    title.lang = "";
+    choice.replaceChildren(title, " ", time);
     // UI-20: an idle chat has no mark.
     if (chat.state !== "idle") {
       choice.append(" ", mark(doc, "chat-mark", this.texts.say(`chats.${chat.state}`)));

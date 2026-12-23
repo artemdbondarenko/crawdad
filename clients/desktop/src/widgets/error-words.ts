@@ -26,6 +26,7 @@ export function errorWords(
 ): Node[] {
   if (code === "adapter_message") {
     const reported = mark(doc, "adapter-message", "");
+    reported.lang = "";
     reported.append(...pieceNodes(doc, texts, detailsPieces(message)));
     return [doc.createTextNode(texts.say("error.adapter_message")), reported];
   }

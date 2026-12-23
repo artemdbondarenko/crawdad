@@ -41,7 +41,7 @@ describe("ShownBlocks", () => {
         '<ol start="3"><li><p>three</p></li></ol>',
     );
     const code = render("```sh\nls -l\n```").querySelector("[data-role=code-block] > pre");
-    expect(code?.outerHTML).toBe("<pre><code>ls -l</code></pre>");
+    expect(code?.outerHTML).toBe('<pre lang=""><code>ls -l</code></pre>');
   });
 
   it("STYLE-5, MD-16: carries no class, no style and no attribute but those of a link and a list", () => {

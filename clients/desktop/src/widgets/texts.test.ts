@@ -140,6 +140,31 @@ describe("the language of the page", () => {
     );
   });
 
+  it("LANG-5: the page names its language, and the texts of others are in an unknown one", () => {
+    const root = page(textsOf("ru"), "connected", [
+      { kind: "user", text: "hi" },
+      {
+        kind: "agent",
+        id: "m1",
+        text: "```\na\n```",
+        stopped: true,
+        items: [{ kind: "tool", toolId: "t", toolKind: "read", title: "x", status: "failed" }],
+        complete: true,
+      },
+    ]);
+    expect(document.documentElement.lang).toBe("ru");
+    /** The language a screen reader takes for the element. */
+    const language = (role: string): string | null | undefined =>
+      root.querySelector(`[data-role="${role}"]`)?.closest("[lang]")?.getAttribute("lang");
+    for (const own of ["kind-label", "stopped", "tool-status", "code-copy", "status"]) {
+      expect(language(own), own).toBe("ru");
+    }
+    for (const other of ["tool", "chat-title"]) expect(language(other), other).toBe("");
+    for (const text of root.querySelectorAll('[data-role="messages"] > li, pre')) {
+      expect(text.getAttribute("lang")).toBe("");
+    }
+  });
+
   it("LANG-6: the date of a chat is written as in the locale of the page", () => {
     const texts = textsOf("ru", "ru-RU");
     expect(said(page(texts), "chat-time")).toBe(texts.dateTime(new Date(AT)));

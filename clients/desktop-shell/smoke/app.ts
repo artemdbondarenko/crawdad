@@ -23,7 +23,10 @@ export const env: Record<string, string> = {
 
 let openProcess: ChildProcess | undefined;
 
-export async function openApp(address: string): Promise<{ app: ElectronApplication; page: Page }> {
+export async function openApp(
+  address: string,
+  language: Record<string, string> = {},
+): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await _electron.launch({
     executablePath: executable,
     args: [
@@ -36,7 +39,7 @@ export async function openApp(address: string): Promise<{ app: ElectronApplicati
     ],
     // Playwright turns the sandbox off without this.
     chromiumSandbox: true,
-    env,
+    env: { ...env, ...language },
     timeout: 60_000,
   });
   openProcess = app.process();

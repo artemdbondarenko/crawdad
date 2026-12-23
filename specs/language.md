@@ -155,5 +155,3 @@ The codes are in [Codes of errors](conversation.md#codes-of-errors).
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LANG-1`, `LANG-3`–`LANG-5` | Every text is in English, whatever the browser and the system prefer. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
-| `LANG-6` | Dates and numbers follow the browser, whatever the language of the text. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
