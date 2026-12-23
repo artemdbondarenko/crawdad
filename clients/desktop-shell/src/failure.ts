@@ -2,15 +2,14 @@ import type { PortOwner } from "./port-owner.ts";
 
 /** Why the page is not open, and whether the app tries again by itself. */
 export interface Failure {
-  reason: string;
+  reason: "leads_away" | "certificate" | "other_user" | "unknown_user" | "unreachable";
+  /** The name Chromium has for the error, where it helps. */
+  error?: string;
   retry: boolean;
 }
 
 /** The first answer is a redirect to another address, which the window does not follow (APP-10). */
-export const LEADS_AWAY: Failure = {
-  reason: "What answers there leads to another address, so it is not the service of Crawdad.",
-  retry: true,
-};
+export const LEADS_AWAY: Failure = { reason: "leads_away", retry: true };
 
 /** `ERR_BLOCKED_BY_CLIENT`: the app itself cancelled the request. */
 const CANCELLED = -20;
@@ -25,25 +24,13 @@ const CANCELLED = -20;
 export function explainFailure(code: number, name: string, owner?: PortOwner): Failure {
   // Chromium keeps -200 to -299 for what is wrong with a certificate.
   if (code <= -200 && code > -300) {
-    return {
-      reason: `The certificate of the service is not accepted (${name}). Nothing was sent to it.`,
-      retry: false,
-    };
+    return { reason: "certificate", error: name, retry: false };
   }
   if (owner === "other") {
-    return {
-      reason: "The port is used by a program of another user. Nothing was sent to it.",
-      retry: true,
-    };
+    return { reason: "other_user", retry: true };
   }
   if (owner === "unknown") {
-    return {
-      reason: "The system does not tell whose program uses the port. Nothing was sent to it.",
-      retry: true,
-    };
+    return { reason: "unknown_user", retry: true };
   }
-  return {
-    reason: `The service cannot be reached${code === CANCELLED ? "" : ` (${name})`}.`,
-    retry: true,
-  };
+  return { reason: "unreachable", ...(code !== CANCELLED && { error: name }), retry: true };
 }

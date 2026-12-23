@@ -46,9 +46,7 @@ describe("chooseAddress", () => {
 
   it("APP-6: names the argument as the source of a wrong address", () => {
     expect(choose("--address", "http://localhost:8460")).toEqual({
-      error:
-        'The address "http://localhost:8460" from the argument --address cannot be used: over http ' +
-        "only 127.0.0.1 with a port is allowed. Use http://127.0.0.1:<port> or https://<name>:<port>.",
+      error: { kind: "address", address: "http://localhost:8460", problem: "http_not_local" },
     });
   });
 
@@ -59,21 +57,20 @@ describe("chooseAddress", () => {
   it("APP-6: names the settings file as the source of a wrong address", () => {
     writeFileSync(file, '{"address": "ftp://laptop"}');
 
-    expect(choose()).toHaveProperty("error", expect.stringContaining(`address in ${file}`));
+    expect(choose()).toEqual({
+      error: { kind: "address", address: "ftp://laptop", file, problem: "not_web" },
+    });
   });
 
   it.each([
-    ["{", "Cannot read the settings file"],
-    ["[]", "must hold a JSON object"],
-    ["null", "must hold a JSON object"],
-    ['{"address": 8460}', "must be a text"],
-  ])("APP-6: refuses a settings file with %s", (content, text) => {
+    ["{", "unreadable"],
+    ["[]", "not_object"],
+    ["null", "not_object"],
+    ['{"address": 8460}', "not_text"],
+  ])("APP-6: refuses a settings file with %s", (content, kind) => {
     writeFileSync(file, content);
 
-    const chosen = choose();
-
-    expect(chosen).toHaveProperty("error", expect.stringContaining(text));
-    expect(chosen).toHaveProperty("error", expect.stringContaining(file));
+    expect(choose()).toHaveProperty("error", expect.objectContaining({ kind, file }));
   });
 
   it("APP-6: refuses a settings file it has no access to", () => {
@@ -82,7 +79,7 @@ describe("chooseAddress", () => {
     };
 
     expect(chooseAddress([], file, denied)).toEqual({
-      error: `Cannot read the settings file ${file}: EACCES: permission denied`,
+      error: { kind: "unreadable", file, error: "EACCES: permission denied" },
     });
   });
 });

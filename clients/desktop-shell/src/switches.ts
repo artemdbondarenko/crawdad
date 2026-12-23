@@ -1,6 +1,15 @@
+/** What a refused option would do: open a debugging port, turn off a protection or send names elsewhere. */
+export type Effect = "debugging" | "sandbox" | "sites" | "certificates" | "names";
+
+export interface RefusedSwitch {
+  /** The option as Chromium writes it, such as `--no-sandbox`. */
+  option: string;
+  effect: Effect;
+}
+
 /** Options of Chromium and Node.js the app does not start with (APP-16), by what they would do. */
-const REFUSED: Record<string, readonly string[]> = {
-  "opens a debugging port": [
+const REFUSED: Record<Effect, readonly string[]> = {
+  debugging: [
     "remote-debugging-port",
     "remote-debugging-pipe",
     "remote-debugging-address",
@@ -11,7 +20,7 @@ const REFUSED: Record<string, readonly string[]> = {
     "inspect-wait",
     "debug-port",
   ],
-  "turns off the sandbox": [
+  sandbox: [
     "no-sandbox",
     "no-zygote",
     "no-zygote-sandbox",
@@ -21,13 +30,13 @@ const REFUSED: Record<string, readonly string[]> = {
     "disable-gpu-sandbox",
     "single-process",
   ],
-  "turns off the rules between sites": ["disable-web-security", "disable-site-isolation-trials"],
-  "turns off the check of certificates": [
+  sites: ["disable-web-security", "disable-site-isolation-trials"],
+  certificates: [
     "ignore-certificate-errors",
     "ignore-certificate-errors-spki-list",
     "allow-insecure-localhost",
   ],
-  "sends names to other addresses": [
+  names: [
     "host-resolver-rules",
     "host-rules",
     "proxy-server",
@@ -43,15 +52,18 @@ const FOR_TESTS: readonly string[] = ["inspect", "remote-debugging-port"];
  * Why the app must not start with these arguments, or undefined when it may. Chromium also takes an
  * option with one dash, on Windows with a slash, in any case of letters there.
  */
-export function refusedSwitch(args: readonly string[], testBuild: boolean): string | undefined {
+export function refusedSwitch(
+  args: readonly string[],
+  testBuild: boolean,
+): RefusedSwitch | undefined {
   for (const arg of args) {
     const name = /^(?:--?|\/)([^=]+)/.exec(arg)?.[1]?.toLowerCase();
     if (testBuild && name !== undefined && FOR_TESTS.includes(name)) {
       continue;
     }
-    for (const [effect, names] of Object.entries(REFUSED)) {
+    for (const [effect, names] of Object.entries(REFUSED) as [Effect, readonly string[]][]) {
       if (name !== undefined && names.includes(name)) {
-        return `Crawdad does not start with the option --${name}: it ${effect}.`;
+        return { option: `--${name}`, effect };
       }
     }
   }

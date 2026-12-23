@@ -1,6 +1,6 @@
 import { ENGLISH } from "./en";
 import type { Texts } from "./index";
-import type { Phrase, Translation } from "./phrase";
+import type { EnglishTable, Phrase, Translation } from "./phrase";
 import { createTexts } from "./texts";
 
 /**
@@ -9,11 +9,9 @@ import { createTexts } from "./texts";
  */
 export function bracketedTexts(): Texts {
   const table: Translation = Object.fromEntries(
-    Object.entries(ENGLISH as Translation).map(([key, phrase]) => [
+    Object.entries(ENGLISH as EnglishTable).map(([key, phrase]) => [
       key,
-      bracketed(
-        typeof phrase === "object" && "decides" in phrase ? (phrase.decides as Phrase) : phrase,
-      ),
+      bracketed(typeof phrase === "object" && "decides" in phrase ? phrase.decides : phrase),
     ]),
   );
   return createTexts(ENGLISH, "en", table, "en");

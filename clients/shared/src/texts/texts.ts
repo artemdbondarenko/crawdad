@@ -18,6 +18,8 @@ export interface TextsOf<Table extends EnglishTable> {
   dateTime(at: Date): string;
   /** A time of the day with its seconds, as the locale writes it (`LANG-6`). */
   time(at: Date): string;
+  /** A day without a time, such as `2026-12-20`, as the locale writes it, the same in every time zone (`LANG-6`). */
+  day(day: string): string;
 }
 
 /** How to write numbers and dates; the browser's own way when it is not given. */
@@ -33,6 +35,7 @@ export function createTexts<Table extends EnglishTable>(
   const numbers = new Intl.NumberFormat(locale);
   const plural = new Intl.PluralRules(language);
   const dateTimes = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+  const days = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" });
   const times = new Intl.DateTimeFormat(locale, { timeStyle: "medium" });
 
   const textOf = (phrase: Phrase, values: Readonly<Record<string, Value>>): string => {
@@ -53,6 +56,7 @@ export function createTexts<Table extends EnglishTable>(
     },
     dateTime: (at) => dateTimes.format(at),
     time: (at) => times.format(at),
+    day: (day) => days.format(new Date(`${day}T00:00:00Z`)),
   };
 }
 

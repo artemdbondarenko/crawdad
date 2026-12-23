@@ -10,6 +10,7 @@ import {
   shell,
   WebContentsView,
 } from "electron";
+import { textsOf } from "@crawdad/shared/texts";
 import { contextMenu, menuBar } from "./menu.ts";
 import { APP_NAME } from "./name.ts";
 import { NOTICE_PREFERENCES, noticePage } from "./notice.ts";
@@ -31,6 +32,7 @@ import {
 } from "./shell.ts";
 import { refusedSwitch } from "./switches.ts";
 import { VERSION } from "./version.ts";
+import { addressWords, refusedWords } from "./words.ts";
 import { knowsPosition, placeToKeep, placeToOpen } from "./window-state.ts";
 
 /** Set by the build: whether this is the test build, which must not be installed or paired for real. */
@@ -38,13 +40,14 @@ declare const __TEST_BUILD__: boolean;
 /** Set by the build: the day of the build, `YYYY-MM-DD`. */
 declare const __BUILD_DAY__: string;
 
+const texts = textsOf("en");
 const args = process.argv.slice(1);
 const refused = refusedSwitch(args, __TEST_BUILD__);
 let window: BrowserWindow | undefined;
 
 if (refused !== undefined) {
   // Before the app is ready: a debugging port opens only after that.
-  dialog.showErrorBox("Crawdad", refused);
+  dialog.showErrorBox("Crawdad", refusedWords(texts, refused));
   app.exit(2);
 } else if (app.requestSingleInstanceLock()) {
   app.enableSandbox();
@@ -55,11 +58,11 @@ if (refused !== undefined) {
 }
 
 async function start(): Promise<void> {
-  const bar = menuBar(process.platform);
+  const bar = menuBar(texts, process.platform);
   Menu.setApplicationMenu(bar && Menu.buildFromTemplate(bar));
   app.on("web-contents-created", (_event, contents) => {
     contents.on("context-menu", (_menuEvent, { editFlags }) => {
-      Menu.buildFromTemplate(contextMenu(editFlags)).popup();
+      Menu.buildFromTemplate(contextMenu(texts, editFlags)).popup();
     });
   });
   const settingsFile = join(app.getPath("appData"), APP_NAME, "settings.json");
@@ -67,7 +70,7 @@ async function start(): Promise<void> {
   if ("error" in address) {
     const empty = openWindow();
     void empty.loadURL("about:blank");
-    coverWith(empty).show("Cannot open Crawdad", [address.error]);
+    coverWith(empty).show(texts.say("app.cannot_open_app"), addressWords(texts, address.error));
     return;
   }
   const service: Service = { url: address.url };
@@ -85,7 +88,7 @@ async function start(): Promise<void> {
   const opened = openWindow();
   remindToBuild(opened);
   presses.watch(opened.webContents);
-  openPage(opened.webContents, service, coverWith(opened), (run, milliseconds) => {
+  openPage(opened.webContents, service, coverWith(opened), texts, (run, milliseconds) => {
     setTimeout(() => {
       if (!opened.isDestroyed()) {
         run();
@@ -110,8 +113,8 @@ function remindToBuild(opened: BrowserWindow): void {
   void dialog.showMessageBox(opened, {
     type: "warning",
     title: "Crawdad",
-    message: "Time to build Crawdad again",
-    detail: reminderText(__BUILD_DAY__, process.versions.electron),
+    message: texts.say("app.build_again"),
+    detail: reminderText(texts, __BUILD_DAY__, process.versions.electron),
   });
 }
 
@@ -163,7 +166,7 @@ function coverWith(opened: BrowserWindow): Notice {
   return {
     show: (heading, paragraphs) => {
       fit();
-      void view.webContents.loadURL(noticePage(heading, paragraphs));
+      void view.webContents.loadURL(noticePage(texts.language, heading, paragraphs));
       view.setVisible(true);
     },
     hide: () => {

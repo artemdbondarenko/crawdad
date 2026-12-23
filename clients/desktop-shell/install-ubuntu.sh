@@ -57,6 +57,7 @@ cat > "$root/usr/share/applications/crawdad-desktop.desktop" <<DESKTOP
 Type=Application
 Name=Crawdad
 Comment=The client of Crawdad
+Comment[ru]=Клиент Crawdad
 Exec=/opt/crawdad/crawdad-desktop
 Terminal=false
 Categories=Development;

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { Opener } from "./opener.ts";
 
-const UNREACHABLE = { reason: "The service cannot be reached.", retry: true };
-const BAD_CERTIFICATE = { reason: "The certificate is not accepted.", retry: false };
+const UNREACHABLE = { reason: "unreachable", retry: true } as const;
+const BAD_CERTIFICATE = { reason: "certificate", retry: false } as const;
 
 function opener() {
   const pauses: number[] = [];

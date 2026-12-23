@@ -8,14 +8,15 @@ describe("explainFailure", () => {
     [-118, "ERR_CONNECTION_TIMED_OUT"],
   ])("APP-7: tries again when the service cannot be reached (%i)", (code, name) => {
     expect(explainFailure(code, name)).toEqual({
-      reason: `The service cannot be reached (${name}).`,
+      reason: "unreachable",
+      error: name,
       retry: true,
     });
   });
 
   it("APP-7: says the same when nobody listens on the port", () => {
     expect(explainFailure(-20, "ERR_BLOCKED_BY_CLIENT", "none")).toEqual({
-      reason: "The service cannot be reached.",
+      reason: "unreachable",
       retry: true,
     });
   });
@@ -25,20 +26,21 @@ describe("explainFailure", () => {
     [-202, "ERR_CERT_AUTHORITY_INVALID"],
     [-299, "ERR_CERT_OF_THE_FUTURE"],
   ])("APP-8: does not try again when the certificate is not accepted (%i)", (code, name) => {
-    const failure = explainFailure(code, name);
-
-    expect(failure.retry).toBe(false);
-    expect(failure.reason).toContain("certificate");
-    expect(failure.reason).toContain(name);
+    expect(explainFailure(code, name)).toEqual({
+      reason: "certificate",
+      error: name,
+      retry: false,
+    });
   });
 
   it("APP-9: says that another user has the port, and tries again", () => {
     expect(explainFailure(-20, "ERR_BLOCKED_BY_CLIENT", "other")).toEqual({
-      reason: "The port is used by a program of another user. Nothing was sent to it.",
+      reason: "other_user",
       retry: true,
     });
-    expect(explainFailure(-20, "ERR_BLOCKED_BY_CLIENT", "unknown").reason).toContain(
-      "whose program",
-    );
+    expect(explainFailure(-20, "ERR_BLOCKED_BY_CLIENT", "unknown")).toEqual({
+      reason: "unknown_user",
+      retry: true,
+    });
   });
 });

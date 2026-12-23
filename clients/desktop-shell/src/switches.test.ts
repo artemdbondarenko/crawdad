@@ -3,25 +3,29 @@ import { refusedSwitch } from "./switches.ts";
 
 describe("refusedSwitch", () => {
   it.each([
-    ["--remote-debugging-port=9222", "opens a debugging port"],
-    ["--remote-debugging-port", "opens a debugging port"],
-    ["--remote-debugging-pipe", "opens a debugging port"],
-    ["--inspect=0", "opens a debugging port"],
-    ["--no-sandbox", "turns off the sandbox"],
-    ["--disable-web-security", "turns off the rules between sites"],
-    ["--ignore-certificate-errors", "turns off the check of certificates"],
-    ["--ignore-certificate-errors-spki-list=ab", "turns off the check of certificates"],
-    ["--host-resolver-rules=MAP * 127.0.0.1", "sends names to other addresses"],
-    ["--host-rules=MAP * 127.0.0.1", "sends names to other addresses"],
-    ["--proxy-server=127.0.0.1:1", "sends names to other addresses"],
+    ["--remote-debugging-port=9222", "debugging"],
+    ["--remote-debugging-port", "debugging"],
+    ["--remote-debugging-pipe", "debugging"],
+    ["--inspect=0", "debugging"],
+    ["--no-sandbox", "sandbox"],
+    ["--disable-web-security", "sites"],
+    ["--ignore-certificate-errors", "certificates"],
+    ["--ignore-certificate-errors-spki-list=ab", "certificates"],
+    ["--host-resolver-rules=MAP * 127.0.0.1", "names"],
+    ["--host-rules=MAP * 127.0.0.1", "names"],
+    ["--proxy-server=127.0.0.1:1", "names"],
   ])("APP-16: refuses %s", (arg, effect) => {
-    expect(refusedSwitch(["--address", "https://laptop", arg], false)).toContain(effect);
+    expect(refusedSwitch(["--address", "https://laptop", arg], false)).toHaveProperty(
+      "effect",
+      effect,
+    );
   });
 
   it("APP-16: names the option", () => {
-    expect(refusedSwitch(["--no-sandbox"], false)).toBe(
-      "Crawdad does not start with the option --no-sandbox: it turns off the sandbox.",
-    );
+    expect(refusedSwitch(["--no-sandbox"], false)).toEqual({
+      option: "--no-sandbox",
+      effect: "sandbox",
+    });
   });
 
   it.each(["-no-sandbox", "/no-sandbox", "--No-Sandbox"])(
@@ -40,7 +44,10 @@ describe("refusedSwitch", () => {
 
   it("APP-16: lets the test build be driven by tools, and nothing more", () => {
     expect(refusedSwitch(["--inspect=0", "--remote-debugging-port=0"], true)).toBeUndefined();
-    expect(refusedSwitch(["--inspect=0", "--no-sandbox"], true)).toContain("the sandbox");
+    expect(refusedSwitch(["--inspect=0", "--no-sandbox"], true)).toHaveProperty(
+      "effect",
+      "sandbox",
+    );
     expect(refusedSwitch(["--ignore-certificate-errors"], true)).toBeDefined();
   });
 });

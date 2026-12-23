@@ -1,3 +1,5 @@
+import type { Texts } from "@crawdad/shared/texts";
+
 const DAY = 24 * 60 * 60 * 1000;
 /** About as often as Electron releases a major version (ADR-0015, decision 5). */
 const REMIND_AFTER_DAYS = 8 * 7;
@@ -17,10 +19,9 @@ export function isTimeToRemind(buildDay: string, now: number, lastShown?: number
   return lastShown === undefined || now - lastShown >= DAY;
 }
 
-export function reminderText(buildDay: string, electronVersion: string): string {
-  return (
-    `This build of Crawdad is from ${buildDay}. Its browser engine, Electron ${electronVersion}, ` +
-    "does not get security fixes by itself. Update Electron in the repository and build the app " +
-    "again; on Ubuntu, install it again too."
-  );
+export function reminderText(texts: Texts, buildDay: string, electronVersion: string): string {
+  return texts.say("app.build_again.detail", {
+    date: texts.day(buildDay),
+    version: electronVersion,
+  });
 }
