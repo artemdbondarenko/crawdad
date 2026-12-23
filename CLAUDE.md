@@ -77,16 +77,23 @@ advance. It has the label `metafeature` instead of `enhancement`.
 5. A metafeature is closed only when the owner agrees in words that it is ready. That all its features
    are closed does not make it ready.
 
-### Issues in progress
+### Status of an issue
 
-An issue that is being worked on has the label `in progress`. This is for every kind of issue (a
-feature, a bug, a task) except metafeatures.
+Every issue has a status on GitHub; it says where the work on it stands. This is for every kind of issue
+(a feature, a bug, a task). A metafeature is never worked on itself, so it stays in Draft or Backlog.
 
-1. When the owner says to take an issue and nothing blocks it, set the label before any other work:
-   `gh issue edit <number> --add-label "in progress"`. When the issue already has the label, somebody
-   may be working on it: say so and wait for the owner's decision.
-2. The label stays until the issue is closed. When the work is dropped before that, remove it with
-   `--remove-label "in progress"`.
+1. **Draft**: every new issue is created as one. GitHub puts a new issue into Backlog, so set Draft right
+   after `gh issue create`.
+2. **Backlog**: the owner has agreed its description.
+3. **In progress**: work on it has started. Set it before any other work, when the owner says to take the
+   issue and nothing blocks it. When the issue is in progress already, somebody may be working on it:
+   say so and wait for the owner's decision. When the work is dropped, set it back to Backlog.
+4. **In review**: everything of it is merged, and the owner's acceptance has not passed yet.
+5. **Done**: the owner has accepted it; close the issue, which sets this status.
+
+Read the status with `gh api repos/{owner}/{repo}/issues/<number> --jq .status.name` and set it with
+`gh api -X PATCH repos/{owner}/{repo}/issues/<number> -f status="In progress"`. Labels do not say the
+status.
 
 ## Work on a feature
 
@@ -97,8 +104,9 @@ feature, a bug, a task) except metafeatures.
    dependency may be named only there. When the feature is blocked, say by what and wait for the
    owner's decision; do not start it.
 2. When the owner asks what to take next, suggest only features that are not blocked, and prefer those
-   that block others. Name a blocked feature only together with what blocks it. Skip the issues with
-   the label `in progress`: `gh issue list --search '-label:"in progress"'`.
+   that block others. Name a blocked feature only together with what blocks it. Suggest only issues in
+   Backlog: `gh issue list --search 'status:Backlog'`. A Draft has no agreed description yet, and an
+   issue in progress or in review is somebody's work already.
 
 ### Taking a new feature
 
@@ -110,11 +118,13 @@ from it and do not start the `pfr-*` skills until its final description is agree
 3. Interview the owner: the goal, the scenarios, the scope, the constraints, and whatever is unclear
    or contradicts what already exists. Do not ask what the repository already answers.
 4. Write the final description of the feature: its requirements, its constraints and what is out of
-   scope. Show it to the owner and wait for their approval.
+   scope. Show it to the owner and wait for their approval. Then put it into the issue and set the issue
+   to Backlog.
 5. Only then start the `pfr-*` skills, beginning with the research. The agreed description is their
    source.
 
 ### Finishing a feature
 
-When the work on a feature is done, offer the owner to carry out its acceptance: say what to check and
-how. Do not take or start the next feature until the owner explicitly asks for it.
+When the work on a feature is done and merged, set its issue to In review and offer the owner to carry
+out its acceptance: say what to check and how. When the acceptance passes, close the issue. Do not take or
+start the next feature until the owner explicitly asks for it.
