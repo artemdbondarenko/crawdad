@@ -1,4 +1,4 @@
-import type { TrustItem, TrustQuestion } from "@crawdad/shared";
+import type { Texts, TrustItem, TrustQuestion } from "@crawdad/shared";
 import { detailsPieces } from "../details";
 import { mark, pieceNodes } from "./marks";
 import { button } from "./mode-parts";
@@ -28,6 +28,7 @@ export interface TrustChoices {
  */
 export function questionElements(
   doc: Document,
+  texts: Texts,
   question: TrustQuestion,
   choices: TrustChoices,
 ): HTMLElement[] {
@@ -35,7 +36,7 @@ export function questionElements(
   const parts: HTMLElement[] = [title];
   if (question.problem !== undefined) {
     const problem = paragraph(doc, "trust-problem");
-    problem.append(...pieceNodes(doc, detailsPieces(question.problem)));
+    problem.append(...pieceNodes(doc, texts, detailsPieces(question.problem)));
     parts.push(problem);
   }
   if (question.adapter === undefined || question.folder === undefined) {
@@ -49,16 +50,17 @@ export function questionElements(
   }
 
   const folder = paragraph(doc, "trust-folder");
-  folder.append(...pieceNodes(doc, detailsPieces(question.folder)));
+  folder.append(...pieceNodes(doc, texts, detailsPieces(question.folder)));
   parts.push(paragraph(doc, "trust-adapter", `Agent: ${question.adapter}. Folder:`), folder);
   const instructs = ({ kind }: TrustItem): boolean => kind === "skill" || kind === "instructions";
   parts.push(
     ...group(
       doc,
+      texts,
       "Can run or allow commands",
       question.items.filter((item) => !instructs(item)),
     ),
-    ...group(doc, "Instructions and skills", question.items.filter(instructs)),
+    ...group(doc, texts, "Instructions and skills", question.items.filter(instructs)),
   );
   const { unchanged } = question;
   if (unchanged > 0) {
@@ -102,15 +104,20 @@ function actions(doc: Document, first: HTMLButtonElement, choices: TrustChoices)
   return box;
 }
 
-function group(doc: Document, title: string, items: readonly TrustItem[]): HTMLElement[] {
+function group(
+  doc: Document,
+  texts: Texts,
+  title: string,
+  items: readonly TrustItem[],
+): HTMLElement[] {
   if (items.length === 0) return [];
   const list = doc.createElement("ul");
   list.dataset["role"] = "trust-items";
-  list.append(...items.map((item) => itemElement(doc, item)));
+  list.append(...items.map((item) => itemElement(doc, texts, item)));
   return [paragraph(doc, "trust-group", title), list];
 }
 
-function itemElement(doc: Document, item: TrustItem): HTMLElement {
+function itemElement(doc: Document, texts: Texts, item: TrustItem): HTMLElement {
   const element = doc.createElement("li");
   element.dataset["trustKind"] = item.kind;
   element.dataset["change"] = item.change;
@@ -118,12 +125,12 @@ function itemElement(doc: Document, item: TrustItem): HTMLElement {
   if (item.name !== undefined) {
     const name = doc.createElement("strong");
     name.dataset["role"] = "trust-name";
-    name.append(...pieceNodes(doc, detailsPieces(item.name)));
+    name.append(...pieceNodes(doc, texts, detailsPieces(item.name)));
     element.append(name, " in ");
   }
   const path = doc.createElement("code");
   path.dataset["role"] = "trust-path";
-  path.append(...pieceNodes(doc, detailsPieces(item.path)));
+  path.append(...pieceNodes(doc, texts, detailsPieces(item.path)));
   element.append(path);
   if (item.link === "outside") {
     element.append(" ", mark(doc, "trust-outside", "→ outside the repository"));
@@ -132,7 +139,7 @@ function itemElement(doc: Document, item: TrustItem): HTMLElement {
   if (item.diff !== undefined && item.diff !== "") {
     const diff = doc.createElement("pre");
     diff.dataset["role"] = "trust-diff";
-    diff.append(...pieceNodes(doc, detailsPieces(item.diff)));
+    diff.append(...pieceNodes(doc, texts, detailsPieces(item.diff)));
     element.append(diff);
   }
   return element;

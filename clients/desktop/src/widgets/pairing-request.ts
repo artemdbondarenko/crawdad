@@ -140,11 +140,11 @@ export class PairingRequestWidget extends Widget {
 
   private fill(request: PairingRequestView): void {
     const doc = this.ownerDocument;
-    this.name.replaceChildren(...pieceNodes(doc, detailsPieces(request.name)));
+    this.name.replaceChildren(...pieceNodes(doc, this.texts, detailsPieces(request.name)));
     this.agent.replaceChildren(
       ...(request.userAgent === null
         ? ["No browser named"]
-        : pieceNodes(doc, detailsPieces(request.userAgent))),
+        : pieceNodes(doc, this.texts, detailsPieces(request.userAgent))),
     );
     this.address.replaceChildren(`From the address ${request.address}`);
     this.check.textContent = request.check;
@@ -160,7 +160,7 @@ export class PairingRequestWidget extends Widget {
     const at = this.texts.time(new Date(notice.at));
     this.noticeText.replaceChildren(
       "Paired ",
-      ...pieceNodes(this.ownerDocument, detailsPieces(notice.name)),
+      ...pieceNodes(this.ownerDocument, this.texts, detailsPieces(notice.name)),
       ` from ${notice.address} at ${at}`,
     );
     this.notice.hidden = false;

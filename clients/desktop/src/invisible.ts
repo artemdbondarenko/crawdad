@@ -8,7 +8,8 @@ import { DIRECTION_NAMES, SHOWN_AS_BLANK } from "./details";
 
 /** A piece of shown code: text, highlighted or not, or a mark in place of a run of one invisible character. */
 export type CodePiece =
-  { kind: "text"; text: string; token?: CodeKind } | { kind: "invisible"; label: string };
+  | { kind: "text"; text: string; token?: CodeKind }
+  | { kind: "invisible"; name: string; count: number };
 
 export interface ExaminedCode {
   readonly pieces: CodePiece[];
@@ -42,7 +43,7 @@ export function examineCode(
   for (const { 0: run, 1: char = "", index } of code.matchAll(RUN)) {
     pieces.push(...textOf(end, index));
     const count = run.length / char.length;
-    pieces.push({ kind: "invisible", label: labelOf(char, count) });
+    pieces.push({ kind: "invisible", name: nameOf(char), count });
     invisible += count;
     end = index + run.length;
   }
@@ -76,9 +77,8 @@ function textCutter(
   };
 }
 
-/** `⟨RLO⟩` for a character that changes the direction of text, `⟨U+200B⟩` for any other, `⟨U+3164 ×20⟩` for a run. */
-function labelOf(char: string, count: number): string {
+/** `RLO` for a character that changes the direction of text, `U+200B` for any other. */
+function nameOf(char: string): string {
   const code = (char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0");
-  const name = DIRECTION_NAMES[char] ?? `U+${code}`;
-  return count === 1 ? `⟨${name}⟩` : `⟨${name} ×${count}⟩`;
+  return DIRECTION_NAMES[char] ?? `U+${code}`;
 }

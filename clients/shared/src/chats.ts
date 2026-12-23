@@ -14,7 +14,10 @@ export interface ChatList {
   current?: string;
 }
 
-const TITLES = new Intl.Collator(undefined, { numeric: true });
+/** The order of two titles: below zero when `a` comes first. */
+export type CompareTitles = (a: string, b: string) => number;
+
+const browserOrder: CompareTitles = new Intl.Collator(undefined, { numeric: true }).compare;
 
 /**
  * The list of chats as the client sees it (`UI-20`, `UI-21`): every page of `session.list` and every
@@ -22,6 +25,7 @@ const TITLES = new Intl.Collator(undefined, { numeric: true });
  */
 export class ChatRegistry {
   private readonly listeners = new Set<(list: ChatList) => void>();
+  private readonly compare: Readonly<Record<ChatSort, Compare>>;
   private chats = new Map<string, SessionSummary>();
   /** The list that is being read anew; it takes the place of `chats` with its last page. */
   private reading: Map<string, SessionSummary> | undefined;
@@ -31,8 +35,17 @@ export class ChatRegistry {
   private waitingFirst = true;
   private current: string | undefined;
 
+  /** `titles` is the order of the language of the page (`LANG-6`); the browser's own by default. */
+  constructor(titles: CompareTitles = browserOrder) {
+    this.compare = {
+      last_turn: byLastTurn,
+      created: (a, b) => newestFirst(a.created_at, b.created_at),
+      title: (a, b) => titles(a.title, b.title),
+    };
+  }
+
   get list(): ChatList {
-    const compare = COMPARE[this.sort];
+    const compare = this.compare[this.sort];
     const chats = [...this.chats.values()].sort(
       (a, b) =>
         this.waiting(b) - this.waiting(a) || compare(a, b) || byLastTurn(a, b) || byId(a, b),
@@ -120,12 +133,6 @@ const byLastTurn: Compare = (a, b) => newestFirst(a.last_turn_at, b.last_turn_at
 
 /** Only so that two chats alike in everything else do not change places. */
 const byId: Compare = (a, b) => (a.session_id < b.session_id ? -1 : 1);
-
-const COMPARE: Readonly<Record<ChatSort, Compare>> = {
-  last_turn: byLastTurn,
-  created: (a, b) => newestFirst(a.created_at, b.created_at),
-  title: (a, b) => TITLES.compare(a.title, b.title),
-};
 
 function newestFirst(a: string, b: string): number {
   const [left, right] = [sortable(a), sortable(b)];

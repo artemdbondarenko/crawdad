@@ -1,3 +1,5 @@
+import type { Texts } from "@crawdad/shared";
+
 /**
  * How the client shows the title and the details of a request so that they cannot hide part of a
  * command (`UI-12`): runs of line breaks and of blank characters become marks, characters that change
@@ -17,7 +19,8 @@ export interface Size {
   characters: number;
 }
 
-/** The line the service adds to details it cut (`MSG-16`); only at the very end is it a mark. */
+/** The line the service adds to details it cut (`MSG-16`); only at the very end is it a mark,
+ * and the page says it in its own language. */
 export const CUT_LINE = "[The rest of the details was cut.]";
 
 /** Runs at least this long become a mark. */
@@ -163,21 +166,17 @@ export function withoutCut(details: string): { shown: string; cut: boolean } {
 }
 
 /** `Details: N lines, M characters`, or `Details shown: ... — the rest was cut` after a cut. */
-export function sizeLine(size: Size, cut: boolean): string {
-  const lines = `${size.lines} ${size.lines === 1 ? "line" : "lines"}`;
-  const characters = `${size.characters} ${size.characters === 1 ? "character" : "characters"}`;
-  return cut
-    ? `Details shown: ${lines}, ${characters} — the rest was cut`
-    : `Details: ${lines}, ${characters}`;
+export function sizeLine(texts: Texts, { lines, characters }: Size, cut: boolean): string {
+  return texts.say(cut ? "details.size_cut" : "details.size", { lines, characters });
 }
 
 /** The text of a mark as the page shows it. */
-export function markText(piece: Exclude<Piece, { kind: "text" }>): string {
+export function markText(texts: Texts, piece: Exclude<Piece, { kind: "text" }>): string {
   switch (piece.kind) {
     case "breaks":
-      return `⏎ ×${piece.count}`;
+      return `⏎ ×${texts.number(piece.count)}`;
     case "blanks":
-      return `␠ ×${piece.count}`;
+      return `␠ ×${texts.number(piece.count)}`;
     case "direction":
       return `⟨${piece.name}⟩`;
   }

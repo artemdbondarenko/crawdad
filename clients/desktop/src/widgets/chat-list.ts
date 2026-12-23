@@ -1,22 +1,11 @@
 import type { ChatList, ChatSort, Conversation, SessionSummary } from "@crawdad/shared";
 import { isMicrophoneOn } from "../voice/dictation";
 import { pictureOf } from "./icons";
-import { mark } from "./marks";
+import { mark, phraseNodes } from "./marks";
 import { scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
-const SORTS: ReadonlyArray<readonly [ChatSort, string]> = [
-  ["last_turn", "Last message"],
-  ["created", "Newest"],
-  ["title", "Title"],
-];
-
-/** The marks of `UI-20`; an idle chat has none. */
-const STATE_MARKS: Partial<Record<SessionSummary["state"], string>> = {
-  answering: "Answering…",
-  waiting: "Waiting for you",
-  interrupted: "Interrupted",
-};
+const SORTS: readonly ChatSort[] = ["last_turn", "created", "title"];
 
 /** One chat of the list and what was drawn in it. */
 interface Item {
@@ -47,18 +36,18 @@ export class ChatListWidget extends Widget {
     const doc = this.ownerDocument;
     const { box, sort, waitingFirst, items, none } = this;
     box.dataset["role"] = "chats";
-    box.setAttribute("aria-label", "Chats");
+    box.setAttribute("aria-label", this.texts.say("chats.label"));
 
     sort.dataset["role"] = "chat-sort";
-    for (const [value, text] of SORTS) {
+    for (const value of SORTS) {
       const option = doc.createElement("option");
       option.value = value;
-      option.textContent = text;
+      option.textContent = this.texts.say(`chats.sort.${value}`);
       sort.append(option);
     }
     sort.addEventListener("change", () => {
-      const chosen = SORTS.find(([value]) => value === sort.value);
-      if (chosen) connection.chats.setSort(chosen[0]);
+      const chosen = SORTS.find((value) => value === sort.value);
+      if (chosen) connection.chats.setSort(chosen);
     });
     waitingFirst.type = "checkbox";
     waitingFirst.dataset["role"] = "waiting-first";
@@ -68,14 +57,14 @@ export class ChatListWidget extends Widget {
     const controls = doc.createElement("div");
     controls.dataset["role"] = "chat-controls";
     const sortLabel = doc.createElement("label");
-    sortLabel.append("Sort by ", sort);
+    sortLabel.append(...phraseNodes(doc, this.texts.compose("chats.sort_by", { choice: [sort] })));
     const waitingLabel = doc.createElement("label");
-    waitingLabel.append(waitingFirst, " Waiting for me");
+    waitingLabel.append(waitingFirst, " ", this.texts.say("chats.waiting_first"));
     controls.append(sortLabel, waitingLabel);
 
     items.dataset["role"] = "chat-list";
     none.dataset["role"] = "chats-none";
-    none.textContent = "No chats yet";
+    none.textContent = this.texts.say("chats.none");
     box.append(controls, items, none);
     this.append(box);
 
@@ -152,12 +141,14 @@ export class ChatListWidget extends Widget {
     time.textContent = this.texts.dateTime(new Date(chat.last_turn_at));
     // The title is the owner's text, shown as text only (UI-11).
     choice.replaceChildren(mark(doc, "chat-title", chat.title), " ", time);
-    const state = STATE_MARKS[chat.state];
-    if (state !== undefined) choice.append(" ", mark(doc, "chat-mark", state));
+    // UI-20: an idle chat has no mark.
+    if (chat.state !== "idle") {
+      choice.append(" ", mark(doc, "chat-mark", this.texts.say(`chats.${chat.state}`)));
+    }
     if (listening) {
       const sign = mark(doc, "chat-listening", "");
       sign.setAttribute("role", "img");
-      sign.setAttribute("aria-label", "Microphone on");
+      sign.setAttribute("aria-label", this.texts.say("chats.microphone_on"));
       sign.append(pictureOf(doc, "microphone"));
       choice.append(" ", sign);
     }

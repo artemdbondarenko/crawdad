@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseAnswer } from "@crawdad/shared";
+import { parseAnswer, textsOf } from "@crawdad/shared";
 import type { CodeTools } from "./code-block";
 import { HighlightQueue } from "./highlighter";
 import { ShownBlocks } from "./markdown";
 
 const tools: CodeTools = {
+  texts: textsOf("en"),
   copy: () => Promise.resolve(),
   hovers: () => true,
   later: () => {},

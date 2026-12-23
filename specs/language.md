@@ -156,6 +156,6 @@ The codes are in [Codes of errors](conversation.md#codes-of-errors).
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LANG-1`, `LANG-3`–`LANG-5` | Every text is in English, whatever the browser and the system prefer. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
-| `LANG-6`, `LANG-14` | Dates follow the browser, whatever the language of the text. Most numbers are written without separators. Most phrases are put together in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
-| `LANG-7`–`LANG-11` | Only the state of the connection and a few labels are in the table of texts and have a translation, which is not shown yet. The rest is written in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
+| `LANG-6`, `LANG-14` | Dates follow the browser, whatever the language of the text. Some numbers are written without separators. Some phrases are put together in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
+| `LANG-7`–`LANG-11` | The table of texts has the state of the connection, the conversation, the list of chats and the blocks of code. Their translation is not shown yet. The rest is written in the code. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |
 | `LANG-12`, `LANG-13` | The `message` of an `error` is shown, not a text for its `code`; also that of an adapter, without saying so. | [#240](https://github.com/artemdbondarenko/crawdad/issues/240) |

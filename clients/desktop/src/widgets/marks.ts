@@ -1,3 +1,4 @@
+import type { Texts } from "@crawdad/shared";
 import { markText, titlePieces, type Piece } from "../details";
 
 /** A piece of text the client adds, told from the text around it by its role. */
@@ -14,18 +15,18 @@ export function phraseNodes(doc: Document, parts: readonly (string | readonly No
 }
 
 /** A name from outside, such as a title or a label, as text with its direction characters as marks. */
-export function nameNodes(doc: Document, name: string): Node[] {
-  return pieceNodes(doc, titlePieces(name));
+export function nameNodes(doc: Document, texts: Texts, name: string): Node[] {
+  return pieceNodes(doc, texts, titlePieces(name));
 }
 
 /** Text pieces as text nodes, marks as elements of their own, so the agent cannot send a mark. */
-export function pieceNodes(doc: Document, pieces: readonly Piece[]): Node[] {
+export function pieceNodes(doc: Document, texts: Texts, pieces: readonly Piece[]): Node[] {
   return pieces.map((piece) => {
     if (piece.kind === "text") return doc.createTextNode(piece.text);
     const element = mark(
       doc,
       piece.kind === "direction" ? "direction" : "collapsed",
-      markText(piece),
+      markText(texts, piece),
     );
     if (piece.kind !== "direction") element.dataset["run"] = piece.kind;
     return element;

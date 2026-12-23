@@ -1,4 +1,4 @@
-import type { HighlightedPiece } from "@crawdad/shared";
+import type { HighlightedPiece, Texts } from "@crawdad/shared";
 import { examineCode, type CodePiece, type ExaminedCode } from "./invisible";
 import { place, same, setText } from "./place";
 import { mark } from "./widgets/marks";
@@ -10,7 +10,10 @@ const FOLDED_LINES = 20;
 class ShownPieces {
   private shown: Array<{ piece: CodePiece; node: Node }> = [];
 
-  constructor(readonly element: HTMLElement) {}
+  constructor(
+    readonly element: HTMLElement,
+    private readonly texts: Texts,
+  ) {}
 
   update(pieces: readonly CodePiece[]): void {
     this.shown = pieces.map((piece, index) => {
@@ -35,7 +38,11 @@ class ShownPieces {
 
   private build(piece: CodePiece): Node {
     const doc = this.element.ownerDocument;
-    if (piece.kind === "invisible") return mark(doc, "invisible", piece.label);
+    if (piece.kind === "invisible") {
+      const { name, count } = piece;
+      const label = count === 1 ? `⟨${name}⟩` : `⟨${name} ×${this.texts.number(count)}⟩`;
+      return mark(doc, "invisible", label);
+    }
     const text = doc.createTextNode(piece.text);
     if (!piece.token) return text;
     const token = doc.createElement("span");
@@ -57,7 +64,10 @@ export class ShownCode {
   private lines: ShownPieces[] = [];
   private readonly rest: HTMLElement;
 
-  constructor(private readonly doc: Document) {
+  constructor(
+    private readonly doc: Document,
+    private readonly texts: Texts,
+  ) {
     this.element = doc.createElement("pre");
     this.code = doc.createElement("code");
     this.element.append(this.code);
@@ -73,7 +83,8 @@ export class ShownCode {
     if (numbered) {
       this.whole = undefined;
       this.lines = linesOfPieces(examined.pieces).map((pieces, index) => {
-        const line = this.lines[index] ?? new ShownPieces(mark(this.doc, "code-line", ""));
+        const line =
+          this.lines[index] ?? new ShownPieces(mark(this.doc, "code-line", ""), this.texts);
         line.update(pieces);
         return line;
       });
@@ -82,7 +93,7 @@ export class ShownCode {
       place(this.code, [...elements.slice(0, FOLDED_LINES), this.rest]);
     } else {
       this.lines = [];
-      this.whole ??= new ShownPieces(this.code);
+      this.whole ??= new ShownPieces(this.code, this.texts);
       this.whole.update(examined.pieces);
     }
     return examined;

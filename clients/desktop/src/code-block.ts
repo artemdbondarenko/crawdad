@@ -5,6 +5,7 @@ import {
   PLAIN_TEXT,
   type CodeBlock,
   type CodeLanguage,
+  type Texts,
 } from "@crawdad/shared";
 import { ShownCode } from "./code-lines";
 import { BlockColours, HighlightQueue, type TextWork } from "./highlighter";
@@ -19,6 +20,8 @@ export interface CodeTools {
   /** Whether the device has a pointer that hovers. */
   hovers(): boolean;
   later(run: () => void, ms: number): void;
+  /** What the block says. */
+  readonly texts: Texts;
   /** Colours the blocks of the page. */
   readonly highlights: HighlightQueue;
   /** The owner folded or unfolded a block, which has moved what is after it. */
@@ -31,7 +34,7 @@ export type TextEnd = "growing" | "cut" | "whole";
 /** How long **Copy** says what came of a press (`UI-47`). */
 const COPIED_MS = 2000;
 
-export function browserTools(view: Window): Omit<CodeTools, "folded"> {
+export function browserTools(view: Window): Omit<CodeTools, "folded" | "texts"> {
   const later = (run: () => void, ms: number): void => void view.setTimeout(run, ms);
   return {
     copy: async (text) => view.navigator.clipboard.writeText(text),
@@ -83,7 +86,7 @@ export class ShownCodeBlock {
       () => this.element.isConnected,
       () => this.showCode(),
     );
-    this.language = new LanguageList(doc, (language) => {
+    this.language = new LanguageList(doc, tools.texts, (language) => {
       this.colours.choose(language);
       this.showCode();
     });
@@ -91,7 +94,7 @@ export class ShownCodeBlock {
     this.header.dataset["role"] = "code-header";
     this.copy = new CopyButton(doc, tools);
     this.header.append(this.language.element, this.copy.button, this.copy.explanation);
-    this.code = new ShownCode(doc);
+    this.code = new ShownCode(doc, tools.texts);
     this.end = mark(doc, "code-end", "");
     this.arrow = mark(doc, "code-fold-arrow", "");
     this.arrow.setAttribute("aria-hidden", "true");
@@ -111,9 +114,12 @@ export class ShownCodeBlock {
     this.colours.want(this.text, this.language.current, !ended);
     const code = this.showCode();
     this.end.hidden = !ended || blank.length === 0;
-    setContent(this.end, this.end.hidden ? "" : `⏎ ×${blank.length}`);
+    setContent(this.end, this.end.hidden ? "" : `⏎ ×${this.tools.texts.number(blank.length)}`);
     const incomplete = textEnd === "cut" && !block.closed && !block.ended;
-    this.copy.update(code, ended ? copyWords(lines.length, incomplete) : undefined);
+    const words = this.tools.texts.say(incomplete ? "code.copy_incomplete" : "code.copy_lines", {
+      lines: lines.length,
+    });
+    this.copy.update(code, ended ? words : undefined);
     this.showFold();
   }
 
@@ -136,7 +142,10 @@ export class ShownCodeBlock {
     const folded = long && !this.unfolded;
     this.element.toggleAttribute("data-folded", folded);
     this.code.fold(folded);
-    const words = folded ? `Show all ${this.lines} lines` : "Show less";
+    const { texts } = this.tools;
+    const words = folded
+      ? texts.say("code.show_all", { lines: this.lines })
+      : texts.say("code.show_less");
     setContent(this.more, words);
     setContent(this.arrow, folded ? "▸" : "▾");
     this.strip.setAttribute("aria-label", words);
@@ -175,12 +184,18 @@ class LanguageList {
 
   constructor(
     private readonly doc: Document,
+    texts: Texts,
     choose: (language: CodeLanguage) => void,
   ) {
     this.element = doc.createElement("select");
     this.element.dataset["role"] = "code-language";
-    this.element.setAttribute("aria-label", "Language of the code");
-    this.element.append(...this.languages.map(({ title }) => this.option(title)));
+    this.element.setAttribute("aria-label", texts.say("code.language"));
+    this.element.append(
+      ...this.languages.map((language) =>
+        // The names of the languages are the same everywhere.
+        this.option(language === PLAIN_TEXT ? texts.say("code.plain_text") : language.title),
+      ),
+    );
     this.element.addEventListener("change", () => {
       this.chosen = this.languages[this.element.selectedIndex] ?? PLAIN_TEXT;
       choose(this.chosen);
@@ -224,10 +239,6 @@ export function linesOf(text: string): { lines: string[]; blank: string[] } {
   return { lines: lines.slice(0, end), blank: lines.slice(end) };
 }
 
-function copyWords(lines: number, incomplete: boolean): string {
-  return `Copy ${lines} ${lines === 1 ? "line" : "lines"}${incomplete ? " of incomplete code" : ""}`;
-}
-
 /** **Copy** with the sign that the code has invisible characters, and what explains the sign (`UI-46`, `UI-47`). */
 class CopyButton {
   readonly button: HTMLButtonElement;
@@ -235,13 +246,14 @@ class CopyButton {
   private readonly label: Text;
   private readonly warning: HTMLElement;
   private code: ExaminedCode = examineCode("");
-  private words = "Copy";
+  private words: string;
   private presses = 0;
 
   constructor(
     doc: Document,
     private readonly tools: CodeTools,
   ) {
+    this.words = tools.texts.say("code.copy");
     this.button = doc.createElement("button");
     this.button.type = "button";
     this.button.dataset["role"] = "code-copy";
@@ -257,13 +269,13 @@ class CopyButton {
   /** Shows what the button would copy; without `words` the block has not ended and nothing can be copied yet. */
   update(code: ExaminedCode, words: string | undefined): void {
     this.code = code;
-    this.words = words ?? "Copy";
+    this.words = words ?? this.tools.texts.say("code.copy");
     this.button.disabled = words === undefined;
     if (this.button.dataset["copied"] === undefined) setText(this.label, this.words);
     const hidden = code.invisible === 0;
     this.warning.hidden = hidden;
     this.explanation.hidden = hidden;
-    setContent(this.explanation, hidden ? "" : explain(code));
+    setContent(this.explanation, hidden ? "" : explain(this.tools.texts, code));
     if (hidden) this.button.removeAttribute("aria-describedby");
     else this.button.setAttribute("aria-describedby", this.explanation.id);
   }
@@ -278,9 +290,12 @@ class CopyButton {
     if (press !== this.presses) return;
     this.button.dataset["copied"] = done ? "yes" : "no";
     // Without a pointer that hovers nobody sees the explanation before the press.
+    const { texts } = this.tools;
     const told =
-      invisible > 0 && !this.tools.hovers() ? `Copied, ${invisible} invisible` : "Copied";
-    setText(this.label, done ? told : "Not copied");
+      invisible > 0 && !this.tools.hovers()
+        ? texts.say("code.copied_invisible", { invisible })
+        : texts.say("code.copied");
+    setText(this.label, done ? told : texts.say("code.not_copied"));
     this.tools.later(() => {
       if (press !== this.presses) return;
       delete this.button.dataset["copied"];
@@ -294,21 +309,9 @@ function setContent(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text;
 }
 
-function explain({ invisible, control }: ExaminedCode): string {
-  const one = invisible === 1;
-  const sentences = [
-    `This code has ${invisible} invisible ${one ? "character" : "characters"}.`,
-    one
-      ? "It is shown in the code in a colour of its own."
-      : "They are shown in the code in a colour of their own.",
-  ];
-  if (control > 0) {
-    const which = one ? "It" : `${control} of them`;
-    sentences.push(
-      control === 1
-        ? `${which} is a control character, which is not copied.`
-        : `${which} are control characters, which are not copied.`,
-    );
-  }
-  return sentences.join(" ");
+/** How many characters of the code cannot be seen, and how many of them are not copied (`UI-46`, `UI-47`). */
+function explain(texts: Texts, { invisible, control }: ExaminedCode): string {
+  return control === 0
+    ? texts.say("code.invisible", { invisible })
+    : texts.say("code.invisible_control", { invisible, control });
 }
