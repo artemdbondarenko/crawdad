@@ -242,3 +242,57 @@ li[data-kind="error"] {
   font-style: italic;
   opacity: 0.7;
 }
+
+/* UI-56: the sticky anchor occupies no space in the scrollable history. */
+[data-role="question-anchor"] {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 1;
+}
+
+[data-role="pinned-question"] {
+  display: flex;
+  align-items: center;
+  gap: var(--cd-space);
+  padding: var(--cd-space);
+  background: var(--cd-color-surface);
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  border-right: calc(var(--cd-border-width) * 4) solid var(--cd-color-user);
+  border-radius: var(--cd-radius);
+}
+
+[data-role="jump-question"] {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+[data-role="jump-question"] span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+[data-role="full-question"] {
+  color: var(--cd-color-fg);
+  background: var(--cd-color-surface);
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: calc(var(--cd-space) * 2);
+  width: min(90%, 50rem);
+}
+
+[data-role="full-question"] > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 65dvh;
+  overflow-y: auto;
+  margin-bottom: var(--cd-space);
+}

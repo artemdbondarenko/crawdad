@@ -104,6 +104,12 @@ function mount(): void {
     },
   });
 }
+const code = (lines: number): string => `\`\`\`\n${"x\n".repeat(lines)}`;
+const press = (role: string): void => {
+  next = role === "code-more" ? 1500 : 900;
+  main.querySelector<HTMLElement>(`[data-role="${role}"]`)?.click();
+};
+
 beforeEach(mount);
 afterEach(() => document.body.replaceChildren());
 
@@ -187,12 +193,6 @@ describe("following the answer", () => {
     show(4000, user("q"), agent("a b", ["r1", "open"]));
     expect(main.scrollTop).toBe(180);
   });
-
-  const code = (lines: number): string => `\`\`\`\n${"x\n".repeat(lines)}`;
-  const press = (role: string): void => {
-    next = role === "code-more" ? 1500 : 900;
-    main.querySelector<HTMLElement>(`[data-role="${role}"]`)?.click();
-  };
 
   it("UI-38, UI-48: unfolding moves nothing, and the end is followed again only from the end", () => {
     connection.change({ markdownVersion: "1.0" });
@@ -279,5 +279,90 @@ describe("following the answer", () => {
     show(1700, user("a"), agent("1", ["r1", "closed"]));
     expect(main.scrollTop).toBe(200);
     delete proto.scrollIntoView;
+  });
+});
+
+describe("pinned question", () => {
+  const bar = () => main.querySelector('[data-role="pinned-question"]') as HTMLElement;
+  function geometry() {
+    main.getBoundingClientRect = () => new DOMRect(0, 20, 400, room);
+    bar().getBoundingClientRect = () => new DOMRect(0, 20, 400, 50);
+    for (const [i, entry] of main.querySelectorAll("li[data-kind]").entries()) {
+      entry.getBoundingClientRect = () =>
+        new DOMRect(0, 20 + i * 100 - main.scrollTop, 400, i === 3 ? 700 : 100);
+    }
+  }
+  function scroll(value: number) {
+    main.scrollTop = value;
+    main.dispatchEvent(new Event("scroll"));
+  }
+  it("UI-56, UI-58: tracks both directions and jumps to the right occurrence of repeated text", () => {
+    const earlier = { ...agent("first"), id: "m0" };
+    show(1000, user("same"), earlier, user("same"), agent("last"));
+    geometry();
+    scroll(300);
+    expect(bar().hidden).toBe(false);
+    const targets = main.querySelectorAll<HTMLElement>('li[data-kind="user"]');
+    const jumps: number[] = [];
+    targets.forEach((element, i) => {
+      element.scrollIntoView = () => jumps.push(i);
+    });
+    const jump = bar().querySelector("button") as HTMLElement;
+    jump.click();
+    scroll(299);
+    expect(bar().hidden).toBe(true);
+    scroll(120);
+    jump.click();
+    expect(jumps).toEqual([1, 0]);
+    connection.change({ visit: 2, entries: [] });
+    expect(bar().textContent).not.toContain("same");
+    expect(bar().hidden).toBe(true);
+  });
+  it("UI-48, UI-59: folding leaves the first line below the pinned question", () => {
+    connection.change({ markdownVersion: "1.0" });
+    show(1000, user("code"), agent(code(40)));
+    geometry();
+    scroll(180);
+    press("code-more");
+    const block = main.querySelector('[data-role="code-block"]') as HTMLElement;
+    block.getBoundingClientRect = () => new DOMRect(0, 30, 400, 800);
+    press("code-fold");
+    expect(main.scrollTop).toBe(140);
+  });
+
+  it("UI-59: streaming preserves the reading position and keeps approvals clear", () => {
+    const entries = [user("Read me"), agent("part", ["r", "open"])];
+    show(1000, ...entries);
+    geometry();
+    const request = main.querySelector('[data-role="request"]') as HTMLElement;
+    request.getBoundingClientRect = () => new DOMRect(0, 220 - main.scrollTop, 400, 60);
+    scroll(150);
+    expect(bar().hidden).toBe(false);
+    scroll(151);
+    expect(bar().hidden).toBe(true);
+    show(1100, entries[0] as ConversationEntry, agent("part more", ["r", "open"]));
+    expect(main.scrollTop).toBe(151);
+    expect(bar().hidden).toBe(true);
+    request.getBoundingClientRect = () => new DOMRect(0, -50, 400, 60);
+    show(1200, user("Read me"), agent("part more again", ["r", "open"]));
+    expect(bar().hidden).toBe(false);
+    expect(main.scrollTop).toBe(151);
+  });
+  it("UI-56: history loading and reconnecting re-evaluate the preview without a scroll event", () => {
+    show(500, agent("reply"));
+    expect(bar().hidden).toBe(true);
+    show(600, user("original"), agent("reply"));
+    geometry();
+    show(620, user("original"), agent("reply grows"));
+    expect(bar().hidden).toBe(false);
+    const widget = bar().closest("cd-conversation") as HTMLElement;
+    const parent = widget.parentElement as HTMLElement;
+    widget.remove();
+    expect(widget.querySelector("[data-role=jump-question]")?.textContent).toBe("");
+    parent.append(widget);
+    scroll(0);
+    expect(bar().hidden).toBe(true);
+    scroll(110);
+    expect(bar().hidden).toBe(false);
   });
 });

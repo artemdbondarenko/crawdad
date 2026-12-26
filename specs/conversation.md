@@ -1155,4 +1155,3 @@ an entry in the client's table of languages.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `UI-62`, `UI-63`, `UI-65`, and what `UI-39`, `UI-60` and `UI-64` say of archiving and deleting | The menu has no **Archive** and no **Delete…**, and the archive is not shown apart: an archived chat stands in the list. The client passes over `session.deleted`. | #114 |
-| `UI-56`–`UI-59` | The question scrolls away with the conversation. | [#279](https://github.com/artemdbondarenko/crawdad/issues/279) |
