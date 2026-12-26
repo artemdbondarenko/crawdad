@@ -406,6 +406,18 @@ Covers: `UI-50`.
 2. The owner opens the chat. In place of the text it says **Loading the beginning of this answer…**; then the
    whole answer is shown at once, with its blocks of code in their right borders.
 
+### S-UI-10. Reading a long answer
+
+Covers: `UI-56`, `UI-57`, `UI-58`, `UI-59`.
+
+1. The owner asks a question that takes three lines. As the answer grows, the question scrolls out of sight.
+2. The first two lines of the question stay at the top of the conversation, with an ellipsis and **Expand**.
+3. The owner presses **Expand**, reads the whole question and closes the window. The same part of the answer
+   is still in sight.
+4. The owner scrolls up through a request for approval. The pinned question disappears while it would cover
+   the request and returns when there is room again.
+5. The owner presses the pinned text. The conversation scrolls to the original question and the copy disappears.
+
 ### S-HTTP-1. The page in a foreign frame
 
 Covers: `HTTP-3`.
@@ -895,6 +907,21 @@ the owner's text. What a block consists of for a style is in [The client page](c
   numbers. The numbers are not a part of the code: they MUST NOT be in what **Copy** takes or in text the owner
   selects and copies, which keeps its line breaks, and a screen reader MUST NOT read them.
 
+- **UI-56.** When the owner's message is entirely above the conversation and its answer is still in view,
+  the client MUST pin the question over the top of the conversation without taking space from the list.
+  This applies in either direction of scrolling and while the answer grows. The client MUST remove the copy
+  when any of the original is visible, the answer leaves the view or the owner switches chats. If the
+  question has not loaded yet, the client MUST wait for normal history loading without asking for extra pages.
+- **UI-57.** The pinned question MUST show plain text without Markdown formatting, at most two lines.
+  If the text would take more than two lines at the current width without a button, the client MUST end
+  the preview with an ellipsis and show **Expand**. Otherwise it MUST show neither.
+- **UI-58.** Pressing the pinned text MUST scroll to that occurrence of the question, even if another has
+  the same text. **Expand** MUST instead show the whole question in a window that scrolls when needed.
+  Closing it MUST preserve the reading position. Changing chats MUST dismiss it.
+- **UI-59.** The client MUST hide the pinned question and its button while either would overlap any part
+  of an approval request, including its buttons. Pinning MUST preserve the position of the conversation
+  and its requests (`UI-25`, `UI-38`) and leave the start of a folded code block in sight (`UI-48`).
+
 #### The list of chats
 
 These rules say what the client does with the chats of [Chats](sessions.md); where the list is on the
@@ -1122,3 +1149,4 @@ an entry in the client's table of languages.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `UI-62`, `UI-63`, `UI-65`, and what `UI-39`, `UI-60` and `UI-64` say of archiving and deleting | The menu has no **Archive** and no **Delete…**, and the archive is not shown apart: an archived chat stands in the list. The client passes over `session.deleted`. The other codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |
+| `UI-56`–`UI-59` | The question scrolls away with the conversation. | [#279](https://github.com/artemdbondarenko/crawdad/issues/279) |
