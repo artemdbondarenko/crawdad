@@ -6,7 +6,7 @@
 # Local Claude Code settings
 .claude/settings.local.json
 
-# Git worktrees of the branches (see CLAUDE.md)
+# Git worktrees of the branches (see AGENTS.md)
 .claude-trees/
 
 # Build output
