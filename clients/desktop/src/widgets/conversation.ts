@@ -16,6 +16,7 @@ import { errorWords } from "./error-words";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
+import { PinnedQuestion, questionIndex } from "./pinned-question";
 import { EndOfScroll, scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
@@ -42,6 +43,11 @@ export class ConversationWidget extends Widget {
   private arriving = false;
   /** The first entry that is shown, to tell when others come above it. */
   private first: string | undefined;
+  /** Use the snapshot that produced the list, without copying the chat on each scroll. */
+  private displayed: Conversation | undefined;
+  private requests: Element[] = [];
+  private pin: PinnedQuestion | undefined;
+  private scrollTarget: EventTarget | undefined;
   private readonly end = new EndOfScroll();
   /** Tells when the room of the conversation changes, such as when the message field grows. */
   private room: ResizeObserver | undefined;
@@ -79,13 +85,18 @@ export class ConversationWidget extends Widget {
       });
     }
     if (view && "ResizeObserver" in view) {
-      this.room = new view.ResizeObserver(() => this.keepEnd());
+      this.room = new view.ResizeObserver(() => {
+        this.keepEnd();
+        this.refreshPin();
+      });
     }
-    this.append(this.older, this.list);
+    this.pin = new PinnedQuestion(this.ownerDocument, this.texts);
+    this.append(this.pin.root, this.older, this.list);
   }
 
   protected override show(conversation: Conversation): void {
     if (this.visit !== undefined && this.visit !== conversation.visit) {
+      this.pin?.reset();
       this.arriving = true;
       this.first = undefined;
       this.shown = 0;
@@ -93,6 +104,7 @@ export class ConversationWidget extends Widget {
       this.entries = [];
     }
     this.visit = conversation.visit;
+    this.displayed = conversation;
 
     const first = firstKey(conversation.entries);
     const { entries } = conversation;
@@ -113,6 +125,11 @@ export class ConversationWidget extends Widget {
     if (scroller !== this.watched) {
       this.room?.disconnect();
       this.room?.observe(scroller);
+      this.room?.observe(this.list);
+      this.scrollTarget?.removeEventListener("scroll", this.refreshPin);
+      this.scrollTarget =
+        scroller === this.ownerDocument.scrollingElement ? this.ownerDocument : scroller;
+      this.scrollTarget.addEventListener("scroll", this.refreshPin);
       this.watched = scroller;
     }
     // An open request is above the text of its answer, so the text that comes would push it away from the owner.
@@ -143,7 +160,50 @@ export class ConversationWidget extends Widget {
       this.olderInSight?.unobserve(this.older);
       if (!hidden) this.olderInSight?.observe(this.older);
     }
+    this.refreshPin();
   }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.room?.disconnect();
+    this.scrollTarget?.removeEventListener("scroll", this.refreshPin);
+    this.scrollTarget = undefined;
+    this.watched = undefined;
+    this.displayed = undefined;
+    this.requests = [];
+    this.pin?.reset();
+  }
+
+  private readonly refreshPin = (): void => {
+    const scroller = this.watched;
+    const pin = this.pin;
+    const conversation = this.displayed;
+    if (!pin || !scroller || !conversation) return;
+    const top =
+      scroller === this.ownerDocument.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+    if (this.list.hidden) {
+      pin.reset();
+      return;
+    }
+    const index = questionIndex(this.list.children, top, top + scroller.clientHeight);
+    const source = index === undefined ? undefined : conversation.entries[index];
+    const target = index === undefined ? undefined : this.list.children[index];
+    if (!target || source?.kind !== "user") {
+      pin.bar.hidden = true;
+      return;
+    }
+    pin.show(target, source.text, conversation.markdownVersion);
+    const bounds = pin.bar.getBoundingClientRect();
+    // UI-59: cover no part of a request, even one whose buttons are already disabled.
+    for (const request of this.requests) {
+      const rect = request.getBoundingClientRect();
+      if (rect.top >= bounds.bottom) break;
+      if (rect.bottom > bounds.top && rect.left < bounds.right && rect.right > bounds.left) {
+        pin.bar.hidden = true;
+        break;
+      }
+    }
+  };
 
   /** UI-38: less room for the conversation does not put its end out of sight, unless a request is open. */
   private keepEnd(): void {
@@ -161,7 +221,10 @@ export class ConversationWidget extends Widget {
     } else {
       const page = scroller === this.ownerDocument.scrollingElement;
       const edge = page ? 0 : scroller.getBoundingClientRect().top;
-      const above = edge - block.getBoundingClientRect().top;
+      this.refreshPin();
+      const pin = this.pin?.bar;
+      const inset = pin && !pin.hidden ? pin.getBoundingClientRect().height : 0;
+      const above = edge + inset - block.getBoundingClientRect().top;
       if (above > 0) scroller.scrollTop -= above;
     }
     // UI-39: the buttons of a request after the block have moved.
@@ -192,10 +255,14 @@ export class ConversationWidget extends Widget {
       this.entries.map(({ key }) => key),
       keys,
     );
+    this.requests = [];
     this.entries = entries.map((entry, index) => {
       const known = this.entries[was[index] ?? -1];
       const view = known?.view ?? new EntryView(this.ownerDocument, this.texts, entry.kind, tools);
       view.update(entry, markdownVersion, choices);
+      if (entry.kind === "agent" && entry.items.some((part) => part.kind === "request")) {
+        this.requests.push(...view.element.querySelectorAll('[data-role="request"]'));
+      }
       return { key: keys[index] ?? "", view };
     });
     place(
