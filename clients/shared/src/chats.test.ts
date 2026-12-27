@@ -13,6 +13,7 @@ function chat(id: string, lastTurn: string, more: Partial<SessionSummary> = {}):
     state: "idle",
     mode_id: "ask",
     pinned: false,
+    archived: false,
     ...more,
   };
 }

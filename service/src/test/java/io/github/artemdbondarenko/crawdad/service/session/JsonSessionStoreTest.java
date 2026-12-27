@@ -118,6 +118,22 @@ class JsonSessionStoreTest {
     }
 
     @Test
+    @Tag("SES-1")
+    @Tag("SES-39")
+    void thatAChatIsArchivedComesBack() throws IOException {
+        SessionEntry plain = entry("one", null, SessionState.IDLE);
+        SessionEntry archived = plain.withArchived(true);
+
+        store.save(List.of(archived, archived.withArchived(false)));
+
+        assertThat(Files.readString(file)).containsOnlyOnce("\"archived\":true").doesNotContain("\"archived\":false");
+        assertThat(JsonSessionStore.in(directory).load()).containsExactly(archived, plain)
+                .extracting(SessionEntry::isArchived).containsExactly(true, false);
+        assertThat(archived.withState(SessionState.INTERRUPTED).withOwnerTitle("x").withPinned(false)
+                .withMode(new ChosenMode("ask", null, LAST_TURN)).isArchived()).isTrue();
+    }
+
+    @Test
     @Tag("FILE-4")
     void theFileIsPrivateInAPrivateDirectory() throws IOException {
         store.save(List.of(entry("one", null, SessionState.IDLE)));

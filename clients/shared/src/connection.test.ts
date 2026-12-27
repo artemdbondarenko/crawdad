@@ -187,6 +187,7 @@ function summary(state: State, mode = "ask"): SessionSummary {
     state,
     mode_id: mode,
     pinned: false,
+    archived: false,
   };
 }
 

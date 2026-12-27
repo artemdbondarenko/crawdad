@@ -185,6 +185,8 @@ final class ClientConnection implements ChatClient {
                     work.accept(() -> chats.rename(this, rename.sessionId(), rename.title()));
             case ProtocolMessage.SessionPinSet set ->
                     work.accept(() -> chats.pin(this, set.sessionId(), set.pinned()));
+            case ProtocolMessage.SessionArchiveSet set ->
+                    work.accept(() -> chats.archive(this, set.sessionId(), set.archived()));
             case ProtocolMessage.SettingsNewChatModeSet set ->
                     setNewChatMode.apply(set.modeId()).ifPresent(this::send);
             case ProtocolMessage.FolderTrustGet get -> questions.accept(() -> ask(get.cursor()));

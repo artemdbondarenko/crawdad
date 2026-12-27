@@ -98,11 +98,11 @@ class ProtocolMessageTest {
                 field("session_id", v -> new SessionOpened(v, null, summary("x"))),
                 field("draft_id", v -> UserMessage.ofDraft(v, "hello", "ask")),
                 field("text", v -> UserMessage.ofDraft("d1", v, "ask")),
-                field("session_id", v -> new SessionSummary(v, "t", AT, AT, "idle", "ask", false)),
-                field("created_at", v -> new SessionSummary("s1", "t", v, AT, "idle", "ask", false), AT),
-                field("last_turn_at", v -> new SessionSummary("s1", "t", AT, v, "idle", "ask", false), AT),
-                field("state", v -> new SessionSummary("s1", "t", AT, AT, v, "ask", false), "idle"),
-                field("mode_id", v -> new SessionSummary("s1", "t", AT, AT, "idle", v, false)),
+                field("session_id", v -> new SessionSummary(v, "t", AT, AT, "idle", "ask", false, false)),
+                field("created_at", v -> new SessionSummary("s1", "t", v, AT, "idle", "ask", false, false), AT),
+                field("last_turn_at", v -> new SessionSummary("s1", "t", AT, v, "idle", "ask", false, false), AT),
+                field("state", v -> new SessionSummary("s1", "t", AT, AT, v, "ask", false, false), "idle"),
+                field("mode_id", v -> new SessionSummary("s1", "t", AT, AT, "idle", v, false, false)),
                 field("mode_id", v -> new UserMessage("s1", "hello", v)),
                 field("mode_id", v -> UserMessage.ofDraft("d1", "hello", v)),
                 field("new_chat_mode", v -> new ServiceReady(true, "1.0", MODES, v, true)),
@@ -125,6 +125,7 @@ class ProtocolMessageTest {
                 field("session_id", v -> new ProtocolMessage.SessionRename(v, "Release notes")),
                 field("title", v -> new ProtocolMessage.SessionRename("s1", v)),
                 field("session_id", v -> new ProtocolMessage.SessionPinSet(v, true)),
+                field("session_id", v -> new ProtocolMessage.SessionArchiveSet(v, true)),
                 field("new_chat_mode", v -> new SettingsChanged(v)),
                 field("id", v -> mode(v, "Ask", "Asks.")),
                 field("label", v -> mode("ask", v, "Asks.")),
@@ -364,9 +365,10 @@ class ProtocolMessageTest {
         "2026-12-12T10:00:00.Z"})
     @Tag("SES-7")
     void aTimeIsUtcWithZ(String time) {
-        assertThat(new SessionSummary("s1", "t", "2026-12-12T10:00:00.123Z", AT, "idle", "ask", false).createdAt())
+        assertThat(new SessionSummary("s1", "t", "2026-12-12T10:00:00.123Z", AT, "idle", "ask", false, false)
+                .createdAt())
                 .isEqualTo("2026-12-12T10:00:00.123Z");
-        assertThatThrownBy(() -> new SessionSummary("s1", "t", time, AT, "idle", "ask", false))
+        assertThatThrownBy(() -> new SessionSummary("s1", "t", time, AT, "idle", "ask", false, false))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Wrong format of field: created_at");
     }
@@ -375,11 +377,11 @@ class ProtocolMessageTest {
     @ValueSource(strings = {"idle", "answering", "waiting", "interrupted"})
     @Tag("SES-8")
     void aSummaryTakesTheFourStates(String state) {
-        assertThat(new SessionSummary("s1", "", AT, AT, state, "ask", false).state()).isEqualTo(state);
-        assertThatThrownBy(() -> new SessionSummary("s1", "", AT, AT, "busy", "ask", false))
+        assertThat(new SessionSummary("s1", "", AT, AT, state, "ask", false, false).state()).isEqualTo(state);
+        assertThatThrownBy(() -> new SessionSummary("s1", "", AT, AT, "busy", "ask", false, false))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unknown value of field: state");
-        assertThatThrownBy(() -> new SessionSummary("s1", null, AT, AT, state, "ask", false))
+        assertThatThrownBy(() -> new SessionSummary("s1", null, AT, AT, state, "ask", false, false))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: title");
     }
@@ -504,7 +506,7 @@ class ProtocolMessageTest {
                 () -> new SettingsChanged(id),
                 () -> new ServiceReady(true, "1.0", MODES, id, true),
                 () -> new UserMessage("s1", null, "hello", id),
-                () -> new SessionSummary("s1", "t", AT, AT, "idle", id, false),
+                () -> new SessionSummary("s1", "t", AT, AT, "idle", id, false, false),
                 () -> new ApprovalOption("a", "Allow", "allow_once", id),
                 () -> new TimelineEntry.Mode(id, "reset", null, AT))) {
             assertThatThrownBy(wrong::run).isInstanceOf(IllegalArgumentException.class)
@@ -713,7 +715,7 @@ class ProtocolMessageTest {
     }
 
     private static SessionSummary summary(String session) {
-        return new SessionSummary(session, "hello world", AT, AT, "idle", "ask", false);
+        return new SessionSummary(session, "hello world", AT, AT, "idle", "ask", false, false);
     }
 
     private static TimelineEntry.Approval approval(String message, String request, String kind) {
