@@ -126,12 +126,12 @@ Covers: `LANG-6`, `LANG-14`.
 - **LANG-8.** The build MUST fail when, in any language, a text is missing, empty or unknown to the client, has
   other places for values than the English one, or lacks a form for a whole number that the language needs, such as
   the three of Russian, for any number in it.
-- **LANG-9.** The translation of a text by which the owner allows or trusts something MUST hold the English text it
-  was made from, and the build MUST fail when that is no longer the English text. These are the properties of a
-  mode and the reasons it is not available (`UI-28`), the warning before a free mode (`UI-29`), `UI-55`, the
-  question about trust and its buttons (`UI-35`, `UI-36`), the request to confirm a new device (`UI-52`), and the
-  texts of the desktop app about certificates and the port ([`APP-8`, `APP-9`](desktop-app.md)) and about options
-  it does not start with ([`APP-16`](desktop-app.md)).
+- **LANG-9.** The translation of a text by which the owner allows or trusts something MUST hold the English text
+  it was made from, and the build MUST fail when that is no longer the English text. These are the properties of
+  a mode and the reasons it is not available (`UI-28`), the warning before a free mode (`UI-29`), `UI-55`, the
+  question about trust and its buttons (`UI-35`, `UI-36`), the question before a deletion (`UI-63`), the request
+  to confirm a new device (`UI-52`), and the texts of the desktop app about certificates and the port ([`APP-8`,
+  `APP-9`](desktop-app.md)) and about options it does not start with ([`APP-16`](desktop-app.md)).
 - **LANG-10.** A translation MUST be data only: texts, their forms and places for values. A language is added with
   one file of translations and no other change. Translations MUST be a part of the client and MUST NOT be loaded
   from anywhere while it runs.

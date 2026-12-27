@@ -1,6 +1,7 @@
 # ADR-0012: A chat is an entry of the service's session registry, not a connection
 
-- **Status:** Accepted; decision 7 refined by [ADR-0013](0013-approval-modes.md)
+- **Status:** Accepted; decision 7 refined by [ADR-0013](0013-approval-modes.md), decisions 1 and 7 by
+  [ADR-0021](0021-session-actions.md)
 - **Date:** 2026-12-12
 - **Refines:** decisions 1, 6 and 7 of [ADR-0009](0009-approvals-and-tool-events.md) and its consequence
   "a session no longer outlives its connection"
@@ -72,7 +73,8 @@ How each adapter meets this is recorded with that adapter, not here.
 ## Consequences
 
 - Crawdad keeps conversation content on disk for the first time (decision 4): `0600`, never in the log,
-  part of the owner's backups. The registry grows until deleting chats exists (#114).
+  part of the owner's backups. The registry grows until deleting chats exists (#114);
+  how a chat is deleted is in [ADR-0021](0021-session-actions.md).
 - An adapter that resumes sessions keeps a second copy of the conversation in its own storage, under the
   owner's account; what that means for the owner is stated in that adapter's spec.
 - The protocol changes incompatibly (`MSG-2`, `MSG-3`, `MSG-6`, `MSG-8`, `MSG-17`, `MSG-19`, `UI-5`,

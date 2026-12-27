@@ -699,11 +699,13 @@ How the page is put together from widgets, and what a UI package may change, is 
   client MUST NOT move the conversation by itself when the owner has scrolled away from the end, nor while a
   request that is already shown is open, so that its buttons stay where they are.
 - **UI-39.** A button that allows something, sends or stops — every option of a request, **Trust**, the
-  confirmation of a free mode, **Send**, **Stop**, and ending or cancelling a recording
-  ([`VOICE-4`](voice-input.md)) — MUST do nothing for about 500 milliseconds after it has appeared, has taken the place of another one or was moved by anything but the owner's own scrolling, and
-  MUST look inactive meanwhile. This holds for the mouse, touch and the keys that press a button; Ctrl+Enter or
-  Cmd+Enter in the text field (`UI-18`) is not held back. Drawing the same request again as its answer grows
-  MUST NOT start the time anew. The client MUST NOT move the focus to a button that allows something.
+  confirmation of a free mode, the menu of a chat with its entries (`UI-60`), the confirmation of a deletion
+  (`UI-63`), **Send**, **Stop**, and ending or cancelling a recording ([`VOICE-4`](voice-input.md)) — MUST do
+  nothing for about 500 milliseconds after it has appeared, has taken the place of another one or was moved by
+  anything but the owner's own scrolling, and MUST look inactive meanwhile. This holds for the mouse, touch and
+  the keys that press a button; Ctrl+Enter or Cmd+Enter in the text field (`UI-18`) is not held back. Drawing
+  the same request again as its answer grows MUST NOT start the time anew. The client MUST NOT move the focus to
+  a button that allows something.
 - **UI-40.** Above the conversation the client MUST show the title of the chat, only as text (`UI-11`) and on one
   line, or **New chat** for an empty chat. It MUST look different from the state of the connection
   (`UI-1`), so that a title cannot pass for it. The pairing screen MUST NOT show the title of a chat.
@@ -903,10 +905,11 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
   and the time of its last turn. A chat that is `answering`, `waiting` or `interrupted` MUST carry a
   mark of its state; the mark of `waiting` MUST be visible wherever the list is shown.
   The chat the microphone listens for carries one more mark ([`VOICE-6`](voice-input.md)).
-- **UI-21.** The list MUST be sorted by the time of the last turn, newest first, unless the owner
-  chooses to sort by the time of creation, newest first, or by title. A switch **Waiting for me**, on
-  when the page loads, MUST put the chats that are `waiting` above the others, sorted the same way
-  among themselves. Sorting and the switch are the client's: they change no message.
+- **UI-21.** The list MUST be sorted by the time of the last turn, newest first, unless the owner chooses to
+  sort by the time of creation, newest first, or by title. A switch **Waiting for me**, on when the page loads,
+  MUST put the chats that are `waiting` above the others, sorted the same way among themselves. Pinned chats
+  MUST stand above all others but those, whatever the sort, and are sorted the same way among themselves; a
+  pinned chat MUST carry a mark. Sorting and the switch are the client's: they change no message.
 - **UI-22.** Choosing a chat in the list MUST show it: the client sends `session.open` and
   `session.history`, and shows the entries of the timeline as it shows live ones (`UI-3`,
   `UI-11`–`UI-14`, `UI-17`, `UI-19`); a request whose `outcome` is not `null` is shown with its
@@ -935,6 +938,37 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
 - **UI-26.** When the service answers a text with `session.busy`, the client MUST say in the chat
   that the chat is open elsewhere and the text was not sent, MUST keep the text in the field, and
   accept input again.
+
+- **UI-60.** Every chat in the list and in the archive MUST have a button **⋯** that opens a menu; a right click
+  on the chat opens the same menu. The button MUST be visible for the chat under the pointer, the one with the
+  focus and the one that is shown, and for every chat on a device without a pointer that hovers. The menu holds,
+  in this order, **Rename**, **Pin** or **Unpin**, **Archive** or **Unarchive**, and **Delete…** set apart from
+  the others; an archived chat has no **Pin**, and **Archive** is disabled while the chat is `answering` or
+  `waiting`. The menu MUST work with the mouse, touch and the keyboard, and Esc closes it. It MUST act on the
+  chat it was opened on, also when the list moves under it, and MUST close when that chat is deleted.
+- **UI-61.** **Rename** MUST turn the title in the row into a field with the title in it. Enter sends
+  `session.rename` with the whitespace at both ends removed; Esc leaves the title as it was, and so does an
+  empty field. A change of the chat or of the list MUST NOT disturb what the owner types. A title too long for
+  its row MUST be cut there and shown whole on hovering.
+- **UI-62.** Archived chats MUST NOT be in the list. They are in a block of their own under it, **Archived
+  (N)**, where N is their number. It is folded when the page loads and unfolds in place, with the list still on
+  the page; its heading MUST be in sight without scrolling the list. It is sorted as the list is. Without
+  archived chats there is no block. Choosing a chat in it shows the chat (`UI-22`) and leaves it in the archive.
+- **UI-63.** **Delete…** MUST ask before anything is sent: **Delete "{title}"?**, that this cannot be undone,
+  and that the agent deletes its own record of the chat too, if it can, with whatever was done there outside
+  Crawdad. While the chat is `answering` or `waiting`, it MUST also say that the answer is stopped and an open
+  request declined. The buttons are **Cancel** and **Delete**; Esc cancels. **Delete** sends `session.delete`
+  with the `state` and `last_turn_at` the question was asked for. When the service answers that the chat has
+  changed ([`SES-41`](sessions.md)), the client MUST ask again with what the chat is now.
+- **UI-64.** When a chat could not be renamed, pinned, archived or deleted, the client MUST show the reason
+  ([`LANG-12`](language.md)) at the list, whether the chat is shown or not. When the reason is that the agent
+  did not answer in time, it MUST say that the agent may not remember the chat any more and that deleting can be
+  tried again. After a deletion the owner asked for on this device, it MUST say when the agent's record is left
+  (`agent_record_left`).
+- **UI-65.** On `session.deleted` the client MUST take the chat out of the list, and a page of the list that was
+  on its way MUST NOT bring it back. When it shows that chat, it MUST leave it for an empty one (`UI-23`) and
+  say that the chat was deleted; a text typed in the field stays there. The same holds when the client connects
+  again and the chat it showed is not there any more.
 
 ### Fake agent
 
@@ -1078,3 +1112,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `UI-60`–`UI-65`, and what `UI-21` and `UI-39` say of them | The list has no menu, no pinned chats and no archive. The codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |

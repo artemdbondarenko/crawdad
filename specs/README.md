@@ -73,6 +73,7 @@ the same pull request.
 - [Chats](sessions.md) — the owner's chats kept in the service's registry: creating a chat with its
   first text, its title and state, opening and switching chats over one connection, the timeline of a
   chat, live sessions of the adapter raised and ended under chats, the mode of a chat and of a new chat,
+  naming, pinning, archiving and deleting a chat,
   what happens when no client is connected, and the limits.
 - [Trust in the working folder](folder-trust.md) — the owner is asked whether they trust the folder before
   the agent works in it; what the question shows; when it is asked again; what happens without trust.

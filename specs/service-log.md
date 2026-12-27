@@ -134,6 +134,8 @@ Covers: `LOG-3`.
 | The live session of a chat is ended | INFO | chat, why: idle, limit, no client, revoked device, folder not trusted, its answer had to be stopped, or the service stops | — | `SES-10`, `SES-13`–`SES-15`, `SES-25`, `SES-33`, `TRUST-5` |
 | Chats are marked interrupted at start | INFO | number of chats | — | `SES-10` |
 | The mode of a chat changes | INFO | chat, old and new id of the mode, by the owner or the agent, device | — | `SES-28`, `SES-33`, `SES-26` |
+| A chat is renamed, pinned, unpinned, archived or unarchived | INFO | chat, what was done, device; for a new text in an archived chat, that | — | `SES-37`–`SES-39`, `SES-26` |
+| A chat is deleted | INFO | chat, device, whether the agent's record was deleted, not found or left | — | `SES-43`, `SES-26` |
 | The mode of a new chat is set | INFO | old and new id of the mode, device | — | `SES-34` |
 | Free modes are reset | INFO | number of chats and settings reset, at revocation or at start | — | `SES-35` |
 | The modes of the adapter at start | INFO | id of each mode, available or why not | — | `SES-31` |
@@ -171,6 +173,8 @@ Covers: `LOG-3`.
 | A file in the folder of adapters is not an adapter | WARNING | file, why | — | `ADAPTER-8` |
 | A limit of chats is reached; that of live sessions, when none of them can be ended | WARNING | the limit, the chat or the device | yes | `SES-25` |
 | A timeline cannot be read, or an entry cannot be written | WARNING | chat, cause | — | `SES-18`, `SES-25` |
+| The adapter could not rename or archive the agent's record of a chat | WARNING | chat, what was asked | — | `SES-40`, `SES-26` |
+| A chat could not be deleted | WARNING | chat, device, why: busy, failed, no answer in time, a file or the registry; the device was revoked | — | `SES-43`, `SES-26` |
 | A paired device cannot be saved | ERROR | address, cause | — | `PAIR-9` |
 | A revocation cannot be saved | ERROR | device name, cause | — | `DEV-8` |
 
@@ -178,3 +182,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `LOG-2` for the names, the archive and the deletion of a chat | A chat cannot be renamed, archived or deleted yet. | #114 |
