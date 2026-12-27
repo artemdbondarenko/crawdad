@@ -43,9 +43,12 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserPicturesUnseen;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Picture;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -62,6 +65,13 @@ class ProtocolConformanceTest {
     /** One instance of every message record. */
     private static final List<ProtocolMessage> SAMPLES = List.of(
             new UserMessage("s1", "hello", "ask"),
+            new UserMessage("s1", null, "look", "ask", List.of("8f1c0a7be2d94c35a6107f3e5b2c9de2")),
+            new UserMessage(null, "d1", "", "ask", Collections.nCopies(10, "8f1c0a7be2d94c35a6107f3e5b2c9de2")),
+            new UserPicturesUnseen("s1"),
+            new SessionHistoryPage("s1", List.of(
+                    new TimelineEntry.User("look", AT, List.of(new Picture("8f1c0a7be2d94c35a6107f3e5b2c9de2", "image/png", 1, 1)), null),
+                    new TimelineEntry.User("", AT, List.of(new Picture("8f1c0a7be2d94c35a6107f3e5b2c9de2", "image/jpeg", 3840, 2160),
+                            new Picture("8f1c0a7be2d94c35a6107f3e5b2c9de2", "image/webp", 1, 3840)), true)), null),
             new ApprovalAnswer("s1", "r1", "allow"),
             new TurnStop("s1"),
             new AgentMessageStart("s1", "m1"),

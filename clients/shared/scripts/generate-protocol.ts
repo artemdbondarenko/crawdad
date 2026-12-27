@@ -11,6 +11,8 @@ const types = await compileFromFile(schema, {
   bannerComment:
     "// Generated from protocol/schema/crawdad-protocol.schema.json by `pnpm generate`. Do not edit.",
   additionalProperties: false,
+  // A list with a limit stays a list, not a union of tuples of every length.
+  maxItems: 1,
 });
 
 mkdirSync(outputDir, { recursive: true });

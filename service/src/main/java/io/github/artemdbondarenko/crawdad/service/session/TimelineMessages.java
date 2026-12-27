@@ -73,7 +73,11 @@ final class TimelineMessages {
 
     private static ProtocolMessage.TimelineEntry message(TimelineEntry entry) {
         return switch (entry) {
-            case TimelineEntry.User user -> new ProtocolMessage.TimelineEntry.User(user.text(), user.at().toString());
+            case TimelineEntry.User user -> new ProtocolMessage.TimelineEntry.User(user.text(), user.at().toString(),
+                    user.pictures().isEmpty() ? null : user.pictures().stream().map(picture ->
+                            new ProtocolMessage.Picture(picture.id(), picture.type(), picture.width(),
+                                    picture.height())).toList(),
+                    user.unseen() ? true : null);
             case TimelineEntry.Agent agent -> new ProtocolMessage.TimelineEntry.Agent(agent.messageId(), agent.text(),
                     agent.end() == null ? null : wireName(agent.end()), agent.at().toString());
             case TimelineEntry.Tool tool -> new ProtocolMessage.TimelineEntry.Tool(tool.messageId(), tool.toolId(),

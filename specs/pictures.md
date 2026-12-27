@@ -229,4 +229,4 @@ An entry `user` of the [timeline](sessions.md#timeline-entries) with pictures ho
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PIC-1`–`PIC-20` | There are no pictures: a pasted picture is ignored, and `/pictures` is answered with `404`. | #305 |
+| `PIC-1`–`PIC-20` | There are no pictures: a pasted picture is ignored, `/pictures` is answered with `404`, and a message that names a picture is answered with `picture_gone`. | #305 |

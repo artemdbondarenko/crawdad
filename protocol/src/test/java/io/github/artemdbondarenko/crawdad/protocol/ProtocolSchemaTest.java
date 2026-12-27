@@ -12,14 +12,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -54,6 +57,7 @@ class ProtocolSchemaTest {
             Map.entry("FolderTrustGive", "folder.trust.give"),
             Map.entry("FolderTrustChanged", "folder.trust.changed"),
             Map.entry("UserMessage", "user.message"),
+            Map.entry("UserPicturesUnseen", "user.pictures.unseen"),
             Map.entry("ApprovalAnswer", "approval.answer"),
             Map.entry("TurnStop", "turn.stop"),
             Map.entry("AgentMessageStart", "agent.message.start"),
@@ -72,6 +76,8 @@ class ProtocolSchemaTest {
     /** The field {@code modes} of a valid {@code service.ready}. */
     private static final String MODES = ",\"modes\":"
             + "[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":null,\"decides\":null,\"bounded_by\":null,\"safe\":true,\"hides_paths\":true,\"available\":true}]";
+
+    private static final String PICTURE = "8f1c0a7be2d94c35a6107f3e5b2c9de2";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -185,6 +191,66 @@ class ProtocolSchemaTest {
     @Tag("MSG-7")
     void rejectsRequestsAndToolCallsOutsideTheContract(String message) {
         assertThat(validate(message)).isNotEmpty();
+    }
+
+    /** The schema and the reader take and refuse the same messages with pictures. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 10})
+    @Tag("PIC-6")
+    @Tag("PIC-18")
+    void acceptsAMessageWithPicturesAndNoText(int count) {
+        String message = withPictures("", Collections.nCopies(count, PICTURE));
+
+        assertThat(validate(message)).isEmpty();
+        assertThat(ProtocolCodec.read(message)).isEqualTo(new ProtocolMessage.UserMessage("s1", null, "", "ask",
+                Collections.nCopies(count, PICTURE)));
+    }
+
+    static List<List<String>> wrongPictures() {
+        return List.of(List.of(), Collections.nCopies(11, PICTURE), List.of(""), List.of(PICTURE.substring(1)),
+                List.of(PICTURE + "0"), List.of(PICTURE.toUpperCase(Locale.ROOT)), List.of("../" + PICTURE.substring(3)),
+                List.of(PICTURE + "\n"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("wrongPictures")
+    @Tag("PIC-9")
+    @Tag("PIC-18")
+    void rejectsPicturesOutsideTheContract(List<String> pictures) {
+        String message = withPictures("look", pictures);
+
+        assertThat(validate(message)).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(message)).isInstanceOf(ProtocolException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // a message with neither a text nor pictures
+        "{\"entry\":\"user\",\"text\":\"\",\"at\":\"2026-12-12T10:00:00Z\"}",
+        // unseen without pictures, and false
+        "{\"entry\":\"user\",\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\",\"unseen\":true}",
+        "{\"entry\":\"user\",\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\",\"unseen\":false,\"pictures\":[{\"id\":\"" + PICTURE
+                + "\",\"type\":\"image/png\",\"width\":1,\"height\":1}]}",
+        // a picture of another format, of no width, and without its height
+        "{\"entry\":\"user\",\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[{\"id\":\"" + PICTURE
+                + "\",\"type\":\"image/gif\",\"width\":1,\"height\":1}]}",
+        "{\"entry\":\"user\",\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[{\"id\":\"" + PICTURE
+                + "\",\"type\":\"image/png\",\"width\":0,\"height\":1}]}",
+        "{\"entry\":\"user\",\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[{\"id\":\"" + PICTURE
+                + "\",\"type\":\"image/png\",\"width\":1}]}"
+    })
+    @Tag("PIC-7")
+    void rejectsAnEntryOfTheOwnerOutsideTheContract(String entry) {
+        String page = "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[" + entry
+                + "],\"before\":null}";
+
+        assertThat(validate(page)).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(page)).isInstanceOf(ProtocolException.class);
+    }
+
+    private static String withPictures(String text, List<String> pictures) {
+        return JSON.writeValueAsString(Map.of("type", "user.message", "session_id", "s1", "text", text, "mode_id",
+                "ask", "pictures", pictures));
     }
 
     /** The schema and the reader take and refuse the same names. */

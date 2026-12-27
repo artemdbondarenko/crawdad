@@ -20,6 +20,7 @@ const CODES: Record<NonNullable<ServiceError["code"]>, true> = {
   chat_not_created: true,
   timeline_unreadable: true,
   text_not_kept: true,
+  picture_gone: true,
   agent_not_released: true,
   agent_failed: true,
   agent_mode_not_changed: true,

@@ -93,6 +93,7 @@ class ProtocolMessageTest {
                 field("session_id", v -> new SessionOpen(v)),
                 field("session_id", v -> new SessionClose(v)),
                 field("session_id", v -> new SessionBusy(v)),
+                field("session_id", v -> new ProtocolMessage.UserPicturesUnseen(v)),
                 field("session_id", v -> new SessionHistory(v, null)),
                 field("session_id", v -> new SessionHistoryPage(v, List.of(), null)),
                 field("session_id", v -> new SessionOpened(v, null, summary("x"))),
@@ -496,6 +497,20 @@ class ProtocolMessageTest {
         assertThat(new SessionList(null).sessionId()).isNull();
         assertThat(new SessionChanged(summary("s1")).sessionId()).isNull();
         assertThat(new SessionBusy("s1").sessionId()).isEqualTo("s1");
+    }
+
+    @Test
+    @Tag("PIC-9")
+    void aPictureNeedsAnIdOfTheContract() {
+        assertThatThrownBy(() -> new ProtocolMessage.Picture("p1", "image/png", 1, 1))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Wrong format of field: id");
+    }
+
+    @Test
+    @Tag("MSG-7")
+    void aMessageWithPicturesStillNeedsTheFieldOfItsText() {
+        assertThatThrownBy(() -> new UserMessage("s1", null, null, "ask", List.of("0".repeat(32))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Missing field: text");
     }
 
     @ParameterizedTest

@@ -20,6 +20,8 @@ function describeMessage(message: ProtocolMessage): string {
   switch (message.type) {
     case "user.message":
       return `user: ${message.text}`;
+    case "user.pictures.unseen":
+      return `unseen ${message.session_id}`;
     case "agent.message.start":
       return `start ${message.message_id}`;
     case "agent.message.delta":
@@ -351,6 +353,7 @@ describe("protocol types generated from the schema", () => {
   it("are told apart by the type field", () => {
     expectTypeOf<ProtocolMessage["type"]>().toEqualTypeOf<
       | "user.message"
+      | "user.pictures.unseen"
       | "agent.message.start"
       | "agent.message.delta"
       | "agent.message.end"
