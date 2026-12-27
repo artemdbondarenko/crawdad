@@ -13,6 +13,7 @@ import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Note;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Option;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Tool;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Picture;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.User;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.TimelineFullException;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.TimelinePage;
@@ -74,6 +75,9 @@ class JsonlTimelineStoreTest {
     private Path directory;
     private JsonlTimelineStore store;
 
+    private static final Picture PICTURE =
+            new Picture("8f1c0a7be2d94c35a6107f3e5b2c9de2", "image/png", 3840, 2160);
+
     @BeforeEach
     void openStore() throws IOException {
         log.addHandler(collect);
@@ -93,6 +97,8 @@ class JsonlTimelineStoreTest {
         List<TimelineEntry> entries = List.of(
                 new Note(NoteKind.CONTEXT_LOST, AT),
                 new User("approve: hello", AT),
+                new User("look", AT, List.of(PICTURE), false),
+                new User("", AT, List.of(PICTURE, new Picture("0".repeat(32), "image/webp", 1, 3840)), true),
                 new Tool("m1", "t1", "execute", "echo hello", "completed"),
                 new Approval("m1", "r1", "t1", "execute", "Run echo hello?", "echo hello",
                         List.of(new Option("allow", "Allow", "allow_once"), new Option("no", "Decline", "reject_once")),
@@ -115,6 +121,18 @@ class JsonlTimelineStoreTest {
 
         assertThat(page.entries()).isEqualTo(entries);
         assertThat(page.before()).isNull();
+    }
+
+    @Test
+    @Tag("SES-16")
+    @Tag("PIC-16")
+    void aLineNamesPicturesOnlyWhenThereAreSome() throws IOException {
+        store.append(CHAT, new User("", AT, List.of(PICTURE), true));
+
+        assertThat(Files.readString(directory.resolve(CHAT + ".jsonl"))).isEqualTo(
+                "{\"entry\":\"user\",\"text\":\"\",\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[{\"id\":\""
+                        + PICTURE.id() + "\",\"type\":\"image/png\",\"width\":3840,\"height\":2160}],"
+                        + "\"unseen\":true}\n");
     }
 
     @Test

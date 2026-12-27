@@ -117,6 +117,15 @@ class ProtocolCodecTest {
     }
 
     @Test
+    @Tag("PIC-7")
+    void picturesThatAreNotThereAreNotWritten() {
+        assertThat(ProtocolCodec.write(new UserMessage("s1", "hello", "ask"))).doesNotContain("pictures");
+        assertThat(ProtocolCodec.write(new ProtocolMessage.SessionHistoryPage("s1",
+                List.of(new ProtocolMessage.TimelineEntry.User("hello", "2026-12-12T10:00:00Z")), null)))
+                .doesNotContain("pictures", "unseen");
+    }
+
+    @Test
     @Tag("SES-19")
     void writesAbsentCursorsAsNoFieldAndNullCursorsAsNull() {
         assertThat(ProtocolCodec.write(new ProtocolMessage.SessionList(null))).isEqualTo("{\"type\":\"session.list\"}");

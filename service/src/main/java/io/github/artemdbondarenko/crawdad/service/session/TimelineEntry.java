@@ -23,11 +23,31 @@ import java.util.Objects;
 })
 public sealed interface TimelineEntry {
 
-    /** A text of the owner. */
-    record User(String text, Instant at) implements TimelineEntry {
+    /** A message of the owner; {@code unseen} says that the agent did not get its pictures ({@code PIC-20}). */
+    record User(
+            String text,
+            Instant at,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Picture> pictures,
+            @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean unseen)
+            implements TimelineEntry {
         public User {
             Objects.requireNonNull(text, "text");
             Objects.requireNonNull(at, "at");
+            // An entry without pictures does not name them.
+            pictures = pictures == null ? List.of() : List.copyOf(pictures);
+        }
+
+        /** A message without pictures. */
+        public User(String text, Instant at) {
+            this(text, at, List.of(), false);
+        }
+    }
+
+    /** A picture of a message of the owner; its size is in pixels, as it is shown. */
+    record Picture(String id, String type, int width, int height) {
+        public Picture {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(type, "type");
         }
     }
 

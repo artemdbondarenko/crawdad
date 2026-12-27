@@ -219,6 +219,8 @@ export const ENGLISH = {
     "The mode of new chats has changed. Check it and send the text again.",
   "error.new_chat_mode_not_saved": "The mode of new chats could not be saved.",
   "error.pairing_request_closed": "The request to confirm a new device is closed.",
+  "error.picture_gone":
+    "A picture of the message is no longer on the service, so nothing was sent to the agent. Send the message again.",
   "error.text_not_kept": "The text could not be kept in the chat and was not sent to the agent.",
   "error.timeline_unreadable": "The conversation of this chat could not be read.",
   "error.too_many_answers":

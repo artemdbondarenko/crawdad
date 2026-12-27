@@ -519,6 +519,24 @@ class ClientConnectionTest {
     }
 
     @Test
+    @Tag("PIC-13")
+    @Tag("MSG-8")
+    void aPictureThatIsNotThereStartsNoTurnAndNoChat() {
+        open(false);
+        sent.clear();
+        List<String> pictures = List.of("8f1c0a7be2d94c35a6107f3e5b2c9de2");
+
+        connection.receive(ProtocolCodec.write(new UserMessage(SESSION, null, "look", "default", pictures)));
+        connection.receive(ProtocolCodec.write(new UserMessage(null, "d1", "", "default", pictures)));
+
+        assertThat(received()).containsExactly(
+                new ProtocolMessage.Error(SESSION, null, ErrorCode.PICTURE_GONE, "A picture of the message is not there"),
+                new ProtocolMessage.Error(null, "d1", ErrorCode.PICTURE_GONE, "A picture of the message is not there"));
+        assertThat(adapter.texts).isEmpty();
+        assertNextMessageIsHandled();
+    }
+
+    @Test
     @Tag("MSG-8")
     void reportsAMessageOfAnotherSessionAndKeepsWorking() {
         open(false);

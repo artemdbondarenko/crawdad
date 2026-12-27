@@ -38,6 +38,8 @@ public enum ErrorCode {
     TIMELINE_UNREADABLE,
     /** The text could not be written to the timeline and was not sent to the agent. */
     TEXT_NOT_KEPT,
+    /** A picture of the message is not there for this device; the message was not sent to the agent. */
+    PICTURE_GONE,
     /** The agent has not let go of an answer that was stopped. */
     AGENT_NOT_RELEASED,
     /** The agent could not answer. */

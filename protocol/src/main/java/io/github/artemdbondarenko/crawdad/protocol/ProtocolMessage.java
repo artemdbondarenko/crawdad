@@ -39,6 +39,7 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGive.class, name = "folder.trust.give"),
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustChanged.class, name = "folder.trust.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.UserMessage.class, name = "user.message"),
+    @JsonSubTypes.Type(value = ProtocolMessage.UserPicturesUnseen.class, name = "user.pictures.unseen"),
     @JsonSubTypes.Type(value = ProtocolMessage.ApprovalAnswer.class, name = "approval.answer"),
     @JsonSubTypes.Type(value = ProtocolMessage.TurnStop.class, name = "turn.stop"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentMessageStart.class, name = "agent.message.start"),
@@ -96,6 +97,15 @@ public sealed interface ProtocolMessage {
 
     /** Who changed the mode of a chat. */
     Set<String> MODE_CHANGERS = Set.of("owner", "agent", "reset");
+
+    /** The formats of a picture. */
+    Set<String> PICTURE_TYPES = Set.of("image/png", "image/jpeg", "image/webp");
+
+    /** The most pictures in a message ({@code PIC-18}). */
+    int MAX_PICTURES = 10;
+
+    /** The id of a picture ({@code PIC-9}). */
+    Pattern PICTURE_ID = Pattern.compile("[0-9a-f]{32}");
 
     /** Kinds of an item of the configuration the agent reads from the repository. */
     Set<String> TRUST_KINDS =
@@ -439,11 +449,28 @@ public sealed interface ProtocolMessage {
     })
     sealed interface TimelineEntry {
 
-        /** A text of the owner. */
-        record User(String text, String at) implements TimelineEntry {
+        /**
+         * A message of the owner. {@code pictures} is null or left out when there are none, which reads as an empty
+         * list; {@code unseen} is true when the agent did not get them, and null otherwise.
+         */
+        record User(
+                String text,
+                String at,
+                @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Picture> pictures,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Boolean unseen)
+                implements TimelineEntry {
             public User {
-                requireNotEmpty(text, "text");
+                pictures = requirePictures(pictures);
+                requireTextOrPictures(text, pictures);
                 requireMatching(at, "at", TIME);
+                if (unseen != null && (!unseen || pictures.isEmpty())) {
+                    throw new IllegalArgumentException("Wrong value of field: unseen");
+                }
+            }
+
+            /** A message without pictures. */
+            public User(String text, String at) {
+                this(text, at, null, null);
             }
         }
 
@@ -521,22 +548,42 @@ public sealed interface ProtocolMessage {
         }
     }
 
+    /** A picture of a message of the owner; its size is in pixels, as it is shown. */
+    record Picture(String id, String type, int width, int height) {
+        public Picture {
+            requireMatching(id, "id", PICTURE_ID);
+            requireOneOf(type, "type", PICTURE_TYPES);
+            if (width < 1 || height < 1) {
+                throw new IllegalArgumentException("Wrong size of a picture");
+            }
+        }
+    }
+
     /**
      * Client to service: a text for the agent, in the chat of {@code sessionId} or a new chat named by {@code draftId};
-     * {@code modeId} is the mode the client showed, or null.
+     * {@code modeId} is the mode the client showed, or null. {@code pictures} is null or left out when there are none,
+     * which reads as an empty list.
      */
     record UserMessage(
             @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String draftId,
             String text,
-            String modeId)
+            String modeId,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> pictures)
             implements ProtocolMessage {
         public UserMessage {
             requireExactlyOne(sessionId, draftId);
             requireNotEmptyIfPresent(sessionId, "session_id");
             requireNotEmptyIfPresent(draftId, "draft_id");
-            requireNotEmpty(text, "text");
+            pictures = requirePictures(pictures);
+            pictures.forEach(id -> requireMatching(id, "pictures", PICTURE_ID));
+            requireTextOrPictures(text, pictures);
             requireMatching(modeId, "mode_id", MODE_ID);
+        }
+
+        /** A message without pictures. */
+        public UserMessage(String sessionId, String draftId, String text, String modeId) {
+            this(sessionId, draftId, text, modeId, null);
         }
 
         /** A text in the chat {@code sessionId}. */
@@ -548,6 +595,13 @@ public sealed interface ProtocolMessage {
         /** The first text of a new chat. */
         public static UserMessage ofDraft(String draftId, String text, String modeId) {
             return new UserMessage(null, requireNotEmpty(draftId, "draft_id"), text, modeId);
+        }
+    }
+
+    /** Service to client: the agent does not get the pictures of the last message of the owner in the chat. */
+    record UserPicturesUnseen(String sessionId) implements ProtocolMessage {
+        public UserPicturesUnseen {
+            requireNotEmpty(sessionId, "session_id");
         }
     }
 
@@ -836,6 +890,27 @@ public sealed interface ProtocolMessage {
             throw new IllegalArgumentException("Missing field: " + field);
         }
         return List.copyOf(values);
+    }
+
+    /** Null, for a field left out, is no pictures; a list that is there holds 1 to {@link #MAX_PICTURES}. */
+    private static <T> List<T> requirePictures(List<T> pictures) {
+        if (pictures == null) {
+            return List.of();
+        }
+        if (pictures.isEmpty()) {
+            throw new IllegalArgumentException("Empty field: pictures");
+        }
+        if (pictures.size() > MAX_PICTURES) {
+            throw new IllegalArgumentException("Too many pictures");
+        }
+        return requireList(pictures, "pictures");
+    }
+
+    private static void requireTextOrPictures(String text, List<?> pictures) {
+        requirePresent(text, "text");
+        if (pictures.isEmpty()) {
+            requireNotEmpty(text, "text");
+        }
     }
 
     private static void requireOneOf(String value, String field, Set<String> allowed) {
