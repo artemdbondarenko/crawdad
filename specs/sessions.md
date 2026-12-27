@@ -2,10 +2,12 @@
 
 The owner keeps a list of chats with the agent. Each chat has a title and the time of its last turn;
 **New chat** adds one; choosing a chat shows its conversation as the owner saw it and lets the owner
-go on with it, and the agent keeps the context of that chat where its adapter can give it back. The
+go on with it, and the agent keeps the context of that chat where its adapter can give it back. The owner
+keeps the list in order: renames a chat, pins it to the top, puts it into the archive or deletes it. The
 list and the chats outlive a reload of the page, a lost connection, a restart of the service and a
 reboot. Why a chat is an entry of the service's registry and not a connection is in
-[ADR-0012](../docs/adr/0012-session-registry.md).
+[ADR-0012](../docs/adr/0012-session-registry.md); how it is renamed, archived and deleted, and what the agent
+hears of that, is in [ADR-0021](../docs/adr/0021-session-actions.md).
 
 Area of this file: `SES`.
 
@@ -23,14 +25,18 @@ Words used here:
   the adapter names ([Agent adapters](agent-adapters.md#modes)). A **free** mode lets something besides
   reading go without asking, or lets someone other than the owner decide
   ([`ADAPTER-31`](agent-adapters.md)); the **safe** mode is the one the adapter marks so.
+- An **archived** chat is one the owner has put away: it is kept whole, and the client shows it apart from
+  the list. A **pinned** chat stands above the others in the list.
+- The **agent's record** of a chat is what the agent keeps of its session, which the owner may also see in the
+  agent's own program ([Agent adapters](agent-adapters.md)).
 - The **mode of a new chat** is a setting of the owner for one adapter and one working folder.
 - A connection **has a chat open** from its `session.open`, or from the `session.opened` that answers
   its first message of a new chat, until its `session.close` or until it closes.
 
-How a text, its answer, tool calls and requests for approval travel is in
-[Conversation with the service](conversation.md); this file says how they are tied to chats. The
-client's rules for the list are there too (`UI-20`–`UI-26`); where the list is on the page is a matter
-of the layout ([The client page](client-ui.md)).
+How a text, its answer, tool calls and requests for approval travel is in [Conversation with the
+service](conversation.md); this file says how they are tied to chats. The client's rules for the list are there
+too (`UI-20`–`UI-26`, `UI-60`–`UI-65`); where the list is on the page is a matter of the layout ([The client
+page](client-ui.md)).
 
 ## What this protects against
 
@@ -61,6 +67,11 @@ the whole history, as it opened the agent before. What this file adds against mi
   device puts every free mode back to the safe one (`SES-35`).
 - **A disk that fills up and a list that floods.** Chats open per connection, live sessions, new chats
   per device and the size of timelines have limits (`SES-25`).
+- **A deletion the owner did not mean.** The client asks before it deletes a chat (`UI-63`), and the service
+  refuses when a turn has started in the chat since the owner was shown it (`SES-41`). A device that is
+  revoked meanwhile does not get its deletion (`SES-43`).
+- **A deleted chat that comes back.** While a chat is being deleted, no turn starts in it and nothing of it is
+  written (`SES-42`), so neither a late text nor a late word of the agent leaves a file behind.
 - **Conversations on disk.** The registry and the timelines hold the owner's texts and the agent's
   answers, commands, paths and output, which may hold secrets. They are files of the service, open to
   its OS user only ([`FILE-3`, `FILE-4`](owner-commands.md)), and never go to the log (`SES-26`).
@@ -69,6 +80,11 @@ Not protected against:
 
 - **Whoever holds a paired device.** They see every chat and its timeline, and may choose a free mode:
   the client asks to confirm a free mode, but the service cannot tell a confirmed change from another.
+  They may also delete every chat, with the agent's records where the adapter supports it. The log names the
+  device that did (`SES-26`); what helps is to revoke the device.
+- **What is left of a deleted chat outside its files.** The service deletes its own files and does not
+  overwrite the disk. An agent may keep pieces of a text in internal journals for a while after it erased
+  its record. Backups of the owner keep what they hold.
 - **What a free mode lets the agent do.** Files it changed and hooks of the repository run without a
   question, and an agent without a sandbox may change the files of the service. The description and
   the warning of the mode say so ([`ADAPTER-32`](agent-adapters.md), [`UI-29`](conversation.md)).
@@ -233,6 +249,59 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
    go back to `ask`, `one` gets a `mode` entry with `by` `reset`, and the mode of a new chat is `ask`
    again. `two` is not touched.
 
+### S-SES-14. A chat gets a name and a place at the top
+
+Covers: `SES-20`, `SES-37`, `SES-38`, `SES-40`.
+
+1. A laptop and a phone are connected. On the laptop the owner renames the chat `hello world` to
+   `Release notes` and pins it. The laptop does not have the chat open.
+2. Both devices get `session.changed` twice: with the new title, then with `pinned` `true`.
+3. The adapter does not support renaming. Nothing else happens: in the agent's own program the session keeps
+   its name.
+4. The owner stops the service and starts it again. The chat is called `Release notes` and is pinned.
+
+```
+client  → {"type":"session.rename","session_id":"3f2b…","title":"Release notes"}
+service → {"type":"session.changed","summary":{"session_id":"3f2b…","title":"Release notes",…,"pinned":false,"archived":false}}
+client  → {"type":"session.pin.set","session_id":"3f2b…","pinned":true}
+service → {"type":"session.changed","summary":{"session_id":"3f2b…","title":"Release notes",…,"pinned":true,"archived":false}}
+```
+
+### S-SES-15. Into the archive and back
+
+Covers: `SES-39`, `SES-40`.
+
+1. The owner archives the pinned chat `Release notes`. Every connection gets `session.changed` with `archived`
+   `true` and `pinned` `false`.
+2. The owner opens the chat in the archive and reads it. It stays archived.
+3. The owner sends a text in it. When its turn starts, every connection gets `session.changed` with `archived`
+   `false`, and the answer arrives as usual.
+4. While the answer is under way, the phone asks to archive the chat. It gets `error`; nothing changes.
+
+### S-SES-16. A chat is deleted
+
+Covers: `SES-41`–`SES-44`.
+
+1. A laptop and a phone show the chat `one`, which asks for approval. On the laptop the owner chooses to delete
+   it and confirms.
+2. The service declines the request, stops the answer, and asks the adapter to delete the agent's record. The
+   adapter does. The service deletes the timeline and the entry of the registry.
+3. Both devices get `session.deleted`. The phone leaves the chat and says that it was deleted. The data
+   directory holds no file of the chat.
+
+```
+client  → {"type":"session.delete","session_id":"3f2b…","state":"waiting","last_turn_at":"2026-12-27T10:00:00Z"}
+service → {"type":"session.deleted","session_id":"3f2b…","agent_record_left":false}
+```
+
+### S-SES-17. The agent's record cannot be deleted now
+
+Covers: `SES-43`, `SES-44`.
+
+1. The owner has the session of the chat `one` open in the agent's own program and deletes the chat in Crawdad.
+2. The adapter reports the record as busy. The client that asked gets `error`; the chat stays with its timeline.
+3. The owner closes the other program and deletes the chat again. It is gone.
+
 ## Requirements
 
 ### The registry
@@ -241,7 +310,9 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
   ([`FILE-3`](owner-commands.md)) and replace it whole at every change ([`FILE-5`](owner-commands.md)).
   An entry holds the `session_id`, the name of the adapter, the working folder, the adapter's id of
   the session (`SES-5`), the title, the times of creation and of the last turn, the state
-  (`SES-8`), and the mode with the device that set it and when (`SES-28`).
+  (`SES-8`), the mode with the device that set it and when (`SES-28`), and, where the owner has set them, the
+  name (`SES-37`), that it is pinned (`SES-38`) and that it is archived (`SES-39`). An entry without the last three
+  is one of a chat that is not renamed, pinned or archived.
 - **SES-2.** A chat MUST be written to the registry with the first message of the owner in it, not
   before: an empty chat is the client's alone (`UI-23`). The service MUST create a new chat for every
   `user.message` that carries a `draft_id` instead of a `session_id`, give it a new `session_id`,
@@ -254,9 +325,9 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
   holds for a chat of this run (`SES-3`).
 - **SES-5.** The adapter's id of a session MUST stay in the registry: the service MUST NOT send it to
   a client or take it from one. A client names a chat only by its `session_id`.
-- **SES-6.** The title of a chat MUST be the first 40 characters of the first message of the owner in
-  it, with every line break and tab turned into a space; when the text is longer, the title MUST be
-  those 40 characters followed by `…`. Characters are Unicode code points.
+- **SES-6.** Until the owner renames it (`SES-37`), the title of a chat MUST be the first 40 characters of the
+  first message of the owner in it, with every line break and tab turned into a space; when the text is longer,
+  the title MUST be those 40 characters followed by `…`. Characters are Unicode code points.
 - **SES-7.** The time of the last turn MUST be the time of the last text of the owner in the chat or
   of the last end of an answer, whichever is later; an answer ends with `agent.message.end`,
   `agent.message.stopped` or a failure ([`MSG-9`](conversation.md)).
@@ -328,12 +399,14 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
 ### Chats over the connection
 
 - **SES-19.** `session.list` MUST return every chat of `SES-3` in pages, in the order of creation,
-  oldest first. A page MUST fit [`MSG-1`](conversation.md); `next_cursor` is `null` on the last page,
+  oldest first, archived ones too. A chat deleted between two pages MUST NOT make a page leave out another
+  chat. A page MUST fit [`MSG-1`](conversation.md); `next_cursor` is `null` on the last page,
   and the client passes it back as `cursor` for the next one. A cursor is the service's own and has no
   meaning to a client.
-- **SES-20.** Whenever the summary of a chat changes — its title, the time of its last turn, its
-  state or its mode — and when a chat is created, the service MUST send `session.changed` with the new summary to
-  every open connection of every device, whether it has the chat open or not.
+- **SES-20.** Whenever the summary of a chat changes — its title, the time of its last turn, its state, its
+  mode, or whether it is pinned or archived — and when a chat is created, the service MUST send
+  `session.changed` with the new summary to every open connection of every device, whether it has the chat open
+  or not.
 - **SES-21.** `session.open` MUST open the chat for the connection and be answered with
   `session.opened` and the summary of the chat. Every event of an answer of the chat
   ([`MSG-4`](conversation.md), [`MSG-15`](conversation.md)) MUST go to every connection that has the
@@ -341,10 +414,60 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
 - **SES-22.** `session.close` MUST close the chat for the connection: no event of its answers reaches
   it any more. Closing a chat that is not open MUST be ignored. Nothing answers `session.close`.
 - **SES-23.** A `user.message`, `approval.answer`, `turn.stop`, `session.mode.set` or `session.history` for a chat that
-  the connection does not have open MUST be answered with `error` ([`MSG-8`](conversation.md)).
+  the connection does not have open MUST be answered with `error` ([`MSG-8`](conversation.md)). The messages of
+  [Keeping the list in order](#keeping-the-list-in-order) need no open chat: they come from the list.
 - **SES-24.** A `session_id` that names no chat of `SES-3` MUST be answered with `error` and treated
   as a chat that does not exist: the answer MUST NOT say whether the chat exists in the registry for
   another adapter or folder.
+
+### Keeping the list in order
+
+- **SES-37.** `session.rename` MUST give the chat the title it carries: one line of 1 to 100 characters, not
+  only of spaces. Characters are Unicode code points; a line break or another control character is refused.
+- **SES-38.** `session.pin.set` MUST pin or unpin the chat. An archived chat cannot be pinned.
+- **SES-39.** `session.archive.set` MUST put the chat into the archive or take it out. Archiving a chat MUST end
+  its live session and unpin it, and MUST delete nothing. A chat that is `answering` or `waiting`, or in which a
+  text is on its way to the agent, MUST NOT be archived: the answer is `error`. An archived chat MUST leave the
+  archive when a turn starts in it; a text that starts no turn leaves it there.
+- **SES-40.** A new name and a move into or out of the archive MUST take effect in Crawdad first. Then the
+  service MUST ask the adapter to do the same with the agent's record when the registry holds an id for it.
+  Whatever the adapter answers changes nothing in Crawdad and MUST NOT reach a client. When a chat with a name
+  of the owner gets a new id of its session (`SES-9`), the service MUST pass the name on then. A name or a place
+  in the archive that the owner gives in the agent's own program does not come to Crawdad.
+- **SES-41.** `session.delete` carries the `state` and the `last_turn_at` of the summary the owner was shown. When
+  a turn has started in the chat since that summary, the service MUST answer with `error` and delete nothing.
+  Otherwise it MUST decline the open request of the chat, stop its answer and end its live session, and then delete
+  the chat as `SES-43` says.
+- **SES-42.** While a chat is being deleted, no turn may start in it and nothing of it may be written. A text
+  that was taken before and has not started its turn, and every message that would change the chat, MUST be answered
+  with `error`. Another `session.delete` MUST join the deletion under way and end as it does.
+- **SES-43.** The service MUST delete in this order: the agent's record, when the registry holds an id for it; the
+  timeline with the draft of an answer; the entry of the registry. It MUST go on after the first step when
+  the adapter reports the record as deleted, as gone or that it does not support deleting. In every
+  other case, and when a file cannot be deleted, the chat MUST stay as it was, without the answer that was stopped,
+  and the client that asked MUST get `error` with the reason. When the device that asked is revoked before the
+  service asks the adapter, nothing is deleted. A connection of it that closes stops no deletion. A deletion cut by
+  a stop of the service does not go on by itself: the chat is still there and can be deleted again.
+- **SES-44.** When a chat is deleted, the service MUST send `session.deleted` to every open connection of every
+  device. `agent_record_left` is `true` when the adapter does not support deleting. From then on the chat does not
+  exist (`SES-24`), and its place within the limits of `SES-25` is free.
+- **SES-45.** A change that `SES-37`–`SES-39` ask for and that is so already MUST NOT be written or sent. A
+  change that cannot be written to the registry MUST be answered with `error` and leaves the chat as it was. The
+  service MUST do nothing of this section for a connection of a revoked device.
+
+The reasons of an `error` of this section:
+
+| `code` | When |
+|---|---|
+| `chat_busy` | the chat is to be archived while an answer is under way (`SES-39`) |
+| `chat_archived` | an archived chat is to be pinned (`SES-38`) |
+| `chat_not_saved` | the change could not be written to the registry (`SES-45`) |
+| `chat_changed` | a turn has started since the owner was shown the chat (`SES-41`) |
+| `chat_deleting` | the chat is being deleted (`SES-42`) |
+| `agent_record_busy` | another program holds the agent's record (`SES-43`) |
+| `agent_delete_failed` | the agent could not delete its record (`SES-43`) |
+| `agent_delete_unknown` | the agent did not answer in time; its record may be deleted already (`SES-43`) |
+| `chat_not_deleted` | a file of the chat could not be deleted (`SES-43`) |
 
 ### Modes
 
@@ -412,9 +535,11 @@ Covers: `SES-35`, [`DEV-6`](owner-commands.md).
 
 ### What the service writes to its log
 
-- **SES-26.** An entry of the log about a chat MUST hold its `session_id` and MUST NOT hold its
-  title, a text, an answer, an entry of its timeline, or the adapter's id of its session
-  ([`LOG-8`](service-log.md)).
+- **SES-26.** An entry of the log about a chat MUST hold its `session_id` and MUST NOT hold its title, a text,
+  an answer, an entry of its timeline, or the adapter's id of its session ([`LOG-8`](service-log.md)). An entry
+  about a change of `SES-37`–`SES-39` or a deletion MUST name the device that asked for it. What the adapter
+  answered MUST be in the log when it could not do what it was asked, and for a deletion also when it found no
+  record.
 
 ## Messages
 
@@ -436,6 +561,11 @@ The messages of answers, tool calls and requests are in
 | `"session.busy"` | service → client | `session_id` | the session of the chat is held elsewhere; the text was not accepted (`SES-9`) |
 | `"user.message"` | client → service | `draft_id` instead of `session_id`, `text`, `mode_id` | the first message of a new chat (`SES-2`, `SES-27`) |
 | `"session.mode.set"` | client → service | `session_id`, `mode_id` | change the mode of a chat (`SES-28`) |
+| `"session.rename"` | client → service | `session_id`, `title` | give the chat a name (`SES-37`) |
+| `"session.pin.set"` | client → service | `session_id`, `pinned` (boolean) | pin or unpin the chat (`SES-38`) |
+| `"session.archive.set"` | client → service | `session_id`, `archived` (boolean) | put the chat into the archive or take it out (`SES-39`) |
+| `"session.delete"` | client → service | `session_id`, `state`, `last_turn_at` (as in the summary the owner was shown) | delete the chat (`SES-41`) |
+| `"session.deleted"` | service → client | `session_id`, `agent_record_left` (boolean) | the chat is deleted (`SES-44`) |
 | `"settings.new_chat_mode.set"` | client → service | `mode_id` | set the mode of a new chat (`SES-34`) |
 | `"settings.changed"` | service → client | `new_chat_mode` | the mode of a new chat changed (`SES-34`, `SES-35`) |
 
@@ -444,10 +574,12 @@ The messages of answers, tool calls and requests are in
 | Field | Value |
 |---|---|
 | `session_id` | the id of the chat |
-| `title` | the title (`SES-6`) |
+| `title` | the title (`SES-6`, `SES-37`) |
 | `created_at`, `last_turn_at` | times in UTC, as RFC 3339 with `Z` (`SES-7`) |
 | `state` | `idle`, `answering`, `waiting` or `interrupted` (`SES-8`) |
 | `mode_id` | the id of the mode of the chat (`SES-28`, `SES-32`) |
+| `pinned` | whether the chat is pinned (`SES-38`) |
+| `archived` | whether the chat is in the archive (`SES-39`) |
 
 ### Timeline entries
 
@@ -469,3 +601,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
+| `SES-37`–`SES-45`, and what `SES-1`, `SES-20` and `SES-26` say of them | A chat cannot be renamed, pinned, archived or deleted. The messages, the fields `pinned` and `archived` and the codes are not in the protocol. | #114 |
