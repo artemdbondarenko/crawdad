@@ -87,6 +87,21 @@ advance. It has the label `metafeature` instead of `enhancement`.
 5. A metafeature is closed only when the owner agrees in words that it is ready. That all its features
    are closed does not make it ready.
 
+### Workflow issues
+
+A workflow issue changes how people and agents work on this repository: the rules in this file, the use of
+skills, the CI. A user of Crawdad does not notice such a change. It has the label `workflow` instead of
+`enhancement` or `documentation`.
+
+1. Link it as a sub-issue to the metafeature
+   [#309](https://github.com/artemdbondarenko/crawdad/issues/309).
+2. Do not use the `pfr-*` skills for it, unless the owner asks for them directly. It needs no ADR and no
+   specification.
+3. Do not start with an interview, as [a new feature](#taking-a-new-feature) does. Show the owner the
+   finished text of the rule or the description of the change, and wait for their approval. Ask questions
+   only when something is really unclear.
+4. All the other rules of this file apply to it as to any other issue.
+
 ### Status of an issue
 
 Every issue has a status on GitHub; it says where the work on it stands. This is for every kind of issue
