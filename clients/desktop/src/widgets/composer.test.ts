@@ -511,6 +511,7 @@ describe("texts and marks in the field", () => {
       last_turn_at: "2026-12-19T01:30:00Z",
       state: "idle",
       mode_id: "ask",
+      pinned: false,
     };
     connection.chats.update(chat);
     connection.chats.show("a");

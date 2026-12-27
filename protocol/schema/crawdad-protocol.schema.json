@@ -16,6 +16,8 @@
     { "$ref": "#/$defs/SessionChanged" },
     { "$ref": "#/$defs/SessionBusy" },
     { "$ref": "#/$defs/SessionModeSet" },
+    { "$ref": "#/$defs/SessionRename" },
+    { "$ref": "#/$defs/SessionPinSet" },
     { "$ref": "#/$defs/SettingsNewChatModeSet" },
     { "$ref": "#/$defs/SettingsChanged" },
     { "$ref": "#/$defs/FolderTrustGet" },
@@ -117,7 +119,7 @@
         "unknown_option", "cannot_stop", "folder_untrusted", "new_chat_mode_changed", "chat_mode_changed",
         "too_many_new_chats", "too_many_answers", "chat_not_created", "timeline_unreadable", "text_not_kept",
         "agent_not_released", "agent_failed", "agent_mode_not_changed", "mode_unavailable",
-        "mode_changes_too_often", "mode_not_saved", "new_chat_mode_not_saved", "device_unpaired",
+        "mode_changes_too_often", "mode_not_saved", "new_chat_mode_not_saved", "chat_not_saved", "device_unpaired",
         "folder_changed", "folder_replaced", "folder_unreadable", "trust_not_saved",
         "configuration_unlisted", "configuration_item_too_long", "adapter_message", "pairing_request_closed"
       ]
@@ -138,7 +140,7 @@
       "minLength": 1
     },
     "SessionSummary": {
-      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state and its mode.",
+      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state, its mode and whether it is pinned.",
       "type": "object",
       "properties": {
         "session_id": { "$ref": "#/$defs/SessionId" },
@@ -146,9 +148,10 @@
         "created_at": { "$ref": "#/$defs/Time" },
         "last_turn_at": { "$ref": "#/$defs/Time" },
         "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
-        "mode_id": { "$ref": "#/$defs/ModeId" }
+        "mode_id": { "$ref": "#/$defs/ModeId" },
+        "pinned": { "type": "boolean" }
       },
-      "required": ["session_id", "title", "created_at", "last_turn_at", "state", "mode_id"],
+      "required": ["session_id", "title", "created_at", "last_turn_at", "state", "mode_id", "pinned"],
       "additionalProperties": false
     },
     "TimelineEntry": {
@@ -358,7 +361,8 @@
               "created_at": "2026-12-12T10:00:00Z",
               "last_turn_at": "2026-12-12T10:00:01.250Z",
               "state": "idle",
-              "mode_id": "ask"
+              "mode_id": "ask",
+              "pinned": false
             }
           ],
           "next_cursor": "c2"
@@ -398,7 +402,8 @@
             "created_at": "2026-12-12T10:00:00Z",
             "last_turn_at": "2026-12-12T10:00:00Z",
             "state": "answering",
-            "mode_id": "ask"
+            "mode_id": "ask",
+            "pinned": false
           }
         }
       ]
@@ -505,7 +510,8 @@
             "created_at": "2026-12-12T10:00:00Z",
             "last_turn_at": "2026-12-12T10:00:01Z",
             "state": "waiting",
-            "mode_id": "ask"
+            "mode_id": "ask",
+            "pinned": false
           }
         }
       ]
@@ -532,6 +538,37 @@
       "required": ["type", "session_id", "mode_id"],
       "additionalProperties": false,
       "examples": [{ "type": "session.mode.set", "session_id": "3f2b9c1e", "mode_id": "sandbox" }]
+    },
+    "ChatName": {
+      "description": "A name the owner gives a chat: one line of 1 to 100 characters without control characters, not only of spaces.",
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "[^\\u0000-\\u0020\\u007f-\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]",
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]" }
+    },
+    "SessionRename": {
+      "description": "Client to service: give a chat a name.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.rename" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "title": { "$ref": "#/$defs/ChatName" }
+      },
+      "required": ["type", "session_id", "title"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.rename", "session_id": "3f2b9c1e", "title": "Release notes" }]
+    },
+    "SessionPinSet": {
+      "description": "Client to service: pin a chat to the top of the list, or unpin it.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.pin.set" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "pinned": { "type": "boolean" }
+      },
+      "required": ["type", "session_id", "pinned"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.pin.set", "session_id": "3f2b9c1e", "pinned": true }]
     },
     "SettingsNewChatModeSet": {
       "description": "Client to service: set the mode of a new chat.",

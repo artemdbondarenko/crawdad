@@ -186,6 +186,7 @@ function summary(state: State, mode = "ask"): SessionSummary {
     last_turn_at: "2026-12-19T10:00:00Z",
     state,
     mode_id: mode,
+    pinned: false,
   };
 }
 

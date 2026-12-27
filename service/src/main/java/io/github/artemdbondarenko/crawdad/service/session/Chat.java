@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -64,6 +65,8 @@ final class Chat {
     private final Chats chats;
     private final AgentAdapter adapter;
     private final SerialTasks turns;
+    /** Changes of the agent's record of the chat, which wait for no answer ({@code SES-40}). */
+    private final SerialTasks records;
     private final String id;
     private final ChatMode mode;
     private final Set<ChatClient> viewers = new LinkedHashSet<>();
@@ -88,6 +91,7 @@ final class Chat {
         this.chats = chats;
         this.adapter = chats.adapter();
         this.turns = new SerialTasks(chats.threads());
+        this.records = new SerialTasks(chats.threads());
         this.id = entry.sessionId();
         this.entry = entry;
         this.mode = new ChatMode(chats.modes(), entry.mode() == null ? null : entry.mode().id(), chats.clock());
@@ -179,8 +183,8 @@ final class Chat {
     }
 
     synchronized SessionSummary summary() {
-        return new SessionSummary(id, entry.title(), entry.createdAt().toString(), entry.lastTurnAt().toString(),
-                TimelineMessages.wireName(state()), mode.id());
+        return new SessionSummary(id, entry.shownTitle(), entry.createdAt().toString(), entry.lastTurnAt().toString(),
+                TimelineMessages.wireName(state()), mode.id(), entry.isPinned());
     }
 
     private SessionState state() {
@@ -326,6 +330,7 @@ final class Chat {
                     }
                     entry = entry.withExternalId(started.externalId().orElse(null));
                     chats.registry().keep(entry);
+                    tellAgentTheName();
                 }
                 fresh = false;
                 return true;
@@ -760,6 +765,70 @@ final class Chat {
     private synchronized void endUnused() {
         if (viewers.isEmpty() && answer == null && !turning) {
             endLive(Why.IDLE);
+        }
+    }
+
+    // The owner's order of the list
+
+    /** Gives the chat a name, in Crawdad and then with the agent ({@code SES-37}, {@code SES-40}). */
+    synchronized void rename(ChatClient from, String title) {
+        if (!title.equals(entry.shownTitle()) && change(from, entry.withOwnerTitle(title), "renamed")) {
+            tellAgentTheName();
+        }
+    }
+
+    /** Pins the chat or unpins it ({@code SES-38}). */
+    synchronized void pin(ChatClient from, boolean pinned) {
+        if (pinned != entry.isPinned()) {
+            change(from, entry.withPinned(pinned), pinned ? "pinned" : "unpinned");
+        }
+    }
+
+    /** Saves the change and tells everyone; false when nothing was done ({@code SES-45}). */
+    private boolean change(ChatClient from, SessionEntry changed, String what) {
+        if (from.gone()) {
+            return false;
+        }
+        try {
+            chats.registry().replace(changed);
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "A change of chat " + LogText.safe(id) + " cannot be saved: " + LogText.cause(e));
+            error(from, ErrorCode.CHAT_NOT_SAVED, "The change of the chat could not be saved");
+            return false;
+        }
+        entry = changed;
+        LOG.log(Level.INFO, "Chat {0} is {1} on {2}", LogText.safe(id), what, LogText.safe(from.device().name()));
+        tellSummary();
+        return true;
+    }
+
+    /** Passes the name the owner gave on to the agent's record, if there are both; off this thread. */
+    private void tellAgentTheName() {
+        if (entry.ownerTitle() != null && entry.externalId() != null) {
+            records.execute(this::renameRecord);
+        }
+    }
+
+    private void renameRecord() {
+        String externalId;
+        String title;
+        synchronized (this) {
+            // The newest ones: a later change has a task of its own, which then does the same once more.
+            externalId = entry.externalId();
+            title = entry.ownerTitle();
+        }
+        if (externalId == null) {
+            return;
+        }
+        boolean failed;
+        try {
+            failed = adapter.renameSession(externalId, title) == ChangeOutcome.FAILED;
+        } catch (RuntimeException e) {
+            // Not its message, which may hold the name or the external id (SES-26).
+            failed = true;
+        }
+        if (failed) {
+            LOG.log(Level.WARNING, "The agent could not rename its record of chat {0}", LogText.safe(id));
         }
     }
 

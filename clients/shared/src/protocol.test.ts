@@ -62,6 +62,10 @@ function describeMessage(message: ProtocolMessage): string {
       return `busy ${message.session_id}`;
     case "session.mode.set":
       return `mode of ${message.session_id}: ${message.mode_id}`;
+    case "session.rename":
+      return `name of ${message.session_id}: ${message.title}`;
+    case "session.pin.set":
+      return `pin ${message.session_id}: ${message.pinned}`;
     case "settings.new_chat_mode.set":
       return `set new chats: ${message.mode_id}`;
     case "settings.changed":
@@ -118,6 +122,7 @@ const SUMMARY: SessionSummary = {
   last_turn_at: "2026-12-12T10:00:00Z",
   state: "idle",
   mode_id: "ask",
+  pinned: false,
 };
 
 const UNKNOWN_MODE: Mode = {
@@ -236,6 +241,8 @@ describe("protocol types generated from the schema", () => {
       { type: "session.changed", summary: { ...SUMMARY, state: "waiting" } },
       { type: "session.busy", session_id: "s1" },
       { type: "session.mode.set", session_id: "s1", mode_id: "ask" },
+      { type: "session.rename", session_id: "s1", title: "Release notes" },
+      { type: "session.pin.set", session_id: "s1", pinned: true },
       { type: "settings.new_chat_mode.set", mode_id: "ask" },
       { type: "settings.changed", new_chat_mode: "ask" },
       { type: "folder.trust.get" },
@@ -305,6 +312,8 @@ describe("protocol types generated from the schema", () => {
       "changed s1: waiting",
       "busy s1",
       "mode of s1: ask",
+      "name of s1: Release notes",
+      "pin s1: true",
       "set new chats: ask",
       "new chats: ask",
       "trust first",
@@ -345,6 +354,8 @@ describe("protocol types generated from the schema", () => {
       | "session.changed"
       | "session.busy"
       | "session.mode.set"
+      | "session.rename"
+      | "session.pin.set"
       | "settings.new_chat_mode.set"
       | "settings.changed"
       | "folder.trust.get"

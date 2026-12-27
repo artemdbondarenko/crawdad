@@ -601,4 +601,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-37`–`SES-45`, and what `SES-1`, `SES-20` and `SES-26` say of them | A chat cannot be renamed, pinned, archived or deleted. The messages, the fields `pinned` and `archived` and the codes are not in the protocol. | #114 |
+| `SES-39`, `SES-41`–`SES-44`, and what `SES-1`, `SES-20`, `SES-26`, `SES-38`, `SES-40` and `SES-45` say of them | A chat cannot be archived or deleted. The messages, the field `archived` and the codes for it are not in the protocol. | #114 |

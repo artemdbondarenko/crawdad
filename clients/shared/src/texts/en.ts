@@ -164,6 +164,7 @@ export const ENGLISH = {
   "error.chat_mode_changed": "The mode of the chat has changed. Check it and send the text again.",
   "error.chat_not_created": "The chat could not be created.",
   "error.chat_not_open": "The chat is not open on this page. Open it again.",
+  "error.chat_not_saved": "The change of the chat could not be saved.",
   "error.configuration_unlisted": "The adapter could not list the configuration of the folder.",
   "error.device_unpaired": "This device is not paired any more.",
   "error.folder_changed": "The folder has changed since the question was shown. Read it again.",

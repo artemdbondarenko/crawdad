@@ -27,6 +27,8 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.SessionChanged.class, name = "session.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionBusy.class, name = "session.busy"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionModeSet.class, name = "session.mode.set"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SessionRename.class, name = "session.rename"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SessionPinSet.class, name = "session.pin.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SettingsNewChatModeSet.class, name = "settings.new_chat_mode.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SettingsChanged.class, name = "settings.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGet.class, name = "folder.trust.get"),
@@ -261,6 +263,25 @@ public sealed interface ProtocolMessage {
         }
     }
 
+    /** Client to service: give a chat a name, which is one line and not only of spaces ({@code SES-37}). */
+    record SessionRename(String sessionId, String title) implements ProtocolMessage {
+        public SessionRename {
+            requireNotEmpty(sessionId, "session_id");
+            requireLength(title, "title", MAX_CHAT_NAME);
+            if (!CHAT_NAME_VISIBLE.matcher(title).find() || CHAT_NAME_CONTROL.matcher(title).find()) {
+                throw new IllegalArgumentException("Wrong format of field: title");
+            }
+        }
+    }
+
+    /** Client to service: pin a chat to the top of the list, or unpin it ({@code SES-38}). */
+    record SessionPinSet(String sessionId, Boolean pinned) implements ProtocolMessage {
+        public SessionPinSet {
+            requireNotEmpty(sessionId, "session_id");
+            requirePresent(pinned, "pinned");
+        }
+    }
+
     /** Client to service: set the mode of a new chat. */
     record SettingsNewChatModeSet(String modeId) implements ProtocolMessage {
         public SettingsNewChatModeSet {
@@ -357,7 +378,8 @@ public sealed interface ProtocolMessage {
             String createdAt,
             String lastTurnAt,
             String state,
-            String modeId) {
+            String modeId,
+            Boolean pinned) {
         public SessionSummary {
             requireNotEmpty(sessionId, "session_id");
             requirePresent(title, "title");
@@ -365,6 +387,7 @@ public sealed interface ProtocolMessage {
             requireMatching(lastTurnAt, "last_turn_at", TIME);
             requireOneOf(state, "state", SESSION_STATES);
             requireMatching(modeId, "mode_id", MODE_ID);
+            requirePresent(pinned, "pinned");
         }
     }
 
@@ -717,6 +740,11 @@ public sealed interface ProtocolMessage {
 
     /** The id of a mode, as the schema has it. */
     Pattern MODE_ID = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+    /** How long a name of a chat may be, and what it needs and may not hold, as in the schema ({@code SES-37}). */
+    int MAX_CHAT_NAME = 100;
+    Pattern CHAT_NAME_VISIBLE = Pattern.compile("[^\\x{0}-\\x{20}\\x{7f}-\\x{a0}\\x{1680}\\x{2000}-\\x{200a}"
+            + "\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}]");
+    Pattern CHAT_NAME_CONTROL = Pattern.compile("[\\x{0}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]");
 
     /** The check value of a new device: four capital letters, as the schema has it. */
     Pattern CHECK = Pattern.compile("[A-Z]{4}");

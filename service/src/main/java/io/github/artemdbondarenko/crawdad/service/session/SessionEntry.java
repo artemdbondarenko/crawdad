@@ -9,6 +9,9 @@ import java.util.Objects;
  * One chat as the registry keeps it ({@code SES-1}). {@code externalId} is the adapter's id of the session,
  * {@code null} when the adapter gave none; it never leaves the registry ({@code SES-5}). {@code mode} is {@code null}
  * when nobody chose one, also in a registry written before there were modes: the chat is in the safe mode.
+ * {@code title} is made of the first text; {@code ownerTitle} is the name the owner gave instead, {@code null} when
+ * there is none. {@code pinned} is {@code null} in a chat that is not pinned, as in a registry written before chats
+ * could be.
  */
 public record SessionEntry(
         String sessionId,
@@ -19,7 +22,9 @@ public record SessionEntry(
         Instant createdAt,
         Instant lastTurnAt,
         SessionState state,
-        @JsonInclude(JsonInclude.Include.NON_NULL) ChosenMode mode) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) ChosenMode mode,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String ownerTitle,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean pinned) {
 
     public SessionEntry {
         Objects.requireNonNull(sessionId, "sessionId");
@@ -29,24 +34,53 @@ public record SessionEntry(
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(lastTurnAt, "lastTurnAt");
         Objects.requireNonNull(state, "state");
+        pinned = Boolean.TRUE.equals(pinned) ? true : null;
+    }
+
+    /** A chat the owner has neither renamed nor pinned. */
+    public SessionEntry(String sessionId, String adapter, String workdir, String externalId, String title,
+            Instant createdAt, Instant lastTurnAt, SessionState state, ChosenMode mode) {
+        this(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, state, mode, null, null);
+    }
+
+    /** The title the clients show ({@code SES-6}, {@code SES-37}). */
+    String shownTitle() {
+        return ownerTitle != null ? ownerTitle : title;
+    }
+
+    boolean isPinned() {
+        return pinned != null;
     }
 
     public SessionEntry withState(SessionState changed) {
-        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, changed, mode);
+        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, changed, mode,
+                ownerTitle, pinned);
     }
 
     /** With the time of the last turn moved on to {@code at}, never back ({@code SES-7}). */
     SessionEntry withTurnAt(Instant at) {
         return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt,
-                at.isAfter(lastTurnAt) ? at : lastTurnAt, state, mode);
+                at.isAfter(lastTurnAt) ? at : lastTurnAt, state, mode, ownerTitle, pinned);
     }
 
     SessionEntry withExternalId(String changed) {
-        return new SessionEntry(sessionId, adapter, workdir, changed, title, createdAt, lastTurnAt, state, mode);
+        return new SessionEntry(sessionId, adapter, workdir, changed, title, createdAt, lastTurnAt, state, mode,
+                ownerTitle, pinned);
     }
 
     SessionEntry withMode(ChosenMode changed) {
-        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, state, changed);
+        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, state, changed,
+                ownerTitle, pinned);
+    }
+
+    SessionEntry withOwnerTitle(String changed) {
+        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, state, mode,
+                changed, pinned);
+    }
+
+    SessionEntry withPinned(boolean changed) {
+        return new SessionEntry(sessionId, adapter, workdir, externalId, title, createdAt, lastTurnAt, state, mode,
+                ownerTitle, changed);
     }
 
     /** Keeps the title, which is the owner's text, out of logs and error messages ({@code SES-26}). */

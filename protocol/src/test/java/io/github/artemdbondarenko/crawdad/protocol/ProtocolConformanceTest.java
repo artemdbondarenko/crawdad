@@ -109,6 +109,8 @@ class ProtocolConformanceTest {
             new SessionChanged(summary("s1", "waiting")),
             new SessionBusy("s1"),
             new SessionModeSet("s1", "sandbox"),
+            new ProtocolMessage.SessionRename("s1", "Release notes"),
+            new ProtocolMessage.SessionPinSet("s1", true),
             new SettingsNewChatModeSet("sandbox"),
             new SettingsChanged("sandbox"),
             new ServiceReady(true, "1.0", List.of(
@@ -117,7 +119,7 @@ class ProtocolConformanceTest {
                             "nobody", "none", false, false, false, "data_directory"),
                     new Mode("auto-2", "Auto", "A model decides.", List.of(), "model", "agent_rules", false, false, true, null),
                     new Mode("default", "Default", "Not known.", null, null, null, false, false, true, null)), "ask", false),
-            new SessionChanged(new SessionSummary("s1", "hello world", AT, AT, "idle", "ask")),
+            new SessionChanged(new SessionSummary("s1", "hello world", AT, AT, "idle", "ask", false)),
             new AgentApprovalRequest("s1", "m1", "r3", null, "edit", "Edit", "",
                     List.of(new ApprovalOption("mode", "Allow all edits", "allow_always", "edit"))),
             new SessionHistoryPage("s1", List.of(
@@ -150,7 +152,7 @@ class ProtocolConformanceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static SessionSummary summary(String session, String state) {
-        return new SessionSummary(session, "hello world", AT, AT, state, "ask");
+        return new SessionSummary(session, "hello world", AT, AT, state, "ask", false);
     }
 
     private static JsonNode schemaJson;

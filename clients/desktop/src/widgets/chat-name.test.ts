@@ -69,6 +69,7 @@ const chat = (id: string, title: string): SessionSummary => ({
   last_turn_at: "2026-12-20T10:00:00Z",
   state: "idle",
   mode_id: "ask",
+  pinned: false,
 });
 
 let connection: FakeConnection;
