@@ -7,6 +7,8 @@ export interface MenuEntry {
   readonly act: () => void;
   /** It is there and cannot be chosen now. */
   readonly disabled?: boolean;
+  /** It stands apart from those above it. */
+  readonly apart?: boolean;
 }
 
 /**
@@ -39,7 +41,7 @@ export class ChatMenu {
     this.element.setAttribute("role", "menu");
     this.element.setAttribute("aria-label", name);
     this.element.tabIndex = -1;
-    this.entries = entries.map(({ key, words, act, disabled = false }) => {
+    this.entries = entries.map(({ key, words, act, disabled = false, apart = false }) => {
       const entry = doc.createElement("button");
       entry.type = "button";
       entry.dataset["role"] = "chat-menu-entry";
@@ -48,6 +50,7 @@ export class ChatMenu {
       entry.tabIndex = -1;
       entry.textContent = words;
       entry.disabled = disabled;
+      entry.toggleAttribute("data-apart", apart);
       // The menu of another chat, or the same one opened again, is a new button.
       guard.hold(entry, `chat-menu-${key}`);
       guard.renew(`chat-menu-${key}`);

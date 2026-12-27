@@ -149,6 +149,13 @@ li:is(:hover, :focus-within) > [data-role="chat-more"],
   background: var(--cd-color-bg);
 }
 
+/* What cannot be undone stands apart. */
+[data-role="chat-menu-entry"][data-apart] {
+  margin-top: calc(var(--cd-space) / 2);
+  border-top-color: var(--cd-color-border);
+  border-radius: 0 0 var(--cd-radius) var(--cd-radius);
+}
+
 /* UI-61: the field stands where the title was. */
 [data-role="chat-new-title"] {
   display: block;
@@ -161,7 +168,8 @@ li:is(:hover, :focus-within) > [data-role="chat-more"],
   padding-left: var(--cd-space);
 }
 
-[data-role="chats-failure"] [data-role="chat-title"] {
+:is([data-role="chats-failure"], [data-role="chat-record-left"], [data-role="chat-delete"])
+  [data-role="chat-title"] {
   display: inline;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -193,4 +201,37 @@ li:is(:hover, :focus-within) > [data-role="chat-more"],
 /* Unfolded, it is scrolled into sight together with its heading. */
 [data-role="archive-list"] {
   scroll-margin-block-start: calc(var(--cd-space) * 6);
+}
+
+[data-role="chat-record-left"]:not(:empty) {
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-notice);
+  padding-left: var(--cd-space);
+}
+
+/* UI-63: the question before a chat is deleted. */
+[data-role="chat-delete"] {
+  width: min(90%, 30rem);
+  border: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
+  border-radius: var(--cd-radius);
+  padding: calc(var(--cd-space) * 2);
+  background: var(--cd-color-confirm-bg);
+  color: var(--cd-color-fg);
+}
+
+[data-role="chat-delete"] > p {
+  margin: 0 0 var(--cd-space);
+}
+
+[data-role="chat-delete-buttons"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--cd-space);
+  margin-top: calc(var(--cd-space) * 2);
+}
+
+/* It looks different from the one that only closes the question. */
+[data-role="chat-delete-yes"] {
+  border-color: var(--cd-color-reject);
+  background: var(--cd-color-reject);
+  color: var(--cd-color-bg);
 }

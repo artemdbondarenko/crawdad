@@ -7,6 +7,7 @@ import type {
 } from "@crawdad/shared";
 import { isMicrophoneOn } from "../voice/dictation";
 import { ChatMenu, type MenuEntry } from "./chat-menu";
+import { DeleteQuestion, isBusy } from "./delete-chat";
 import { errorWords } from "./error-words";
 import type { ButtonGuard } from "./guard";
 import { pictureOf, type Icon } from "./icons";
@@ -32,7 +33,7 @@ interface Item {
 /**
  * `chat-list`: every chat with its title, the time of its last turn and a mark of its state (`UI-20`), the way
  * they are sorted and the switch **Waiting for me** (`UI-21`); choosing one shows it (`UI-22`). Each has a menu
- * (`UI-60`) and can be renamed in its row (`UI-61`). The archived ones are in a block of their own under the list,
+ * (`UI-60`), can be renamed in its row (`UI-61`) and deleted after a question (`UI-63`). The archived ones are in a block of their own under the list,
  * folded at first (`UI-62`). The element of a chat stays the same while the list changes, so that the focus and the
  * place in the list are kept.
  */
@@ -45,15 +46,19 @@ export class ChatListWidget extends Widget {
   private readonly archived = this.ownerDocument.createElement("ol");
   private readonly none = this.ownerDocument.createElement("p");
   private readonly failure = this.ownerDocument.createElement("p");
+  private readonly recordLeft = this.ownerDocument.createElement("p");
   private readonly known = new Map<string, Item>();
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
   private menu: { readonly id: string; readonly menu: ChatMenu } | undefined;
   /** The chat whose title the owner is changing, and the field with it. */
   private renaming: { readonly id: string; readonly field: HTMLInputElement } | undefined;
+  /** The question whether to delete a chat. */
+  private deleting: { readonly id: string; readonly question: DeleteQuestion } | undefined;
   /** The archive is unfolded. */
   private unfolded = false;
   private saidFailure: ChatFailure | undefined;
+  private saidRecordLeft: string | undefined;
   private connected = false;
   /** The microphone is on, for the chat that is shown (`VOICE-6`). */
   private listening = false;
@@ -62,7 +67,8 @@ export class ChatListWidget extends Widget {
     this.connection = connection;
     this.guard = guard;
     const doc = this.ownerDocument;
-    const { box, sort, waitingFirst, items, archiveToggle, archived, none, failure } = this;
+    const { box, sort, waitingFirst, items, archiveToggle, archived, none, failure, recordLeft } =
+      this;
     box.dataset["role"] = "chats";
     box.setAttribute("aria-label", this.texts.say("chats.label"));
 
@@ -105,7 +111,9 @@ export class ChatListWidget extends Widget {
     });
     archived.dataset["role"] = "archive-list";
     // The heading is beside the list, not around the archive, so that the layout can keep it in sight (UI-62).
-    box.append(controls, failure, items, none, archiveToggle, archived);
+    recordLeft.dataset["role"] = "chat-record-left";
+    recordLeft.setAttribute("role", "status");
+    box.append(controls, failure, recordLeft, items, none, archiveToggle, archived);
     this.append(box);
 
     const listens = (): boolean => isMicrophoneOn(dictation.state);
@@ -124,19 +132,35 @@ export class ChatListWidget extends Widget {
     const connected = state === "connected";
     if (connected === this.connected) return;
     this.connected = connected;
-    if (!connected) this.menu?.menu.close();
+    if (!connected) {
+      this.menu?.menu.close();
+      this.deleting?.question.close();
+    }
     for (const { choice, more } of this.known.values()) {
       choice.disabled = !connected;
       more.disabled = !connected;
     }
   }
 
-  private draw({ chats, archive, sort, waitingFirst, current, failure }: ChatList): void {
+  private draw(list: ChatList): void {
+    this.drawRows(list);
+    const { failure, recordLeft } = list;
+    if (failure !== this.saidFailure) {
+      this.saidFailure = failure;
+      this.sayFailure(failure);
+    }
+    if (recordLeft !== this.saidRecordLeft) {
+      this.saidRecordLeft = recordLeft;
+      const words = recordLeft === undefined ? [] : this.recordLeftWords(recordLeft);
+      this.recordLeft.replaceChildren(...words);
+    }
+  }
+
+  private drawRows({ chats, archive, sort, waitingFirst, current }: ChatList): void {
     const { items, archived, archiveToggle } = this;
     this.sort.value = sort;
     this.waitingFirst.checked = waitingFirst;
     this.none.hidden = chats.length + archive.length > 0;
-    this.sayFailure(failure);
     archiveToggle.hidden = archive.length === 0;
     const heading = this.texts.say("chats.archive", { count: archive.length });
     archiveToggle.textContent = heading;
@@ -149,6 +173,7 @@ export class ChatListWidget extends Widget {
     for (const id of this.known.keys()) if (!listed.has(id)) this.known.delete(id);
     if (this.menu && !listed.has(this.menu.id)) this.menu.menu.close();
     if (this.renaming && !listed.has(this.renaming.id)) this.renaming = undefined;
+    if (this.deleting && !listed.has(this.deleting.id)) this.deleting.question.close();
     if (this.menu) {
       const chat = this.known.get(this.menu.id)?.chat;
       if (chat) this.menu.menu.setDisabled("archive", !chat.archived && isBusy(chat));
@@ -225,9 +250,14 @@ export class ChatListWidget extends Widget {
 
   /** Says why the last change of a chat failed (`UI-64`), once for each. */
   private sayFailure(failure: ChatFailure | undefined): void {
-    if (failure === this.saidFailure) return;
-    this.saidFailure = failure;
     const { failure: line, ownerDocument: doc, texts } = this;
+    const changed = failure?.error.code === "chat_changed" && this.known.get(failure.sessionId);
+    if (changed) {
+      // UI-63: the owner is asked again, for the chat as it is now, and the question says why.
+      line.hidden = true;
+      this.askToDelete(changed.chat, true);
+      return;
+    }
     line.hidden = failure === undefined;
     if (!failure) {
       line.replaceChildren();
@@ -242,6 +272,28 @@ export class ChatListWidget extends Widget {
     line.replaceChildren(
       ...phraseNodes(doc, texts.compose("chats.failure", { chat: [chat], reason })),
     );
+  }
+
+  private recordLeftWords(title: string): Node[] {
+    const { ownerDocument: doc, texts } = this;
+    return phraseNodes(doc, texts.compose("chats.record_left", { chat: [titleOf(doc, title)] }));
+  }
+
+  private askToDelete(chat: SessionSummary, again = false): void {
+    const { connection, guard, texts } = this;
+    if (!connection || !guard || !this.connected) return;
+    this.deleting?.question.close();
+    const question = new DeleteQuestion(this.ownerDocument, chat, again, {
+      texts,
+      guard,
+      confirm: () => connection.deleteChat(chat),
+      closed: () => {
+        // A browser tells of it later, when another question may be open.
+        if (this.deleting?.question === question) this.deleting = undefined;
+      },
+    });
+    this.deleting = { id: chat.session_id, question };
+    question.open(this);
   }
 
   private openMenu(item: Item): void {
@@ -274,6 +326,13 @@ export class ChatListWidget extends Widget {
         choice.focus({ preventScroll: true });
         connection.archiveChat(id, !chat.archived);
       },
+    });
+    entries.push({
+      key: "delete",
+      words: texts.say("chats.menu.delete"),
+      apart: true,
+      // As it is now, not when the menu was opened.
+      act: () => this.askToDelete(item.chat),
     });
     const menu = new ChatMenu(more, more.getAttribute("aria-label") ?? "", entries, guard, () => {
       this.menu = undefined;
@@ -394,11 +453,6 @@ export class ChatListWidget extends Widget {
     }
     return item.element;
   }
-}
-
-/** The chat has an answer under way or a request open. */
-function isBusy({ state }: SessionSummary): boolean {
-  return state === "answering" || state === "waiting";
 }
 
 /** The title of a chat, whose language nobody knows (`LANG-5`), as text only. */

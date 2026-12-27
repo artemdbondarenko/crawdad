@@ -127,6 +127,26 @@ describe("ChatRegistry", () => {
     expect(ids(registry)).toEqual(["b", "a"]);
   });
 
+  it("UI-65: a page that was on its way does not bring a deleted chat back", () => {
+    const registry = new ChatRegistry();
+    registry.update(chat("a", "10:00:00"));
+    registry.read();
+    registry.page({
+      type: "session.list.page",
+      sessions: [chat("b", "11:00:00")],
+      next_cursor: "1",
+    });
+    registry.remove("a");
+    registry.remove("b");
+    expect(ids(registry)).toEqual([]);
+    registry.page({
+      type: "session.list.page",
+      sessions: [chat("a", "10:00:00"), chat("c", "12:00:00")],
+      next_cursor: null,
+    });
+    expect(ids(registry)).toEqual(["c"]);
+  });
+
   it("UI-20: a change that came while the list was read is newer than its page", () => {
     const registry = new ChatRegistry();
     registry.read();

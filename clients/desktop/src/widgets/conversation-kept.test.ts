@@ -36,6 +36,7 @@ class FakeConnection implements ChatConnection {
   readonly renameChat = yes;
   readonly pinChat = yes;
   readonly archiveChat = yes;
+  readonly deleteChat = yes;
   readonly newChat = yes;
   readonly openChat = yes;
   readonly loadOlder = yes;

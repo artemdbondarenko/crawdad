@@ -107,8 +107,11 @@ export class ComposerWidget extends Widget {
     this.input.placeholder = whyDisabled(this.texts, conversation);
     // UI-18: New chat and choosing another chat leave the field empty.
     if (this.visit !== undefined && this.visit !== conversation.visit) {
-      this.input.value = "";
-      this.dictated.clear();
+      // UI-65: a chat that is deleted takes nothing of the owner's with it.
+      if (!conversation.afterDeleted) {
+        this.input.value = "";
+        this.dictated.clear();
+      }
       // That the recording was deleted because of this visit is still to be read.
       if (this.end?.visit !== conversation.visit) this.forget();
     }

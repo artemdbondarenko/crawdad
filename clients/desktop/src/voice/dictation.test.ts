@@ -45,6 +45,7 @@ class FakeConnection implements ChatConnection {
   readonly renameChat = () => true;
   readonly pinChat = () => true;
   readonly archiveChat = () => true;
+  readonly deleteChat = () => true;
   readonly newChat = () => true;
 }
 

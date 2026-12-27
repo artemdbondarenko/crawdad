@@ -1154,4 +1154,3 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-63`, `UI-65`, and what `UI-39`, `UI-60` and `UI-64` say of deleting | The menu has no **Delete…**, and the client passes over `session.deleted`. | #114 |
