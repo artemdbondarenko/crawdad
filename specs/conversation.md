@@ -441,12 +441,14 @@ Covers: `HTTP-3`.
   | `GET /ws` with a WebSocket upgrade | the WebSocket of the conversation, see `WS-1`–`WS-6` |
   | `POST /pair`, `GET /device` | pairing and the device check, see [Pairing](pairing.md) |
   | `POST /speech`, `PUT /speech/<id>`, `DELETE /speech/<id>` | recognizing dictated text, see [Voice input](voice-input.md) |
+  | `PUT /pictures/<id>`, `GET /pictures/<session_id>/<id>` | the pictures of messages, see [Pictures in the chat](pictures.md) |
   | anything else, including `GET /ws` without an upgrade | `404` |
 
 - **HTTP-2.** A directory, such as `GET /assets/`, MUST be answered with `403` and no listing;
   `GET /assets` MUST redirect to `/assets/`.
-- **HTTP-3.** Every HTTP answer of the service — the page, its files, `/pair`, `/device`, `/speech` and
-  errors such as `404` — MUST carry these headers; only the answer to a WebSocket handshake MAY lack them:
+- **HTTP-3.** Every HTTP answer of the service — the page, its files, `/pair`, `/device`, `/speech`,
+  `/pictures` and errors such as `404` — MUST carry these headers; only the answer to a WebSocket handshake MAY
+  lack them:
 
   | Header | Value |
   |---|---|
@@ -516,7 +518,9 @@ Covers: `HTTP-3`.
 - **MSG-8.** The service MUST answer with `error`, and keep the connection open, when the client
   sends:
   - a text that is not JSON, or not a message of the schema (unknown `type`, a missing, extra or
-    repeated field, a field of the wrong type, an empty `text`);
+    repeated field, a field of the wrong type, an empty `text` in a message without
+    pictures);
+  - a `user.message` with a picture that is not there ([`PIC-13`](pictures.md));
   - a message only the service sends, such as `agent.message.end`;
   - a `session_id` that names no chat ([`SES-24`](sessions.md)), or a chat this connection does
     not have open where [`SES-23`](sessions.md) asks for one;
@@ -638,10 +642,11 @@ How the page is put together from widgets, and what a UI package may change, is 
   timeline ([`SES-17`](sessions.md)), and accept input only after that page has arrived. A chat the
   client showed but had not sent a text in yet stays as it was (`UI-23`).
 - **UI-6.** The client MUST remove whitespace at both ends of the typed text before sending it. If
-  nothing is left, it MUST send nothing and keep the input as it is.
+  nothing is left and there are no pictures ([`PIC-6`](pictures.md)), it MUST send nothing and keep the input as it is.
 - **UI-7.** When the service answers with `error`, the client MUST show it in the conversation, as
   [`LANG-12`](language.md) says, and accept input again. A text that comes back because the folder is
-  not trusted is the exception: the question is shown instead (`UI-34`).
+  not trusted is the exception: the question is shown instead (`UI-34`). When a message with pictures comes back is
+  in [`PIC-8`](pictures.md).
 - **UI-8.** When the connection is closed with `4001`, the client MUST show
   **This device was unpaired** and the pairing screen, and MUST NOT try to connect again by itself.
 - **UI-9.** When the connection ends, the messages already shown MUST stay on the page until the
@@ -701,7 +706,8 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-18.** The text field MUST take several lines: Enter inserts a line break, and Ctrl+Enter or
   the **Send** button sends the text as `UI-6` says. The browser MUST NOT keep what was typed or put
   it back after a reload. **New chat** and choosing another chat MUST leave the text field empty.
-  Dictating into the field is in [Voice input](voice-input.md).
+  Dictating into the field is in [Voice input](voice-input.md), pasting a picture in
+  [Pictures in the chat](pictures.md).
 - **UI-19.** Every entry of the conversation MUST carry a label of its kind — **You**, **Agent**,
   **Notice** or **Error** — as an element of its own, outside the text of the entry, and entries of
   each kind MUST have a border of their own. **You** and **Agent** MUST be available to screen readers
@@ -1007,7 +1013,8 @@ The fake agent is built into the service under the name `fake`
 the service is being built.
 
 - **FAKE-1.** The fake agent MUST answer every text with exactly `You said: <text>`, except a text
-  that starts with `approve: `, `refuse: ` or `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`).
+  that starts with `approve: `, `refuse: ` or `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`)
+  and a message with pictures (`FAKE-13`).
 - **FAKE-2.** The answer MUST be split into parts before each whitespace character (space, tab, line
   feed, carriage return, vertical tab, form feed), so there are always at least two parts and the
   parts joined give the answer back unchanged.
@@ -1047,6 +1054,9 @@ the service is being built.
   `deleted`, `gone`, `unsupported`, `busy`, `failed` or `unknown`, deleting the record of that session MUST
   answer so from then on ([`ADAPTER-49`](agent-adapters.md)). Renaming and archiving it are then done for
   `deleted`, not supported for `unsupported`, and fail for the others. The text is answered as `FAKE-1` says.
+- **FAKE-13.** The fake agent MUST accept pictures ([`ADAPTER-52`](agent-adapters.md)). It MUST answer a message with
+  pictures, whatever its text starts with, with `You said: <text>`, a line break and `Pictures: ` followed by
+  `<type> <N> bytes` for each picture in their order, joined by `, `, such as `Pictures: image/png 20480 bytes`.
 
 ## Messages
 
@@ -1056,7 +1066,7 @@ The exact format of each message is the JSON Schema
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
 | `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`), `modes` (at least one [mode](#mode)), `new_chat_mode` (the id of a mode), `folder_trusted` (boolean) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)); the modes and the mode of a new chat; whether the folder is trusted (`MSG-3`) |
-| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty); `mode_id` | a text for the agent, in the mode the client showed ([`SES-30`](sessions.md)) |
+| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty, unless there are `pictures`); `mode_id`; `pictures` (may be absent, [Pictures in the chat](pictures.md#messages)) | a text for the agent, in the mode the client showed ([`SES-30`](sessions.md)) |
 | `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
 | `"turn.stop"` | client → service | `session_id` | stop the answer under way |
 | `"agent.message.start"` | service → client | `session_id`, `message_id` | the agent starts an answer |
@@ -1074,7 +1084,8 @@ The exact format of each message is the JSON Schema
 
 The messages of the list of chats, of the timeline and of the mode of a chat are in
 [Chats](sessions.md#messages); those of trust in the folder are in
-[Trust in the working folder](folder-trust.md#messages).
+[Trust in the working folder](folder-trust.md#messages); those of pictures are in
+[Pictures in the chat](pictures.md#messages).
 
 ### Mode
 
@@ -1108,6 +1119,7 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `chat_not_created` | the chat could not be written |
 | `timeline_unreadable` | the timeline of the chat could not be read |
 | `text_not_kept` | the text could not be written to the timeline and was not sent to the agent |
+| `picture_gone` | a picture of the message is not there for this device; the message was not sent to the agent |
 | `agent_not_released` | the agent has not let go of an answer that was stopped |
 | `agent_failed` | the agent could not answer |
 | `agent_mode_not_changed` | the agent could not change its mode for this text |
@@ -1157,3 +1169,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `HTTP-1`, `MSG-8`, `FAKE-13` | There are no pictures: `/pictures` is answered with `404`, a message with `pictures` is rejected, and the fake agent accepts none. | #305 |
