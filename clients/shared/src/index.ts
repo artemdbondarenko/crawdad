@@ -35,6 +35,8 @@ export type {
   SessionModeSet,
   SessionOpen,
   SessionOpened,
+  SessionPinSet,
+  SessionRename,
   SessionSummary,
   SettingsChanged,
   SettingsNewChatModeSet,

@@ -42,6 +42,8 @@ class ProtocolSchemaTest {
             Map.entry("SessionChanged", "session.changed"),
             Map.entry("SessionBusy", "session.busy"),
             Map.entry("SessionModeSet", "session.mode.set"),
+            Map.entry("SessionRename", "session.rename"),
+            Map.entry("SessionPinSet", "session.pin.set"),
             Map.entry("SettingsNewChatModeSet", "settings.new_chat_mode.set"),
             Map.entry("SettingsChanged", "settings.changed"),
             Map.entry("FolderTrustGet", "folder.trust.get"),
@@ -182,8 +184,48 @@ class ProtocolSchemaTest {
         assertThat(validate(message)).isNotEmpty();
     }
 
+    /** The schema and the reader take and refuse the same names. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Release notes", "x", " x ", "\u00a0\u00e9", "\ud83e\udd9e", "a\u200db"})
+    @Tag("SES-37")
+    void acceptsANameOfAChat(String title) {
+        assertThat(validate(rename(title))).isEmpty();
+        assertThat(ProtocolCodec.read(rename(title)))
+                .isEqualTo(new ProtocolMessage.SessionRename("s1", title));
+        String longest = "\ud83e\udd9e".repeat(100);
+        assertThat(validate(rename(longest))).isEmpty();
+        assertThat(ProtocolCodec.read(rename(longest))).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\u00a0\u2003\u3000", "a\nb", "a\n", "a\r", "\ta", "a\u0000b", "a\u0085b", "a\u2028b",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+    @Tag("SES-37")
+    void rejectsWhatIsNotANameOfAChat(String title) {
+        assertThat(validate(rename(title))).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(rename(title))).isInstanceOf(ProtocolException.class);
+    }
+
+    private static String rename(String title) {
+        return JSON.writeValueAsString(Map.of("type", "session.rename", "session_id", "s1", "title", title));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"type\":\"session.rename\",\"session_id\":\"s1\"}",
+        "{\"type\":\"session.pin.set\",\"session_id\":\"s1\"}",
+        "{\"type\":\"session.pin.set\",\"session_id\":\"s1\",\"pinned\":\"true\"}",
+        "{\"type\":\"session.pin.set\",\"pinned\":true}"
+    })
+    @Tag("SES-37")
+    @Tag("SES-38")
+    void rejectsAChangeOfAChatWithoutItsFields(String message) {
+        assertThat(validate(message)).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(message)).isInstanceOf(ProtocolException.class);
+    }
+
     static final String SUMMARY =
-            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\"}";
+            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false}";
 
     /** The same text with {@code SUMMARY} put in place of each {@code %s}. */
     static String withSummary(String message) {
@@ -206,7 +248,7 @@ class ProtocolSchemaTest {
         "{\"type\":\"session.list.page\",\"sessions\":[]}",
         "{\"type\":\"session.list.page\",\"sessions\":[{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"busy\",\"mode_id\":\"ask\"}],\"next_cursor\":null}",
         // a summary with a time that is not UTC with Z, or with the adapter's id of the session
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00+01:00\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\"}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00+01:00\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false}}",
         "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"external_id\":\"thread-1\"}}",
         // opening, closing or a busy chat without the chat; a history request with an empty cursor
         "{\"type\":\"session.open\"}",
@@ -288,14 +330,14 @@ class ProtocolSchemaTest {
         // a text, a summary and service.ready without a field about modes or trust
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\"}",
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\"}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"pinned\":false}}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\"}",
         // a text, a summary and an option with an empty mode
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\",\"mode_id\":\"\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\",\"mode_id\":\"\"}",
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"\"}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"\",\"pinned\":false}}",
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"edit\",\"title\":\"t\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\",\"mode_id\":\"\"}]}",
         // a change by nobody known, by the owner without the device, by a reset with one
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"service\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",

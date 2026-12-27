@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
@@ -91,6 +92,29 @@ class JsonSessionStoreTest {
         Files.writeString(file, "{\"version\":1,\"sessions\":[" + ENTRY + "]}");
 
         assertThat(store.load()).singleElement().extracting(SessionEntry::mode).isNull();
+    }
+
+    @Test
+    @Tag("SES-1")
+    @Tag("SES-37")
+    @Tag("SES-38")
+    void theNameOfTheOwnerAndThePinComeBack() throws IOException {
+        SessionEntry plain = entry("one", null, SessionState.IDLE);
+        SessionEntry changed = plain.withOwnerTitle("Release notes").withPinned(true);
+
+        store.save(List.of(changed, changed.withPinned(false), plain));
+
+        assertThat(Files.readString(file)).containsOnlyOnce("\"pinned\":true").doesNotContain("\"pinned\":false")
+                .contains("\"title\":\"hello world\"", "\"owner_title\":\"Release notes\"");
+        assertThat(JsonSessionStore.in(directory).load())
+                .containsExactly(changed, changed.withPinned(false), plain)
+                .extracting(SessionEntry::shownTitle, SessionEntry::isPinned)
+                .containsExactly(tuple("Release notes", true), tuple("Release notes", false),
+                        tuple("hello world", false));
+        // Kept through every other change of the entry.
+        assertThat(changed.withState(SessionState.WAITING).withTurnAt(LAST_TURN.plusSeconds(1)).withExternalId("x")
+                .withMode(new ChosenMode("ask", null, LAST_TURN)))
+                .returns("Release notes", SessionEntry::ownerTitle).returns(true, SessionEntry::isPinned);
     }
 
     @Test

@@ -1085,6 +1085,7 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `mode_changes_too_often` | the limit of changes of the mode of a chat |
 | `mode_not_saved` | the mode of the chat could not be written |
 | `new_chat_mode_not_saved` | the mode of new chats could not be written |
+| `chat_not_saved` | the name of the chat, or that it is pinned, could not be written |
 | `device_unpaired` | the device was unpaired meanwhile |
 | `folder_changed` | what is trusted is not what the folder holds now |
 | `folder_replaced` | the working folder became another one while it was read |
@@ -1118,4 +1119,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-60`–`UI-65`, and what `UI-21` and `UI-39` say of them | The list has no menu, no pinned chats and no archive. The codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |
+| `UI-60`–`UI-65`, and what `UI-21` and `UI-39` say of them | The list has no menu, no pinned chats and no archive. The other codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |

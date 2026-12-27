@@ -182,4 +182,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-2` for the names, the archive and the deletion of a chat | A chat cannot be renamed, archived or deleted yet. | #114 |
+| `LOG-2` for the archive and the deletion of a chat | A chat cannot be archived or deleted yet. | #114 |

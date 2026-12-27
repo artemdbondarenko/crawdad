@@ -12,6 +12,7 @@ function chat(id: string, lastTurn: string, more: Partial<SessionSummary> = {}):
     last_turn_at: at(lastTurn),
     state: "idle",
     mode_id: "ask",
+    pinned: false,
     ...more,
   };
 }

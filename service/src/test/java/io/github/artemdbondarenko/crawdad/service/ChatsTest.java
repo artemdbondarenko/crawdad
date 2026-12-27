@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
@@ -28,6 +29,8 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPa
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionModeSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpen;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionPinSet;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionRename;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
@@ -67,6 +70,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -798,6 +802,204 @@ class ChatsTest {
         assertThat(laptop.list()).hasSize(2).extracting(SessionSummary::modeId).containsOnly("ask");
     }
 
+    /** {@code S-SES-14}. */
+    @Test
+    @Tag("SES-20")
+    @Tag("SES-23")
+    @Tag("SES-37")
+    @Tag("SES-38")
+    void aNameAndAPinReachEveryoneAndOutliveARestart() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello world");
+        laptop.idle(one);
+        Client phone = connect("phone");
+
+        // The phone does not have the chat open.
+        phone.send(new SessionRename(one, "Release notes"));
+        phone.send(new SessionPinSet(one, true));
+
+        for (Client client : List.of(laptop, phone)) {
+            assertThat(client.next(SessionChanged.class).summary()).returns("Release notes", SessionSummary::title)
+                    .returns(false, SessionSummary::pinned);
+            assertThat(client.next(SessionChanged.class).summary()).returns("Release notes", SessionSummary::title)
+                    .returns(true, SessionSummary::pinned);
+        }
+        restart(A);
+        laptop = connect("laptop");
+        assertThat(laptop.list()).singleElement().returns("Release notes", SessionSummary::title)
+                .returns(true, SessionSummary::pinned);
+        laptop.send(new SessionPinSet(one, false));
+        assertThat(laptop.next(SessionChanged.class).summary().pinned()).isFalse();
+    }
+
+    @Test
+    @Tag("SES-37")
+    @Tag("SES-38")
+    void aChatIsRenamedAndPinnedWhileItIsWaiting() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+
+        laptop.send(new SessionRename(one, "Release notes"));
+        laptop.send(new SessionPinSet(one, true));
+        laptop.answer(one, request, "allow");
+        laptop.idle(one);
+
+        assertThat(laptop.list()).singleElement().returns("Release notes", SessionSummary::title)
+                .returns(true, SessionSummary::pinned).returns("idle", SessionSummary::state);
+    }
+
+    @Test
+    @Tag("SES-45")
+    @Tag("SES-24")
+    void whatIsSoAlreadyIsNeitherWrittenNorSent() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        // Every write of the registry would fail.
+        Files.move(data.data(), temp.resolve("moved"));
+
+        laptop.send(new SessionRename(one, "hello"));
+        laptop.send(new SessionPinSet(one, false));
+
+        assertThat(laptop.received).isEmpty();
+        assertThat(agent.renamed).isEmpty();
+        laptop.send(new SessionRename("nowhere", "x"));
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.UNKNOWN_CHAT);
+    }
+
+    @Test
+    @Tag("SES-45")
+    void aChangeThatCannotBeSavedLeavesTheChatAsItWas() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        Files.move(data.data(), temp.resolve("moved"));
+
+        laptop.send(new SessionRename(one, "Release notes"));
+        laptop.send(new SessionPinSet(one, true));
+
+        ProtocolMessage.Error refused = new ProtocolMessage.Error(one, ErrorCode.CHAT_NOT_SAVED,
+                "The change of the chat could not be saved");
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(refused);
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(refused);
+        assertThat(laptop.list()).singleElement().returns("hello", SessionSummary::title)
+                .returns(false, SessionSummary::pinned);
+        assertThat(agent.renamed).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-45")
+    void aRevokedDeviceRenamesAndPinsNothing() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        Client phone = connect("phone");
+        phone.connection.revoke();
+
+        phone.send(new SessionRename(one, "mine now"));
+        phone.send(new SessionPinSet(one, true));
+
+        assertThat(laptop.received).isEmpty();
+        assertThat(laptop.list()).singleElement().returns("hello", SessionSummary::title)
+                .returns(false, SessionSummary::pinned);
+    }
+
+    @Test
+    @Tag("SES-40")
+    void theAgentIsToldTheNameAndToldAgainWhenItsSessionIsAnotherOne() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+
+        laptop.send(new SessionRename(one, "Release notes"));
+        await(() -> agent.renamed.size() == 1);
+        laptop.send(new SessionPinSet(one, true));
+        laptop.connection.end();
+        laptop = connect("laptop");
+        laptop.open(one);
+        // Resumed: the agent has the name already.
+        laptop.send(new UserMessage(one, "again", "ask"));
+        laptop.idle(one);
+        laptop.connection.end();
+        laptop = connect("laptop");
+        laptop.open(one);
+        agent.gone = true;
+        laptop.send(new UserMessage(one, "once more", "ask"));
+        laptop.idle(one);
+        await(() -> agent.renamed.size() == 2);
+
+        assertThat(agent.renamed).containsExactly("external-1 Release notes", "external-2 Release notes");
+    }
+
+    @Test
+    @Tag("SES-40")
+    void aNameGivenBeforeTheAgentHasASessionIsPassedOnThen() throws Exception {
+        agent.resumes = true;
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileStarting = () -> {
+            starting.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        assertThat(starting.await(5, TimeUnit.SECONDS)).isTrue();
+
+        laptop.send(new SessionRename(one, "Release notes"));
+        assertThat(agent.renamed).isEmpty();
+        release.countDown();
+        laptop.idle(one);
+
+        await(() -> agent.renamed.size() == 1);
+        assertThat(agent.renamed).containsExactly("external-1 Release notes");
+    }
+
+    @Test
+    @Tag("SES-40")
+    @Tag("SES-26")
+    @Tag("LOG-2")
+    void whatTheAgentSaysOfANameChangesNothingAndTheLogHoldsNoName() throws Exception {
+        agent.resumes = true;
+        String[] chat = new String[1];
+        List<String> logged = logged(() -> {
+            Client laptop = connect("laptop");
+            chat[0] = laptop.newChat("hello");
+            laptop.idle(chat[0]);
+            agent.renaming = () -> ChangeOutcome.FAILED;
+            laptop.send(new SessionRename(chat[0], "secret one"));
+            await(() -> agent.renamed.size() == 1);
+            agent.renaming = () -> {
+                throw new IllegalStateException("secret external-1");
+            };
+            laptop.send(new SessionRename(chat[0], "secret two"));
+            await(() -> agent.renamed.size() == 2);
+            agent.renaming = () -> ChangeOutcome.UNSUPPORTED;
+            laptop.send(new SessionRename(chat[0], "secret three"));
+            await(() -> agent.renamed.size() == 3);
+            laptop.send(new SessionPinSet(chat[0], true));
+            laptop.send(new SessionPinSet(chat[0], false));
+            for (Thread thread : threads) {
+                assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+            }
+            assertThat(laptop.list()).extracting(SessionSummary::title).containsExactly("secret three");
+            assertThat(laptop.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+        });
+
+        String renamed = "Chat " + chat[0] + " is renamed on laptop";
+        String failed = "The agent could not rename its record of chat " + chat[0];
+        assertThat(logged).containsExactlyInAnyOrder("A chat is created: " + chat[0],
+                "A new session is started for chat " + chat[0], renamed, failed, renamed, failed, renamed,
+                "Chat " + chat[0] + " is pinned on laptop", "Chat " + chat[0] + " is unpinned on laptop");
+    }
+
     /** {@code S-SES-13}. */
     @Test
     @Tag("SES-28")
@@ -1416,6 +1618,7 @@ class ChatsTest {
         private final List<String> ended = new CopyOnWriteArrayList<>();
         private final List<String> answers = new CopyOnWriteArrayList<>();
         private final List<String> texts = new CopyOnWriteArrayList<>();
+        private final List<String> renamed = new CopyOnWriteArrayList<>();
         private final BlockingQueue<String> wake = new LinkedBlockingQueue<>();
         private volatile List<Mode> modes = fake.modes();
         private volatile boolean resumes;
@@ -1423,6 +1626,7 @@ class ChatsTest {
         private volatile boolean gone;
         private volatile Consumer<Consumer<AgentEvent>> script;
         private volatile Runnable whileStarting = () -> {};
+        private volatile Supplier<ChangeOutcome> renaming = () -> ChangeOutcome.DONE;
 
         void waitForAWord() {
             try {
@@ -1457,6 +1661,12 @@ class ChatsTest {
                 throw new SessionGoneException("gone");
             }
             return fake.startSession(modeId).id();
+        }
+
+        @Override
+        public ChangeOutcome renameSession(String externalId, String title) {
+            renamed.add(externalId + " " + title);
+            return renaming.get();
         }
 
         @Override

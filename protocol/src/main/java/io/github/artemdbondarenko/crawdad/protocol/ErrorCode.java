@@ -52,6 +52,8 @@ public enum ErrorCode {
     MODE_NOT_SAVED,
     /** The mode of new chats could not be written. */
     NEW_CHAT_MODE_NOT_SAVED,
+    /** The name of the chat, or that it is pinned, could not be written. */
+    CHAT_NOT_SAVED,
     /** The device was unpaired meanwhile. */
     DEVICE_UNPAIRED,
     /** What is trusted is not what the folder holds now. */

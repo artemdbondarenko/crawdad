@@ -94,8 +94,8 @@ class ProtocolCodecTest {
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[]}",
         // a summary with the adapter's id of the session, a time as a number, or of another chat
         "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"external_id\":\"x\"}}",
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":1765533600,\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\"}}",
-        "{\"type\":\"session.opened\",\"session_id\":\"s2\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\"}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":1765533600,\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false}}",
+        "{\"type\":\"session.opened\",\"session_id\":\"s2\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false}}",
         // entries of no or an unknown kind, an answer without end, a request without outcome
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"text\":\"hi\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"song\"}],\"before\":null}",

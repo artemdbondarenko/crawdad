@@ -73,6 +73,7 @@ const chat = (id: string, hour: number, more: Partial<SessionSummary> = {}): Ses
   last_turn_at: `2026-12-19T0${hour}:30:00Z`,
   state: "idle",
   mode_id: "ask",
+  pinned: false,
   ...more,
 });
 

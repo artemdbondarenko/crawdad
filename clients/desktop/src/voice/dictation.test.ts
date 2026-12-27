@@ -439,6 +439,7 @@ describe("the signs that the microphone is on", () => {
     last_turn_at: "2026-12-19T01:30:00Z",
     state: "answering",
     mode_id: "ask",
+    pinned: false,
   });
   const listening = () =>
     [...root.querySelectorAll('[data-role="chat-listening"]')].map(

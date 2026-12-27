@@ -329,6 +329,16 @@ public final class Chats {
         with(client, sessionId, chat -> chat.setMode(client, modeId));
     }
 
+    /** Gives the chat a name; the connection need not have it open ({@code SES-23}). */
+    public void rename(ChatClient client, String sessionId, String title) {
+        with(client, sessionId, chat -> chat.rename(client, title));
+    }
+
+    /** Pins the chat or unpins it; the connection need not have it open ({@code SES-23}). */
+    public void pin(ChatClient client, String sessionId, boolean pinned) {
+        with(client, sessionId, chat -> chat.pin(client, pinned));
+    }
+
     private void with(ChatClient client, String sessionId, Consumer<Chat> action) {
         Chat chat;
         synchronized (chats) {
