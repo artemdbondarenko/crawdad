@@ -37,6 +37,7 @@ function page(
     renameChat: yes,
     pinChat: yes,
     archiveChat: yes,
+    deleteChat: yes,
     openChat: yes,
     loadOlder: yes,
     answer: yes,

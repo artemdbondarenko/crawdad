@@ -18,6 +18,8 @@ import type {
   ServiceReady,
   SessionArchiveSet,
   SessionClose,
+  SessionDelete,
+  SessionDeleted,
   SessionHistory,
   SessionHistoryPage,
   SessionList,
@@ -161,7 +163,7 @@ export type ConversationEntry =
   | { kind: "error"; error: ServiceError }
   /** What the client found itself. */
   | { kind: "error"; problem: ClientProblem }
-  | { kind: "notice"; notice: NoteEntry["note"] | "elsewhere" }
+  | { kind: "notice"; notice: NoteEntry["note"] | "elsewhere" | "deleted" }
   | ModeNotice;
 
 /** An `error` of the service (`MSG-10`): the page has its own text for a code it knows (`LANG-12`). */
@@ -265,6 +267,8 @@ export interface Conversation {
   trust?: TrustQuestion;
   /** The last text the service gave back, such as when the trust was lost; `id` tells two of them apart. */
   returned?: { id: number; text: string };
+  /** The chat that was shown was deleted, and this empty one is in its place: what was typed stays (`UI-65`). */
+  afterDeleted?: true;
   /** The timeline goes on above the first entry; `loadOlder()` brings the next page (`UI-25`). */
   hasOlder?: true;
   /** The version of the Markdown of answers, as the last `service.ready` said; absent before it (`MD-19`). */
@@ -318,6 +322,11 @@ const LIST_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   "chat_not_saved",
   "chat_archived",
   "chat_busy",
+  "chat_changed",
+  "agent_record_busy",
+  "agent_delete_failed",
+  "agent_delete_unknown",
+  "chat_not_deleted",
 ]);
 
 /** What the client knows of the chat it shows. */
@@ -351,6 +360,8 @@ class ChatView {
   /** A change of the mode the service has not confirmed; `refused` once an `error` came instead. */
   modeRequest: { id: string; refused: boolean } | undefined;
   returned: Conversation["returned"];
+  /** It is in the place of a chat that was deleted. */
+  afterDeleted = false;
 }
 
 /**
@@ -380,6 +391,8 @@ export class ServiceConnection {
   private readonly leftDrafts = new Set<string>();
   /** Every `session.open` the service has not answered, in order, with the view that waits for it. */
   private opens: Array<{ sessionId: string; view: ChatView }> = [];
+  /** The chats this device has asked to delete and has no answer about yet. */
+  private readonly deletions = new Set<string>();
   private returnedTexts = 0;
   private state: ConnectionState = "connecting";
   /** What `service.ready` said (`MSG-3`). */
@@ -444,6 +457,7 @@ export class ServiceConnection {
       };
     }
     if (this.chat.returned) conversation.returned = this.chat.returned;
+    if (this.chat.afterDeleted) conversation.afterDeleted = true;
     if (this.markdownVersion !== undefined) conversation.markdownVersion = this.markdownVersion;
     if (this.pairingRequest) conversation.pairingRequest = { ...this.pairingRequest };
     if (this.pairingNotice) conversation.pairingNotice = { ...this.pairingNotice };
@@ -472,7 +486,7 @@ export class ServiceConnection {
   openChat(sessionId: string): boolean {
     const summary = this.chats.find(sessionId);
     if (this.state !== "connected" || !summary || sessionId === this.chat.sessionId) return false;
-    this.chats.forgetFailure();
+    this.chats.forgetOutcome();
     this.leaveChat();
     this.chat.sessionId = sessionId;
     this.chat.summary = summary;
@@ -515,9 +529,27 @@ export class ServiceConnection {
     return this.changeChat(message);
   }
 
-  private changeChat(message: SessionRename | SessionPinSet | SessionArchiveSet): boolean {
+  /**
+   * Asks the service to delete a chat, as with `renameChat`; the owner has confirmed it (`UI-63`). `chat` is what the
+   * question was asked for: the service deletes nothing when a turn has started since.
+   */
+  deleteChat(chat: SessionSummary): boolean {
+    const message: SessionDelete = {
+      type: "session.delete",
+      session_id: chat.session_id,
+      state: chat.state,
+      last_turn_at: chat.last_turn_at,
+    };
+    if (!this.changeChat(message)) return false;
+    this.deletions.add(chat.session_id);
+    return true;
+  }
+
+  private changeChat(
+    message: SessionRename | SessionPinSet | SessionArchiveSet | SessionDelete,
+  ): boolean {
     if (this.state !== "connected") return false;
-    this.chats.forgetFailure();
+    this.chats.forgetOutcome();
     this.socket?.send(JSON.stringify(message));
     return true;
   }
@@ -776,6 +808,7 @@ export class ServiceConnection {
       this.chat.draftId = undefined;
     }
     this.leftDrafts.clear();
+    this.deletions.clear();
     this.opens = [];
     this.chat.unanswered = undefined;
     this.chat.opening = false;
@@ -845,6 +878,9 @@ export class ServiceConnection {
         this.chats.update(message.summary);
         if (!this.ofShownChat(message.summary)) return;
         this.summaryChanged(message.summary);
+        break;
+      case "session.deleted":
+        if (!this.deleted(message)) return;
         break;
       case "session.busy":
         if (message.session_id !== this.chat.sessionId) return;
@@ -916,8 +952,9 @@ export class ServiceConnection {
         };
         break;
       case "error": {
-        if (message.session_id !== undefined && LIST_CODES.has(message.code)) {
+        if (message.session_id !== undefined && this.isOfList(message.session_id, message.code)) {
           // It ends no answer and refuses no text, also in the chat that is shown.
+          this.deletions.delete(message.session_id);
           this.chats.failed(message.session_id, serviceError(message));
           return;
         }
@@ -943,6 +980,13 @@ export class ServiceConnection {
         if (message.draft_id !== undefined) this.leftDrafts.delete(message.draft_id);
         if (message.session_id !== undefined) {
           if (message.session_id !== this.chat.sessionId) return;
+          if (message.code === "unknown_chat" && this.chat.unconfirmed) {
+            // Deleted while there was no connection, or before the list told of it.
+            this.chats.remove(message.session_id);
+            this.leaveDeleted(message.session_id);
+            break;
+          }
+          if (message.code === "chat_deleting") this.takeBackText();
           if (this.chat.opening) {
             // Without its timeline the chat stays as it was shown; one the service does not have is left.
             if (this.chat.unconfirmed) {
@@ -972,6 +1016,40 @@ export class ServiceConnection {
         return;
     }
     this.changed();
+  }
+
+  /** Whether an error is said at the list and not in the conversation. */
+  private isOfList(sessionId: string, code: ErrorCode): boolean {
+    // This one also refuses a text and a change of the mode, which are of the conversation.
+    if (code !== "chat_deleting") return LIST_CODES.has(code);
+    const { chat } = this;
+    return (
+      sessionId !== chat.sessionId ||
+      (chat.unanswered === undefined && chat.modeRequest === undefined)
+    );
+  }
+
+  /** A chat is deleted, by this device or another (`UI-65`); false when it is not the one that is shown. */
+  private deleted({ session_id: id, agent_record_left: left }: SessionDeleted): boolean {
+    this.chats.remove(id, this.deletions.delete(id) && left);
+    if (id !== this.chat.sessionId) {
+      this.opens = this.opens.filter((open) => open.sessionId !== id);
+      return false;
+    }
+    this.leaveDeleted(id);
+    return true;
+  }
+
+  /** An empty chat takes the place of the one that is shown and is not there any more. */
+  private leaveDeleted(sessionId: string): void {
+    this.opens = this.opens.filter((open) => open.sessionId !== sessionId);
+    this.takeBackText();
+    const { returned } = this.chat;
+    this.chat = new ChatView();
+    this.chat.returned = returned;
+    this.chat.afterDeleted = true;
+    this.chat.entries.push({ kind: "notice", notice: "deleted" });
+    this.visit++;
   }
 
   private ready(message: ServiceReady): void {

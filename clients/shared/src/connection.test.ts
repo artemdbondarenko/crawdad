@@ -690,7 +690,7 @@ describe("ServiceConnection with device keys", () => {
     });
   });
 
-  it("UI-5: a chat the service does not have any more is left, and the next text starts another", async () => {
+  it("UI-5, UI-65: a chat the service does not have any more is left, and the next text starts another", async () => {
     const { socket, timers, connection } = await connected();
     connection.send("hi");
     socket.drop();
@@ -711,10 +711,9 @@ describe("ServiceConnection with device keys", () => {
       message: "Unknown session: s1",
     });
 
-    expect(connection.conversation.entries).toEqual([
-      { kind: "user", text: "hi" },
-      { kind: "error", error: { code: "unknown_chat", message: "Unknown session: s1" } },
-    ]);
+    expect(connection.conversation.entries).toEqual([{ kind: "notice", notice: "deleted" }]);
+    expect(connection.conversation.afterDeleted).toBe(true);
+    expect(connection.chats.find("s1")).toBeUndefined();
     connection.send("again");
     expect(socket.sent.at(-1)).toMatchObject({ type: "user.message", draft_id: "draft-2" });
   });
@@ -2086,6 +2085,7 @@ describe("several chats", () => {
 
     refused("s1", "chat_not_saved");
     expect(connection.chats.list.failure).toEqual({
+      sessionId: "s1",
       title: connection.chats.find("s1")?.title,
       error: { code: "chat_not_saved", message: "no" },
     });
@@ -2096,6 +2096,105 @@ describe("several chats", () => {
     expect(connection.chats.list.failure?.title).toBe("s2");
     connection.openChat("s2");
     expect(connection.chats.list.failure).toBeUndefined();
+  });
+
+  const deleted = (id: string, left = false): ProtocolMessage => ({
+    type: "session.deleted",
+    session_id: id,
+    agent_record_left: left,
+  });
+  const deleting = (id: string): ProtocolMessage => ({
+    type: "error",
+    session_id: id,
+    code: "chat_deleting",
+    message: "no",
+  });
+
+  it("UI-63, UI-64: deletes what the question was asked for; only who asked is told of a record left", async () => {
+    const { socket, connection } = await two();
+    const s2 = of("s2", "waiting");
+    expect(connection.deleteChat(s2)).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({
+      type: "session.delete",
+      session_id: "s2",
+      state: "waiting",
+      last_turn_at: s2.last_turn_at,
+    });
+    const before = connection.conversation;
+    socket.receive(deleted("s2", true));
+    expect(connection.chats.find("s2")).toBeUndefined();
+    expect(connection.chats.list.recordLeft).toBe("s2");
+    expect(connection.conversation).toEqual(before);
+
+    socket.receive(changed(of("s3")));
+    connection.pinChat("s3", true);
+    expect(connection.chats.list).not.toHaveProperty("recordLeft");
+    // Another device deleted it.
+    socket.receive(deleted("s3", true));
+    expect(connection.chats.list).not.toHaveProperty("recordLeft");
+    socket.drop();
+    expect(connection.deleteChat(s2)).toBe(false);
+  });
+
+  it("UI-65: a chat that is deleted while it is shown is left for an empty one that says so", async () => {
+    const { socket, connection } = await two();
+    const { visit } = connection.conversation;
+    const sent = socket.sent.length;
+    socket.receive(deleted("s1"));
+    expect(connection.conversation).toMatchObject({
+      entries: [{ kind: "notice", notice: "deleted" }],
+      visit: visit + 1,
+      afterDeleted: true,
+      canSend: true,
+    });
+    expect(connection.chats.list).not.toHaveProperty("current");
+    // There is nothing to close.
+    expect(socket.sent).toHaveLength(sent);
+    connection.send("on");
+    expect(socket.sent.at(-1)).toMatchObject({ type: "user.message", text: "on" });
+    expect(socket.sent.at(-1)).toHaveProperty("draft_id");
+    connection.newChat();
+    expect(connection.conversation).not.toHaveProperty("afterDeleted");
+  });
+
+  it("UI-65: a text the service had not begun to answer comes back when the chat is deleted", async () => {
+    const { socket, connection } = await two();
+    connection.send("lost?");
+    socket.receive(deleted("s1"));
+    expect(connection.conversation.returned?.text).toBe("lost?");
+    expect(connection.conversation.entries).toEqual([{ kind: "notice", notice: "deleted" }]);
+  });
+
+  it("UI-65: a chat that is deleted while it is being opened is left too", async () => {
+    const { socket, connection } = await two();
+    connection.openChat("s2");
+    socket.receive(deleted("s2"));
+    socket.receive({ type: "error", session_id: "s2", code: "unknown_chat", message: "no" });
+    expect(connection.conversation.entries).toEqual([{ kind: "notice", notice: "deleted" }]);
+    connection.openChat("s1");
+    socket.receive(opened(of("s1")));
+    socket.receive(pageOf("s1", [user("here")]));
+    expect(texts(connection)).toEqual(["here"]);
+  });
+
+  it("UI-64: chat_deleting is of the conversation for a text or a mode, else of the list", async () => {
+    const { socket, connection } = await two();
+    socket.receive(deleting("s2"));
+    expect(connection.chats.list.failure?.sessionId).toBe("s2");
+    connection.pinChat("s1", true);
+    socket.receive(deleting("s1"));
+    expect(connection.chats.list.failure?.sessionId).toBe("s1");
+
+    connection.chats.forgetOutcome();
+    connection.send("too late");
+    socket.receive(deleting("s1"));
+    expect(connection.chats.list).not.toHaveProperty("failure");
+    expect(connection.conversation.returned?.text).toBe("too late");
+    expect(connection.conversation.entries.at(-1)).toEqual({
+      kind: "error",
+      error: { code: "chat_deleting", message: "no" },
+    });
+    expect(connection.conversation.canSend).toBe(true);
   });
 
   it("UI-22: a chat that is answering takes no text and can be stopped", async () => {
@@ -2195,7 +2294,9 @@ describe("several chats", () => {
       message: "Unknown session: s2",
     });
     expect(connection.chats.list).not.toHaveProperty("current");
+    expect(connection.openChat("s2")).toBe(false);
 
+    socket.receive(changed(of("s2")));
     connection.openChat("s2");
     socket.receive(opened(of("s2")));
     socket.receive(pageOf("s2", [user("back")]));

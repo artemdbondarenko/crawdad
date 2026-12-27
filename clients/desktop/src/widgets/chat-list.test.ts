@@ -49,6 +49,10 @@ class FakeConnection implements ChatConnection {
     this.changes.push(["archive", sessionId, archived]);
     return true;
   }
+  deleteChat({ session_id, state, last_turn_at }: SessionSummary): boolean {
+    this.changes.push(["delete", session_id, `${state} ${last_turn_at}`]);
+    return true;
+  }
   newChat(): boolean {
     return true;
   }
@@ -272,7 +276,7 @@ describe("the menu of a chat", () => {
     expect(more("a").getAttribute("aria-label")).toBe("Actions for the chat Chat a");
     expect(more("a").getAttribute("aria-haspopup")).toBe("menu");
     more("a").click();
-    expect(words()).toEqual(["Rename", "Pin", "Archive"]);
+    expect(words()).toEqual(["Rename", "Pin", "Archive", "Delete…"]);
     expect(menus()[0]?.parentElement).toBe(row("a"));
     expect(more("a").getAttribute("aria-expanded")).toBe("true");
     more("a").click();
@@ -283,7 +287,7 @@ describe("the menu of a chat", () => {
     const click = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     role("chat-title", row("b")).dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
-    expect(words()).toEqual(["Rename", "Unpin", "Archive"]);
+    expect(words()).toEqual(["Rename", "Unpin", "Archive", "Delete…"]);
     expect(menus()[0]?.parentElement).toBe(row("b"));
     // Only one at a time.
     more("a").click();
@@ -316,20 +320,22 @@ describe("the menu of a chat", () => {
     press("ArrowDown");
     expect(document.activeElement).toBe(entry("Archive"));
     press("ArrowDown");
+    expect(document.activeElement).toBe(entry("Delete…"));
+    press("ArrowDown");
     expect(document.activeElement).toBe(entry("Rename"));
     press("ArrowUp");
-    expect(document.activeElement).toBe(entry("Archive"));
+    expect(document.activeElement).toBe(entry("Delete…"));
     press("Home");
     expect(document.activeElement).toBe(entry("Rename"));
     press("End");
-    expect(document.activeElement).toBe(entry("Archive"));
+    expect(document.activeElement).toBe(entry("Delete…"));
     press("Escape");
     expect(menus()).toEqual([]);
     expect(document.activeElement).toBe(more("a"));
 
     more("a").click();
     press("ArrowUp");
-    expect(document.activeElement).toBe(entry("Archive"));
+    expect(document.activeElement).toBe(entry("Delete…"));
     expect(press("Tab").defaultPrevented).toBe(false);
     expect(menus()).toEqual([]);
   });
@@ -433,14 +439,14 @@ describe("the menu of a chat", () => {
     it("UI-60: Archive and Unarchive send what is chosen; an archived chat has no Pin", () => {
       more("a").click();
       pause();
-      expect(words()).toEqual(["Rename", "Pin", "Archive"]);
+      expect(words()).toEqual(["Rename", "Pin", "Archive", "Delete…"]);
       entry("Archive").click();
 
       connection.chats.update(chat("a", 1, { archived: true }));
       toggle().click();
       role("chat-more", archived()).click();
       pause();
-      expect(words()).toEqual(["Rename", "Unarchive"]);
+      expect(words()).toEqual(["Rename", "Unarchive", "Delete…"]);
       entry("Unarchive").click();
       expect(connection.changes).toEqual([
         ["archive", "a", true],
@@ -457,12 +463,15 @@ describe("the menu of a chat", () => {
       more("a").click();
       pause();
       expect(entry("Archive").disabled).toBe(true);
-      press("End");
+      press("ArrowDown");
+      press("ArrowDown");
       expect(document.activeElement).toBe(entry("Pin"));
+      press("ArrowDown");
+      expect(document.activeElement).toBe(entry("Delete…"));
 
       connection.chats.update(chat("a", 1));
       expect(entry("Archive").disabled).toBe(false);
-      press("End");
+      press("ArrowUp");
       expect(document.activeElement).toBe(entry("Archive"));
       // It can be chosen since now, so it is held like one that has just appeared (UI-39).
       entry("Archive").click();
@@ -509,6 +518,139 @@ describe("the menu of a chat", () => {
       expect(inList()).toEqual(["Chat c", "Chat b"]);
       expect(inArchive()).toEqual(["Chat a"]);
       expect(document.activeElement).toBe(toggle());
+    });
+  });
+
+  describe("deleting", () => {
+    const { showModal, close } = HTMLDialogElement.prototype;
+    beforeEach(() => {
+      // Not in jsdom; like a browser, it gives the focus to the button that asks for it.
+      HTMLDialogElement.prototype.showModal = function () {
+        this.open = true;
+        this.querySelector<HTMLElement>("[autofocus]")?.focus();
+      };
+      HTMLDialogElement.prototype.close = function () {
+        if (!this.open) return;
+        this.open = false;
+        this.dispatchEvent(new Event("close"));
+      };
+    });
+    afterEach(() => {
+      HTMLDialogElement.prototype.showModal = showModal;
+      HTMLDialogElement.prototype.close = close;
+    });
+    const question = () => root.querySelector<HTMLDialogElement>('[data-role="chat-delete"]');
+    const lines = () => [...(question()?.children ?? [])].slice(0, -1).map((p) => p.textContent);
+    const ask = (id: string) => {
+      more(id).click();
+      pause();
+      entry("Delete…").click();
+    };
+    const AGENT =
+      "The agent deletes its own record of the chat too, if it can, with whatever was done in it outside Crawdad.";
+
+    it("UI-63: asks first, with the title as text, and Cancel and Esc send nothing", () => {
+      connection.chats.update(chat("a", 1, { title: "<b>a</b>" }));
+      const button = role("chat-more", role("chat-list").lastElementChild as HTMLElement);
+      button.click();
+      pause();
+      expect(entry("Delete…").hasAttribute("data-apart")).toBe(true);
+      entry("Delete…").click();
+      expect(lines()).toEqual(['Delete "<b>a</b>"?', "This cannot be undone.", AGENT]);
+      expect(question()?.querySelector("b")).toBeNull();
+      expect(document.activeElement).toBe(role("chat-delete-no"));
+      role("chat-delete-no").click();
+      expect(question()).toBeNull();
+
+      button.click();
+      pause();
+      entry("Delete…").click();
+      // What a browser does on Esc.
+      question()?.close();
+      expect(question()).toBeNull();
+      expect(connection.changes).toEqual([]);
+    });
+
+    it("UI-39, UI-63: Delete does nothing at first, then sends what the question was asked for", () => {
+      connection.chats.update(chat("a", 1, { state: "waiting" }));
+      ask("a");
+      expect(lines()[2]).toBe("The answer under way is stopped, and an open request is declined.");
+      role("chat-delete-yes").click();
+      expect(connection.changes).toEqual([]);
+
+      // The question stays about the chat as the owner was shown it.
+      connection.chats.update(chat("a", 3));
+      pause();
+      role("chat-delete-yes").click();
+      expect(connection.changes).toEqual([["delete", "a", "waiting 2026-12-19T01:30:00Z"]]);
+      expect(question()).toBeNull();
+
+      ask("b");
+      role("chat-delete-yes").click();
+      expect(connection.changes).toHaveLength(1);
+    });
+
+    it("UI-63: asks again when the chat went on, and says so", () => {
+      ask("a");
+      pause();
+      role("chat-delete-yes").click();
+      connection.chats.update(chat("a", 5, { state: "answering" }));
+      connection.chats.failed("a", { code: "chat_changed", message: "changed" });
+      expect(role("chats-failure").hidden).toBe(true);
+      expect(lines()).toEqual([
+        'Delete "Chat a"?',
+        expect.stringContaining("since"),
+        "This cannot be undone.",
+        "The answer under way is stopped, and an open request is declined.",
+        AGENT,
+      ]);
+      role("chat-delete-yes").click();
+      expect(connection.changes).toHaveLength(1);
+      pause();
+      role("chat-delete-yes").click();
+      expect(connection.changes[1]).toEqual(["delete", "a", "answering 2026-12-19T05:30:00Z"]);
+      // Said once: another change of the list does not ask anew.
+      connection.chats.update(chat("b", 6));
+      expect(question()).toBeNull();
+    });
+
+    it("UI-63: the question goes when its chat is deleted elsewhere or the connection is lost", () => {
+      ask("a");
+      connection.chats.remove("b");
+      expect(question()).not.toBeNull();
+      connection.chats.remove("a");
+      expect(question()).toBeNull();
+
+      connection.chats.update(chat("c", 1));
+      ask("c");
+      connection.change({ state: "lost" });
+      expect(question()).toBeNull();
+    });
+
+    it.each([
+      "agent_record_busy",
+      "agent_delete_failed",
+      "agent_delete_unknown",
+      "chat_not_deleted",
+      "chat_deleting",
+    ] as const)("UI-64: says at the list why a chat was not deleted: %s", (code) => {
+      connection.chats.failed("a", { code, message: "in English" });
+      const words = role("chats-failure").textContent;
+      expect(words).toMatch(/^Chat a: ./);
+      expect(words).not.toContain("in English");
+      expect(question()).toBeNull();
+    });
+
+    it("UI-64: says that the agent keeps its record, until the owner goes on", () => {
+      connection.chats.update(chat("a", 1, { title: "<i>a</i>" }));
+      connection.chats.remove("a", true);
+      const said = role("chat-record-left");
+      expect(said.textContent).toBe(
+        "<i>a</i>: deleted in Crawdad. The agent still has its own record of it.",
+      );
+      expect(said.querySelector("i")).toBeNull();
+      connection.chats.forgetOutcome();
+      expect(said.childNodes).toHaveLength(0);
     });
   });
 
@@ -583,7 +725,7 @@ describe("the menu of a chat", () => {
     expect(failure.textContent).toBe("Chat a: The change of the chat could not be saved.");
     connection.chats.failed("gone", { code: "chat_not_saved", message: "disk" });
     expect(failure.textContent).toBe("The change of the chat could not be saved.");
-    connection.chats.forgetFailure();
+    connection.chats.forgetOutcome();
     expect(failure.hidden).toBe(true);
     expect(failure.textContent).toBe("");
   });

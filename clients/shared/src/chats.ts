@@ -20,10 +20,13 @@ export interface ChatList {
   current?: string;
   /** The last change of a chat of the list that failed (`UI-64`); absent once the owner has gone on. */
   failure?: ChatFailure;
+  /** The title of the chat this device had deleted last, when the agent keeps its record of it (`UI-64`). */
+  recordLeft?: string;
 }
 
 /** Why a chat could not be changed. */
 export interface ChatFailure {
+  sessionId: string;
   /** Absent for a chat the list does not have. */
   title?: string;
   error: ServiceError;
@@ -44,12 +47,13 @@ export class ChatRegistry {
   private chats = new Map<string, SessionSummary>();
   /** The list that is being read anew; it takes the place of `chats` with its last page. */
   private reading: Map<string, SessionSummary> | undefined;
-  /** The chats a `session.changed` told of since the reading began: it is newer than any page. */
+  /** The chats a `session.changed` or a `session.deleted` told of since the reading began: it is newer than any page. */
   private told = new Set<string>();
   private sort: ChatSort = "last_turn";
   private waitingFirst = true;
   private current: string | undefined;
   private failure: ChatFailure | undefined;
+  private recordLeft: string | undefined;
 
   /** `titles` is the order of the language of the page (`LANG-6`); the browser's own by default. */
   constructor(titles: CompareTitles = browserOrder) {
@@ -78,6 +82,7 @@ export class ChatRegistry {
     };
     if (this.current !== undefined) list.current = this.current;
     if (this.failure) list.failure = this.failure;
+    if (this.recordLeft !== undefined) list.recordLeft = this.recordLeft;
     return list;
   }
 
@@ -139,6 +144,19 @@ export class ChatRegistry {
     this.changed();
   }
 
+  /**
+   * For the connection: the service does not have the chat any more, and a page that was on its way does not bring it
+   * back (`UI-65`). `recordLeft` when the owner is to be told that the agent keeps its record of it.
+   */
+  remove(sessionId: string, recordLeft = false): void {
+    const title = this.chats.get(sessionId)?.title;
+    if (recordLeft && title !== undefined) this.recordLeft = title;
+    this.chats.delete(sessionId);
+    this.reading?.delete(sessionId);
+    this.told.add(sessionId);
+    this.changed();
+  }
+
   /** For the connection: the chat that is shown now. */
   show(sessionId: string | undefined): void {
     if (sessionId === this.current) return;
@@ -149,14 +167,15 @@ export class ChatRegistry {
   /** For the connection: a change of the chat failed. */
   failed(sessionId: string, error: ServiceError): void {
     const title = this.chats.get(sessionId)?.title;
-    this.failure = title === undefined ? { error } : { title, error };
+    this.failure = title === undefined ? { sessionId, error } : { sessionId, title, error };
     this.changed();
   }
 
-  /** For the connection: the owner has gone on, so the last failure is no longer said. */
-  forgetFailure(): void {
-    if (!this.failure) return;
+  /** For the connection: the owner has gone on, so what became of the last change is no longer said. */
+  forgetOutcome(): void {
+    if (!this.failure && this.recordLeft === undefined) return;
     this.failure = undefined;
+    this.recordLeft = undefined;
     this.changed();
   }
 

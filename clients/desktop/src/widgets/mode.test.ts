@@ -97,6 +97,9 @@ class FakeConnection implements ChatConnection {
   archiveChat(): boolean {
     return true;
   }
+  deleteChat(): boolean {
+    return true;
+  }
   newChat(): boolean {
     return true;
   }

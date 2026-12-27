@@ -54,6 +54,7 @@ class FakeConnection implements ChatConnection {
   readonly renameChat = () => true;
   readonly pinChat = () => true;
   readonly archiveChat = () => true;
+  readonly deleteChat = () => true;
   readonly newChat = () => true;
 }
 
@@ -504,6 +505,14 @@ describe("texts and marks in the field", () => {
     expect(field().value).toBe("");
     expect(marked()).toEqual([]);
     expect(said()).toBe("");
+  });
+
+  it("UI-65: the text stays when the chat it was typed in is deleted", () => {
+    field().value = "half a tho";
+    connection.change({ visit: 1, afterDeleted: true });
+    expect(field().value).toBe("half a tho");
+    connection.change({ visit: 2, afterDeleted: undefined });
+    expect(field().value).toBe("");
   });
 
   it("VOICE-6: the row of the chat carries the microphone during the recording only", async () => {

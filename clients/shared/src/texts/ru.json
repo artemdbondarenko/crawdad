@@ -60,11 +60,33 @@
   "chat.new": "Новый чат",
   "chats.answering": "Отвечает…",
   "chats.archive": "Архив ({count})",
+  "chats.delete.agent": {
+    "of": "The agent deletes its own record of the chat too, if it can, with whatever was done in it outside Crawdad.",
+    "text": "Агент тоже удалит свою запись об этом чате, если умеет, вместе со всем, что делалось в ней вне Crawdad."
+  },
+  "chats.delete.busy": {
+    "of": "The answer under way is stopped, and an open request is declined.",
+    "text": "Ответ, который сейчас идёт, будет остановлен, а открытый запрос отклонён."
+  },
+  "chats.delete.cancel": "Отмена",
+  "chats.delete.for_good": {
+    "of": "This cannot be undone.",
+    "text": "Отменить это будет нельзя."
+  },
+  "chats.delete.question": {
+    "of": "Delete \"{title}\"?",
+    "text": "Удалить «{title}»?"
+  },
+  "chats.delete.yes": {
+    "of": "Delete",
+    "text": "Удалить"
+  },
   "chats.failure": "{chat}: {reason}",
   "chats.interrupted": "Прервано",
   "chats.label": "Чаты",
   "chats.menu": "Действия с чатом «{title}»",
   "chats.menu.archive": "Убрать в архив",
+  "chats.menu.delete": "Удалить…",
   "chats.menu.pin": "Закрепить",
   "chats.menu.rename": "Переименовать",
   "chats.menu.unarchive": "Вернуть из архива",
@@ -73,6 +95,7 @@
   "chats.new_title": "Новое имя чата",
   "chats.none": "Чатов пока нет",
   "chats.pinned": "Закреплён",
+  "chats.record_left": "{chat}: чат удалён в Crawdad. Своя запись о нём у агента осталась.",
   "chats.sort.created": "Сначала новые",
   "chats.sort.last_turn": "По последнему сообщению",
   "chats.sort.title": "По названию",
@@ -353,6 +376,7 @@
   },
   "more-below": "Ниже есть ещё ↓",
   "notice.context_lost": "Агент не помнит сообщений выше.",
+  "notice.deleted": "Чат, который был здесь открыт, удалён.",
   "notice.device_revoked": "Остановлено: сопряжение устройства, с которого начат ответ, отменено.",
   "notice.elsewhere": "Этот чат открыт в другом месте. Текст не отправлен.",
   "notice.interrupted": "Ответ прервался, когда остановился сервис.",
