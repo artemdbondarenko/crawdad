@@ -386,6 +386,18 @@ public final class JsonlTimelineStore implements TimelineStore {
         Files.deleteIfExists(directory.resolve(sessionId + DRAFT_SUFFIX));
     }
 
+    @Override
+    public synchronized void delete(String sessionId) throws IOException {
+        Path file = fileOf(sessionId);
+        deleteDraft(sessionId);
+        Files.deleteIfExists(file);
+        Long size = sizes.remove(sessionId);
+        if (size != null) {
+            total -= size;
+        }
+        DataDirectory.sync(directory);
+    }
+
     /** The file of the chat; a {@code session_id} is a UUID, so it cannot name a path elsewhere. */
     private Path fileOf(String sessionId) {
         if (sessionId == null || !sessionId.equals(parsedUuid(sessionId))) {
