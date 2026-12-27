@@ -1,3 +1,4 @@
+import type { ServiceError } from "./connection";
 import type { SessionListPage, SessionSummary } from "./generated/protocol";
 
 /** How the list of chats is sorted (`UI-21`): by the last turn or the creation, newest first, or by title. */
@@ -5,13 +6,25 @@ export type ChatSort = "last_turn" | "created" | "title";
 
 /** What a client shows of the list of chats; a new object on every change. */
 export interface ChatList {
-  /** Sorted, and with the chats that wait for the owner first when `waitingFirst` is on. */
+  /**
+   * Sorted, with the pinned chats above the others, and above those the chats that wait for the owner when
+   * `waitingFirst` is on.
+   */
   chats: readonly SessionSummary[];
   sort: ChatSort;
   /** The switch **Waiting for me**. */
   waitingFirst: boolean;
   /** The chat that is shown; absent while it is an empty one (`UI-23`). */
   current?: string;
+  /** The last change of a chat of the list that failed (`UI-64`); absent once the owner has gone on. */
+  failure?: ChatFailure;
+}
+
+/** Why a chat could not be changed. */
+export interface ChatFailure {
+  /** Absent for a chat the list does not have. */
+  title?: string;
+  error: ServiceError;
 }
 
 /** The order of two titles: below zero when `a` comes first. */
@@ -34,6 +47,7 @@ export class ChatRegistry {
   private sort: ChatSort = "last_turn";
   private waitingFirst = true;
   private current: string | undefined;
+  private failure: ChatFailure | undefined;
 
   /** `titles` is the order of the language of the page (`LANG-6`); the browser's own by default. */
   constructor(titles: CompareTitles = browserOrder) {
@@ -48,10 +62,15 @@ export class ChatRegistry {
     const compare = this.compare[this.sort];
     const chats = [...this.chats.values()].sort(
       (a, b) =>
-        this.waiting(b) - this.waiting(a) || compare(a, b) || byLastTurn(a, b) || byId(a, b),
+        this.waiting(b) - this.waiting(a) ||
+        Number(b.pinned) - Number(a.pinned) ||
+        compare(a, b) ||
+        byLastTurn(a, b) ||
+        byId(a, b),
     );
     const list: ChatList = { chats, sort: this.sort, waitingFirst: this.waitingFirst };
     if (this.current !== undefined) list.current = this.current;
+    if (this.failure) list.failure = this.failure;
     return list;
   }
 
@@ -117,6 +136,20 @@ export class ChatRegistry {
   show(sessionId: string | undefined): void {
     if (sessionId === this.current) return;
     this.current = sessionId;
+    this.changed();
+  }
+
+  /** For the connection: a change of the chat failed. */
+  failed(sessionId: string, error: ServiceError): void {
+    const title = this.chats.get(sessionId)?.title;
+    this.failure = title === undefined ? { error } : { title, error };
+    this.changed();
+  }
+
+  /** For the connection: the owner has gone on, so the last failure is no longer said. */
+  forgetFailure(): void {
+    if (!this.failure) return;
+    this.failure = undefined;
     this.changed();
   }
 

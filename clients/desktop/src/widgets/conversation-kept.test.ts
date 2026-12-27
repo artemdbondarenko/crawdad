@@ -33,6 +33,8 @@ class FakeConnection implements ChatConnection {
   readonly setNewChatMode = yes;
   readonly giveTrust = yes;
   readonly askAgain = yes;
+  readonly renameChat = yes;
+  readonly pinChat = yes;
   readonly newChat = yes;
   readonly openChat = yes;
   readonly loadOlder = yes;

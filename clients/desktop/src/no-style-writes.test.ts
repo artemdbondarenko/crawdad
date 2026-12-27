@@ -68,6 +68,12 @@ class FakeConnection implements ChatConnection {
   loadOlder(): boolean {
     return true;
   }
+  renameChat(): boolean {
+    return true;
+  }
+  pinChat(): boolean {
+    return true;
+  }
   newChat(): boolean {
     return true;
   }

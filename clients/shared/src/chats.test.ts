@@ -53,6 +53,22 @@ describe("ChatRegistry", () => {
     expect(ids(registry)).toEqual(["c", "a", "b"]);
   });
 
+  it("UI-21: pinned chats are above the others in every sort, below those that wait while the switch is on", () => {
+    const registry = new ChatRegistry();
+    registry.update(chat("a", "10:00:00", { pinned: true }));
+    registry.update(chat("b", "12:00:00", { pinned: true }));
+    registry.update(chat("c", "13:00:00"));
+    registry.update(chat("d", "09:00:00", { state: "waiting" }));
+    expect(ids(registry)).toEqual(["d", "b", "a", "c"]);
+    registry.setSort("title");
+    expect(ids(registry)).toEqual(["d", "a", "b", "c"]);
+    registry.setWaitingFirst(false);
+    expect(ids(registry)).toEqual(["a", "b", "c", "d"]);
+    registry.update(chat("b", "12:00:00"));
+    registry.setSort("last_turn");
+    expect(ids(registry)).toEqual(["a", "c", "b", "d"]);
+  });
+
   it("UI-21: chats that wait for the owner are on top while the switch is on, sorted the same way", () => {
     const registry = new ChatRegistry();
     registry.update(chat("a", "10:00:00", { state: "waiting" }));

@@ -34,6 +34,8 @@ function page(
     giveTrust: yes,
     askAgain: yes,
     newChat: yes,
+    renameChat: yes,
+    pinChat: yes,
     openChat: yes,
     loadOlder: yes,
     answer: yes,

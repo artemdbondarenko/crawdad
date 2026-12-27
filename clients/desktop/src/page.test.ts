@@ -70,6 +70,12 @@ class FakeConnection implements ChatConnection {
   loadOlder(): boolean {
     return true;
   }
+  renameChat(): boolean {
+    return true;
+  }
+  pinChat(): boolean {
+    return true;
+  }
   newChat(): boolean {
     this.newChats++;
     this.change({ visit: this.conversation.visit + 1, entries: [], canStop: false });
