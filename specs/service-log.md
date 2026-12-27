@@ -182,4 +182,3 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-2` for the deletion of a chat | A chat cannot be deleted yet. | #114 |

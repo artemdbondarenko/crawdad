@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
+import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
@@ -23,6 +24,8 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionArchiv
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionClose;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionDelete;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionDeleted;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistory;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionHistoryPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionList;
@@ -61,6 +64,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -1173,6 +1177,406 @@ class ChatsTest {
                 "Chat " + one + " is unarchived by a new text on laptop");
     }
 
+    /** {@code S-SES-16}. */
+    @Test
+    @Tag("SES-41")
+    @Tag("SES-43")
+    @Tag("SES-44")
+    @Tag("SES-24")
+    void aDeletedChatIsGoneWithItsFilesForEveryone() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        phone.open(one);
+
+        laptop.delete(one);
+
+        assertThat(phone.next(AgentApprovalClosed.class).requestId()).isEqualTo(request.requestId());
+        assertThat(phone.next(AgentMessageStopped.class).sessionId()).isEqualTo(one);
+        SessionDeleted deleted = new SessionDeleted(one, false);
+        assertThat(laptop.next(SessionDeleted.class)).isEqualTo(deleted);
+        assertThat(phone.next(SessionDeleted.class)).isEqualTo(deleted);
+        // The session had ended before the agent was asked for its record.
+        assertThat(agent.steps).containsExactly("end", "delete external-1");
+        assertThat(laptop.list()).isEmpty();
+        laptop.send(new UserMessage(one, "again", "ask"));
+        laptop.send(new SessionOpen(one));
+        laptop.delete(one);
+        for (int i = 0; i < 3; i++) {
+            assertThat(laptop.next(ProtocolMessage.class)).isInstanceOfSatisfying(ProtocolMessage.Error.class,
+                    error -> assertThat(error.code()).isEqualTo(ErrorCode.UNKNOWN_CHAT));
+        }
+        everyThreadEnds();
+        assertThat(filesOf(one)).isEmpty();
+        restart(A);
+        assertThat(connect("laptop").list()).isEmpty();
+    }
+
+    /** {@code S-SES-17}. */
+    @Test
+    @Tag("SES-43")
+    void aChatTheAgentDoesNotDeleteStaysAndCanBeDeletedAgain() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        Map<DeleteOutcome, ErrorCode> refusals = Map.of(DeleteOutcome.BUSY, ErrorCode.AGENT_RECORD_BUSY,
+                DeleteOutcome.FAILED, ErrorCode.AGENT_DELETE_FAILED,
+                DeleteOutcome.UNKNOWN, ErrorCode.AGENT_DELETE_UNKNOWN);
+        for (Map.Entry<DeleteOutcome, ErrorCode> refusal : refusals.entrySet()) {
+            agent.deleting = refusal::getKey;
+            laptop.delete(one);
+            assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(refusal.getValue());
+        }
+        agent.deleting = () -> {
+            throw new IllegalStateException("external-1");
+        };
+        laptop.delete(one);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.AGENT_DELETE_FAILED);
+
+        assertThat(phone.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+        laptop.send(new UserMessage(one, "again", "ask"));
+        laptop.idle(one);
+        agent.deleting = () -> DeleteOutcome.GONE;
+        laptop.delete(one);
+        assertThat(laptop.next(SessionDeleted.class).agentRecordLeft()).isFalse();
+    }
+
+    @Test
+    @Tag("SES-44")
+    void theClientsHearThatTheAgentKeepsItsRecord() throws Exception {
+        agent.resumes = true;
+        agent.deleting = () -> DeleteOutcome.UNSUPPORTED;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+
+        laptop.delete(one);
+
+        assertThat(laptop.next(SessionDeleted.class)).isEqualTo(new SessionDeleted(one, true));
+        assertThat(filesOf(one)).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-41")
+    void aChatWithATurnTheOwnerHasNotSeenIsNotDeleted() throws Exception {
+        // Every text and every answer at the same moment: the time of the last turn tells turns apart all the same.
+        now = Instant.parse("2026-12-27T10:00:00Z");
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: hello");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        SessionSummary asked = laptop.list().getFirst();
+        laptop.answer(one, request, "allow");
+        laptop.idle(one);
+        SessionSummary seen = laptop.list().getFirst();
+        laptop.send(new UserMessage(one, "approve: again", "ask"));
+        request = laptop.next(AgentApprovalRequest.class);
+
+        laptop.delete(seen);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
+        laptop.delete(asked);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
+        SessionSummary waiting = laptop.list().getFirst();
+        assertThat(waiting.state()).isEqualTo("waiting");
+        laptop.answer(one, request, "allow");
+        laptop.idle(one);
+        // Also when that turn has ended.
+        laptop.delete(seen);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
+
+        // That the answer the owner saw has ended meanwhile is no new turn.
+        laptop.delete(waiting);
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+    }
+
+    @Test
+    @Tag("SES-41")
+    void aTimeTheServiceNeverGaveDeletesNothing() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+
+        laptop.send(new SessionDelete(one, "idle", "2026-13-45T10:00:00Z"));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
+        assertThat(laptop.list()).hasSize(1);
+    }
+
+    @Test
+    @Tag("SES-42")
+    @Tag("SES-43")
+    void aChatIsDeletedWhileTheAgentStartsWithTheRecordItMakes() throws Exception {
+        agent.resumes = true;
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileStarting = () -> {
+            starting.countDown();
+            waitFor(release);
+        };
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("hello");
+        assertThat(starting.await(5, TimeUnit.SECONDS)).isTrue();
+
+        phone.delete(one);
+        release.countDown();
+
+        // The text is refused, and the record of the session that started just now is deleted.
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_DELETING);
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+        assertThat(agent.steps).containsExactly("end", "delete external-1");
+        assertThat(agent.texts).isEmpty();
+        everyThreadEnds();
+        assertThat(filesOf(one)).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-42")
+    void whileAChatIsDeletedNothingChangesItAndASecondDeletionJoins() throws Exception {
+        agent.resumes = true;
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.deleting = () -> {
+            asked.countDown();
+            waitFor(release);
+            return DeleteOutcome.BUSY;
+        };
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.delete(one);
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+        laptop.received.clear();
+
+        List<ProtocolMessage> changes = List.of(new UserMessage(one, "again", "ask"), new SessionRename(one, "x"),
+                new SessionPinSet(one, true), new SessionArchiveSet(one, true), new SessionModeSet(one, "sandbox"));
+        changes.forEach(laptop::send);
+        phone.delete(one);
+
+        for (int i = 0; i < changes.size(); i++) {
+            assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(one,
+                    ErrorCode.CHAT_DELETING, "The chat is being deleted"));
+        }
+        release.countDown();
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.AGENT_RECORD_BUSY);
+        assertThat(phone.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.AGENT_RECORD_BUSY);
+        assertThat(agent.steps).containsExactly("end", "delete external-1");
+        // Free again.
+        laptop.send(new SessionRename(one, "x"));
+        assertThat(laptop.next(SessionChanged.class).summary().title()).isEqualTo("x");
+    }
+
+    @Test
+    @Tag("SES-42")
+    void aTextInLineIsRefusedAndALateWordOfTheAgentLeavesNoFile() throws Exception {
+        CountDownLatch answering = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            answering.countDown();
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.Delta("m1", "late"));
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        assertThat(answering.await(5, TimeUnit.SECONDS)).isTrue();
+        laptop.send(new UserMessage(one, "in line", "ask"));
+
+        laptop.delete(one);
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_DELETING);
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+        everyThreadEnds();
+        assertThat(agent.texts).containsExactly("hello");
+        assertThat(filesOf(one)).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-43")
+    void aRevocationStopsADeletionTheAgentHasNotHeardOf() throws Exception {
+        agent.resumes = true;
+        CountDownLatch ending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileEnding = () -> {
+            ending.countDown();
+            waitFor(release);
+        };
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        phone.delete(one);
+        assertThat(ending.await(5, TimeUnit.SECONDS)).isTrue();
+
+        // The connection has closed already when its device is revoked.
+        phone.connection.end();
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+        release.countDown();
+
+        everyThreadEnds();
+        assertThat(agent.steps).containsExactly("end");
+        assertThat(laptop.list()).hasSize(1);
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+        laptop.delete(one);
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+    }
+
+    @Test
+    @Tag("SES-43")
+    void aConnectionThatClosesStopsNoDeletion() throws Exception {
+        agent.resumes = true;
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.deleting = () -> {
+            asked.countDown();
+            waitFor(release);
+            return DeleteOutcome.DELETED;
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.delete(one);
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+
+        laptop.connection.end();
+        release.countDown();
+
+        everyThreadEnds();
+        assertThat(connect("laptop").list()).isEmpty();
+        assertThat(filesOf(one)).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-43")
+    void aDeletionCutByAStopOfTheServiceWritesNothingLater() throws Exception {
+        agent.resumes = true;
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.deleting = () -> {
+            asked.countDown();
+            waitFor(release);
+            return DeleteOutcome.DELETED;
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.delete(one);
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+
+        chats.shutDown();
+        release.countDown();
+
+        everyThreadEnds();
+        start(A, Optional.empty());
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+        agent.deleting = () -> DeleteOutcome.GONE;
+        laptop.delete(one);
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+    }
+
+    @Test
+    @Tag("SES-43")
+    void aChatWhoseFilesCannotBeDeletedStaysUntilTheyCan() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        everyThreadEnds();
+        Files.move(data.data(), temp.resolve("moved"));
+
+        laptop.delete(one);
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_NOT_DELETED);
+        assertThat(laptop.list()).hasSize(1);
+        Files.move(temp.resolve("moved"), data.data());
+        laptop.delete(one);
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+        assertThat(filesOf(one)).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-19")
+    void aChatDeletedBetweenTwoPagesLeavesNoOtherOut() throws Exception {
+        chats.shutDown();
+        List<SessionEntry> entries = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            entries.add(new SessionEntry(UUID.randomUUID().toString(), "fake", A, null, "\ud83e\udd80".repeat(40),
+                    Instant.EPOCH, Instant.EPOCH, SessionState.IDLE, null));
+        }
+        JsonSessionStore.in(data).save(entries);
+        start(A, Optional.empty());
+        Client laptop = connect("laptop");
+        laptop.send(new SessionList(null));
+        SessionListPage first = laptop.next(SessionListPage.class);
+
+        laptop.delete(first.sessions().getFirst());
+        laptop.next(SessionDeleted.class);
+        laptop.send(new SessionList(first.nextCursor()));
+
+        assertThat(laptop.next(SessionListPage.class).sessions()).extracting(SessionSummary::sessionId)
+                .isEqualTo(entries.stream().map(SessionEntry::sessionId).skip(first.sessions().size()).toList());
+    }
+
+    @Test
+    @Tag("SES-26")
+    @Tag("LOG-2")
+    void theLogNamesTheDeviceThatDeletedAndHoldsNoTitle() throws Exception {
+        agent.resumes = true;
+        String[] chat = new String[1];
+        List<String> logged = logged(() -> {
+            Client laptop = connect("laptop");
+            chat[0] = laptop.newChat("secret");
+            laptop.idle(chat[0]);
+            agent.deleting = () -> DeleteOutcome.BUSY;
+            laptop.delete(chat[0]);
+            laptop.next(ProtocolMessage.Error.class);
+            agent.deleting = () -> DeleteOutcome.GONE;
+            laptop.delete(chat[0]);
+            laptop.next(SessionDeleted.class);
+        });
+
+        String one = chat[0];
+        assertThat(logged).containsExactly("A chat is created: " + one,
+                "A new session is started for chat " + one,
+                "The live session of chat " + one + " is ended: the chat is deleted",
+                "Chat " + one + " could not be deleted on laptop: another program holds the agent's record",
+                "Chat " + one + " is deleted on laptop; the agent's record was not found");
+    }
+
+    /** What the data directory still holds of the chat, also in the registry. */
+    private List<String> filesOf(String sessionId) throws IOException {
+        try (Stream<Path> files = Files.walk(data.data())) {
+            List<String> left = new ArrayList<>();
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                if (file.getFileName().toString().contains(sessionId)
+                        || Files.readString(file).contains(sessionId)) {
+                    left.add(file.getFileName().toString());
+                }
+            }
+            return left;
+        }
+    }
+
+    private void everyThreadEnds() throws InterruptedException {
+        for (Thread thread : threads) {
+            assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+        }
+    }
+
+    private static void waitFor(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** {@code S-SES-13}. */
     @Test
     @Tag("SES-28")
@@ -1757,6 +2161,20 @@ class ChatsTest {
             send(new ApprovalAnswer(sessionId, request.requestId(), option));
         }
 
+        /** Deletes the chat as this client was told of it last. */
+        void delete(String sessionId) {
+            delete(all.stream().map(message -> switch (message) {
+                case SessionChanged changed -> changed.summary();
+                case SessionOpened opened -> opened.summary();
+                default -> null;
+            }).filter(summary -> summary != null && summary.sessionId().equals(sessionId))
+                    .reduce((earlier, later) -> later).orElseThrow());
+        }
+
+        void delete(SessionSummary shown) {
+            send(new SessionDelete(shown.sessionId(), shown.state(), shown.lastTurnAt()));
+        }
+
         List<SessionSummary> list() throws InterruptedException {
             send(new SessionList(null));
             return next(SessionListPage.class).sessions();
@@ -1802,6 +2220,8 @@ class ChatsTest {
         private volatile boolean gone;
         private volatile Consumer<Consumer<AgentEvent>> script;
         private volatile Runnable whileStarting = () -> {};
+        private volatile Runnable whileEnding = () -> {};
+        private volatile Supplier<DeleteOutcome> deleting = () -> DeleteOutcome.DELETED;
         private volatile Supplier<ChangeOutcome> renaming = () -> ChangeOutcome.DONE;
         private volatile Supplier<ChangeOutcome> moving = () -> ChangeOutcome.DONE;
 
@@ -1856,6 +2276,12 @@ class ChatsTest {
             return move("unarchive " + externalId);
         }
 
+        @Override
+        public DeleteOutcome deleteSession(String externalId) {
+            steps.add("delete " + externalId);
+            return deleting.get();
+        }
+
         private ChangeOutcome move(String step) {
             steps.add(step);
             moved.add(step);
@@ -1897,6 +2323,7 @@ class ChatsTest {
         public void endSession(String sessionId) {
             ended.add(sessionId);
             steps.add("end");
+            whileEnding.run();
             wake.add("end");
             fake.endSession(sessionId);
         }

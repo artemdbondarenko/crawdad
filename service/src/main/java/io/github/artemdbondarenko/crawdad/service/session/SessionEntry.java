@@ -70,6 +70,15 @@ public record SessionEntry(
                 at.isAfter(lastTurnAt) ? at : lastTurnAt, state, mode, ownerTitle, pinned, archived);
     }
 
+    /**
+     * As {@link #withTurnAt}, and always later than before, so that a summary shown before the turn has another time
+     * than one shown after ({@code SES-41}).
+     */
+    SessionEntry withTurnStartedAt(Instant at) {
+        Instant next = lastTurnAt.plusMillis(1);
+        return withTurnAt(at.isAfter(next) ? at : next);
+    }
+
     SessionEntry withExternalId(String changed) {
         return new SessionEntry(sessionId, adapter, workdir, changed, title, createdAt, lastTurnAt, state, mode,
                 ownerTitle, pinned, archived);

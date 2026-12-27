@@ -68,6 +68,10 @@ function describeMessage(message: ProtocolMessage): string {
       return `pin ${message.session_id}: ${message.pinned}`;
     case "session.archive.set":
       return `archive ${message.session_id}: ${message.archived}`;
+    case "session.delete":
+      return `delete ${message.session_id} shown ${message.state} at ${message.last_turn_at}`;
+    case "session.deleted":
+      return `deleted ${message.session_id}, record left: ${message.agent_record_left}`;
     case "settings.new_chat_mode.set":
       return `set new chats: ${message.mode_id}`;
     case "settings.changed":
@@ -247,6 +251,13 @@ describe("protocol types generated from the schema", () => {
       { type: "session.rename", session_id: "s1", title: "Release notes" },
       { type: "session.pin.set", session_id: "s1", pinned: true },
       { type: "session.archive.set", session_id: "s1", archived: true },
+      {
+        type: "session.delete",
+        session_id: "s1",
+        state: "idle",
+        last_turn_at: "2026-12-12T10:00:00Z",
+      },
+      { type: "session.deleted", session_id: "s1", agent_record_left: false },
       { type: "settings.new_chat_mode.set", mode_id: "ask" },
       { type: "settings.changed", new_chat_mode: "ask" },
       { type: "folder.trust.get" },
@@ -319,6 +330,8 @@ describe("protocol types generated from the schema", () => {
       "name of s1: Release notes",
       "pin s1: true",
       "archive s1: true",
+      "delete s1 shown idle at 2026-12-12T10:00:00Z",
+      "deleted s1, record left: false",
       "set new chats: ask",
       "new chats: ask",
       "trust first",
@@ -362,6 +375,8 @@ describe("protocol types generated from the schema", () => {
       | "session.rename"
       | "session.pin.set"
       | "session.archive.set"
+      | "session.delete"
+      | "session.deleted"
       | "settings.new_chat_mode.set"
       | "settings.changed"
       | "folder.trust.get"

@@ -112,6 +112,8 @@ class ProtocolConformanceTest {
             new ProtocolMessage.SessionRename("s1", "Release notes"),
             new ProtocolMessage.SessionPinSet("s1", true),
             new ProtocolMessage.SessionArchiveSet("s1", true),
+            new ProtocolMessage.SessionDelete("s1", "waiting", AT),
+            new ProtocolMessage.SessionDeleted("s1", true),
             new SettingsNewChatModeSet("sandbox"),
             new SettingsChanged("sandbox"),
             new ServiceReady(true, "1.0", List.of(

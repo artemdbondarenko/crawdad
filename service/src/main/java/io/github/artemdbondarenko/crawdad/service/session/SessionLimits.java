@@ -83,6 +83,12 @@ final class SessionLimits {
         }
     }
 
+    /** The chat is deleted and takes no place any more. */
+    synchronized void forget(Chat chat) {
+        open.values().forEach(chats -> chats.remove(chat));
+        live.remove(chat);
+    }
+
     /** Takes a place for a live session of the chat, or marks the one it has as used; false when there is none. */
     synchronized boolean takeLive(Chat chat) {
         if (!live.remove(chat) && live.size() >= LIVE_SESSIONS) {

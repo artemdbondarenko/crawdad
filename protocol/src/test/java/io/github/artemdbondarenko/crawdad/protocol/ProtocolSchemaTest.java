@@ -45,6 +45,8 @@ class ProtocolSchemaTest {
             Map.entry("SessionRename", "session.rename"),
             Map.entry("SessionPinSet", "session.pin.set"),
             Map.entry("SessionArchiveSet", "session.archive.set"),
+            Map.entry("SessionDelete", "session.delete"),
+            Map.entry("SessionDeleted", "session.deleted"),
             Map.entry("SettingsNewChatModeSet", "settings.new_chat_mode.set"),
             Map.entry("SettingsChanged", "settings.changed"),
             Map.entry("FolderTrustGet", "folder.trust.get"),
@@ -218,11 +220,16 @@ class ProtocolSchemaTest {
         "{\"type\":\"session.pin.set\",\"session_id\":\"s1\",\"pinned\":\"true\"}",
         "{\"type\":\"session.pin.set\",\"pinned\":true}",
         "{\"type\":\"session.archive.set\",\"session_id\":\"s1\"}",
-        "{\"type\":\"session.archive.set\",\"session_id\":\"s1\",\"archived\":1}"
+        "{\"type\":\"session.archive.set\",\"session_id\":\"s1\",\"archived\":1}",
+        "{\"type\":\"session.delete\",\"session_id\":\"s1\"}",
+        "{\"type\":\"session.delete\",\"session_id\":\"s1\",\"state\":\"idle\"}",
+        "{\"type\":\"session.delete\",\"session_id\":\"s1\",\"last_turn_at\":\"2026-12-12T10:00:00Z\"}",
+        "{\"type\":\"session.deleted\",\"session_id\":\"s1\"}"
     })
     @Tag("SES-37")
     @Tag("SES-38")
     @Tag("SES-39")
+    @Tag("SES-41")
     void rejectsAChangeOfAChatWithoutItsFields(String message) {
         assertThat(validate(message)).isNotEmpty();
         assertThatThrownBy(() -> ProtocolCodec.read(message)).isInstanceOf(ProtocolException.class);
