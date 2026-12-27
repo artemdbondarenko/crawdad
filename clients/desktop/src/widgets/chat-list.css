@@ -9,7 +9,8 @@
   font-size: calc(var(--cd-font-size) * 0.85);
 }
 
-[data-role="chat-list"] {
+[data-role="chat-list"],
+[data-role="archive-list"] {
   list-style: none;
   margin: var(--cd-space) 0;
   padding: 0;
@@ -19,7 +20,8 @@
   color: var(--cd-color-muted);
 }
 
-[data-role="chat-list"] > li {
+[data-role="chat-list"] > li,
+[data-role="archive-list"] > li {
   position: relative;
   margin-bottom: calc(var(--cd-space) / 2);
 }
@@ -103,7 +105,7 @@
   height: 1.25em;
 }
 
-[data-role="chat-list"] > li:is(:hover, :focus-within) > [data-role="chat-more"],
+li:is(:hover, :focus-within) > [data-role="chat-more"],
 [data-role="chat-choice"][aria-current="true"] + [data-role="chat-more"],
 [data-role="chat-more"][aria-expanded="true"] {
   opacity: 1;
@@ -164,4 +166,31 @@
   white-space: normal;
   overflow-wrap: anywhere;
   font-weight: bold;
+}
+
+/* UI-62: the heading of the archive, with a triangle that turns when it is unfolded. */
+[data-role="archive-toggle"] {
+  width: 100%;
+  border-color: transparent;
+  border-radius: 0;
+  border-top-color: var(--cd-color-border);
+  padding: var(--cd-space) 0;
+  background: var(--cd-color-surface);
+  color: var(--cd-color-muted);
+  text-align: start;
+}
+
+[data-role="archive-toggle"]::before {
+  content: "▸" / "";
+  display: inline-block;
+  width: 1.25em;
+}
+
+[data-role="archive-toggle"][aria-expanded="true"]::before {
+  content: "▾" / "";
+}
+
+/* Unfolded, it is scrolled into sight together with its heading. */
+[data-role="archive-list"] {
+  scroll-margin-block-start: calc(var(--cd-space) * 6);
 }

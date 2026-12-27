@@ -76,6 +76,9 @@ class FakeConnection implements ChatConnection {
   pinChat(): boolean {
     return true;
   }
+  archiveChat(): boolean {
+    return true;
+  }
   newChat(): boolean {
     this.newChats++;
     this.change({ visit: this.conversation.visit + 1, entries: [], canStop: false });

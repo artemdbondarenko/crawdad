@@ -81,6 +81,24 @@ describe("ChatRegistry", () => {
     expect(ids(registry)).toEqual(["b", "c", "a"]);
   });
 
+  it("UI-62: archived chats are apart from the list, sorted as it is, and go there and back", () => {
+    const registry = new ChatRegistry();
+    const archive = () => registry.list.archive.map((summary) => summary.session_id);
+    registry.update(chat("a", "10:00:00"));
+    registry.update(chat("b", "11:00:00", { archived: true }));
+    registry.update(chat("c", "12:00:00", { archived: true }));
+    expect(ids(registry)).toEqual(["a"]);
+    expect(archive()).toEqual(["c", "b"]);
+    registry.setSort("title");
+    expect(archive()).toEqual(["b", "c"]);
+
+    registry.update(chat("b", "11:00:00"));
+    registry.update(chat("a", "10:00:00", { archived: true }));
+    expect(ids(registry)).toEqual(["b"]);
+    expect(archive()).toEqual(["a", "c"]);
+    expect(registry.find("a")?.archived).toBe(true);
+  });
+
   it("UI-20: keeps what it knew until the list is read anew, then only what the service has", () => {
     const registry = new ChatRegistry();
     registry.update(chat("gone", "10:00:00"));

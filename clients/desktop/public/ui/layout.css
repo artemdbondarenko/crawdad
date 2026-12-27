@@ -41,6 +41,8 @@
 [data-slot="side"] {
   grid-area: side;
   overflow-y: auto;
+  /* What is scrolled into sight, also by the focus, is not under the two that stay. */
+  scroll-padding-block: calc(var(--cd-space) * 7) calc(var(--cd-space) * 6);
   border-right: var(--cd-border-width) solid var(--cd-color-border);
 }
 
@@ -61,6 +63,13 @@
   z-index: 1;
   padding-block: var(--cd-space);
   background: var(--cd-color-bg);
+}
+
+/* So does the heading of the archive at the bottom, however long the list above it is (UI-62). */
+[data-slot="side"] [data-role="archive-toggle"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
 }
 
 [data-slot="main"] {

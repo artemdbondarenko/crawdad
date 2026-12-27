@@ -94,6 +94,9 @@ class FakeConnection implements ChatConnection {
   pinChat(): boolean {
     return true;
   }
+  archiveChat(): boolean {
+    return true;
+  }
   newChat(): boolean {
     return true;
   }

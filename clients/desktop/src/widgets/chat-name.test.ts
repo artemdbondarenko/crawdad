@@ -59,6 +59,9 @@ class FakeConnection implements ChatConnection {
   pinChat(): boolean {
     return true;
   }
+  archiveChat(): boolean {
+    return true;
+  }
   newChat(): boolean {
     return true;
   }
@@ -121,6 +124,12 @@ describe("the name of the chat", () => {
     connection.chats.show("a");
     expect(heading().textContent).toBe("");
     connection.chats.update(chat("a", "Fix the build"));
+    expect(heading().textContent).toBe("Fix the build");
+  });
+
+  it("UI-40: names a chat of the archive too", () => {
+    connection.chats.update({ ...chat("a", "Fix the build"), archived: true });
+    connection.chats.show("a");
     expect(heading().textContent).toBe("Fix the build");
   });
 

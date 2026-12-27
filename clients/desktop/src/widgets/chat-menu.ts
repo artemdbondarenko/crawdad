@@ -5,6 +5,8 @@ export interface MenuEntry {
   readonly key: string;
   readonly words: string;
   readonly act: () => void;
+  /** It is there and cannot be chosen now. */
+  readonly disabled?: boolean;
 }
 
 /**
@@ -37,7 +39,7 @@ export class ChatMenu {
     this.element.setAttribute("role", "menu");
     this.element.setAttribute("aria-label", name);
     this.element.tabIndex = -1;
-    this.entries = entries.map(({ key, words, act }) => {
+    this.entries = entries.map(({ key, words, act, disabled = false }) => {
       const entry = doc.createElement("button");
       entry.type = "button";
       entry.dataset["role"] = "chat-menu-entry";
@@ -45,6 +47,7 @@ export class ChatMenu {
       entry.setAttribute("role", "menuitem");
       entry.tabIndex = -1;
       entry.textContent = words;
+      entry.disabled = disabled;
       // The menu of another chat, or the same one opened again, is a new button.
       guard.hold(entry, `chat-menu-${key}`);
       guard.renew(`chat-menu-${key}`);
@@ -81,8 +84,17 @@ export class ChatMenu {
     this.closed();
   }
 
+  /** Whether the entry `key`, if the menu has it, can be chosen from now on. */
+  setDisabled(key: string, disabled: boolean): void {
+    const entry = this.entries.find((candidate) => candidate.dataset["action"] === key);
+    if (!entry || entry.disabled === disabled) return;
+    // A disabled button would keep the keys from the menu.
+    if (entry === entry.ownerDocument.activeElement) this.element.focus({ preventScroll: true });
+    entry.disabled = disabled;
+  }
+
   private key(event: KeyboardEvent): void {
-    const { entries } = this;
+    const entries = this.entries.filter((entry) => !entry.disabled);
     const at = entries.findIndex((entry) => entry === this.element.ownerDocument.activeElement);
     let next: number;
     switch (event.key) {

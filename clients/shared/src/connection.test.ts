@@ -2062,15 +2062,18 @@ describe("several chats", () => {
     socket.sent.length = 0;
     expect(connection.renameChat("s2", "  Release\tnotes\u0085 ")).toBe(true);
     expect(connection.pinChat("s1", true)).toBe(true);
+    expect(connection.archiveChat("s2", true)).toBe(true);
     expect(connection.renameChat("s2", " \n ")).toBe(false);
     expect(socket.sent).toEqual([
       { type: "session.rename", session_id: "s2", title: "Release notes" },
       { type: "session.pin.set", session_id: "s1", pinned: true },
+      { type: "session.archive.set", session_id: "s2", archived: true },
     ]);
 
     socket.drop();
     expect(connection.renameChat("s2", "x")).toBe(false);
     expect(connection.pinChat("s2", true)).toBe(false);
+    expect(connection.archiveChat("s2", false)).toBe(false);
     expect(timers.waiting).toBe(1);
   });
 

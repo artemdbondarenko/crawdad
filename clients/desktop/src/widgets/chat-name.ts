@@ -1,5 +1,5 @@
 import type { ChatList, Conversation } from "@crawdad/shared";
-import { PAIRING_STATES, Widget, type WidgetContext } from "./widget";
+import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /**
  * `chat-name`: the title of the chat that is shown, or **New chat** for an empty one (`UI-40`). On the pairing
@@ -15,8 +15,8 @@ export class ChatNameWidget extends Widget {
   protected build({ connection }: WidgetContext): void {
     this.heading.dataset["role"] = "chat-name";
     this.append(this.heading);
-    connection.chats.subscribe((list) => this.follow(list));
-    this.follow(connection.chats.list);
+    connection.chats.subscribe((list) => this.follow(connection, list));
+    this.follow(connection, connection.chats.list);
   }
 
   protected override show({ state }: Conversation): void {
@@ -24,13 +24,11 @@ export class ChatNameWidget extends Widget {
     this.draw();
   }
 
-  private follow({ chats, current }: ChatList): void {
+  private follow({ chats }: ChatConnection, { current }: ChatList): void {
     // A chat the list does not tell of yet has no name to show, and it is not a new one.
     this.titled = current !== undefined;
     this.name =
-      current === undefined
-        ? this.texts.say("chat.new")
-        : (chats.find((chat) => chat.session_id === current)?.title ?? "");
+      current === undefined ? this.texts.say("chat.new") : (chats.find(current)?.title ?? "");
     this.draw();
   }
 

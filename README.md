@@ -160,7 +160,9 @@ that it does not.
 - The service shows the chats of the agent and the working folder it was started with. The others stay in
   the files.
 - Every paired device sees every chat.
-- **⋯** at a chat, or a right click on it, renames it or pins it to the top of the list, on every device.
+- **⋯** at a chat, or a right click on it, renames it, pins it to the top of the list or puts it into
+  the archive, on every device. **Archived** under the list unfolds the archive; a new message in an archived chat
+  brings it back. Archiving deletes nothing.
 - There is no way yet to delete a chat in Crawdad
   ([issue 114](https://github.com/artemdbondarenko/crawdad/issues/114)).
 
