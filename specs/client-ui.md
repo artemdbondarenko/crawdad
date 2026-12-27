@@ -204,6 +204,7 @@ Covers: `PAGE-3`.
   |---|---|---|
   | `data-widget`, `data-region`, `data-slot`, `data-screen` | widgets and the containers of the layout | names from the layout (`LAYOUT-6`) |
   | `data-state` | `status` | the state of the connection |
+  | `data-role="history"` | the scrolling conversation below the pinned question | — |
   | `data-role="messages"` | the list of entries | — |
   | `data-role="older"` | the button above the entries while the timeline goes on there (`UI-25`) | — |
   | `data-role="chat-controls"`, `"chat-sort"`, `"waiting-first"` | the choices above the list of chats, the way it is sorted, the switch **Waiting for me** | — |

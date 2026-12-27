@@ -77,6 +77,21 @@
   overflow-y: auto;
 }
 
+/* The pairing request takes its natural height above the conversation. */
+[data-slot="main"] > [data-screen="chat"] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+[data-slot="main"] [data-widget="pairing-request"] {
+  flex: none;
+}
+
+[data-slot="main"] [data-widget="conversation"] {
+  flex: auto;
+}
+
 /* Lines of text stay short enough to read in a wide window. */
 [data-slot="main"] > [data-screen] {
   max-width: 50rem;

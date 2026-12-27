@@ -414,8 +414,8 @@ Covers: `UI-56`, `UI-57`, `UI-58`, `UI-59`.
 2. The first two lines of the question stay at the top of the conversation, with an ellipsis and **Expand**.
 3. The owner presses **Expand**, reads the whole question and closes the window. The same part of the answer
    is still in sight.
-4. The owner scrolls up through a request for approval. The pinned question disappears while it would cover
-   the request and returns when there is room again.
+4. The owner scrolls up through a request for approval. The request and its buttons scroll in the
+   space below the pinned question.
 5. The owner presses the pinned text. The conversation scrolls to the original question and the copy disappears.
 
 ### S-HTTP-1. The page in a foreign frame
@@ -908,7 +908,8 @@ the owner's text. What a block consists of for a style is in [The client page](c
   selects and copies, which keeps its line breaks, and a screen reader MUST NOT read them.
 
 - **UI-56.** When the owner's message is entirely above the conversation and its answer is still in view,
-  the client MUST pin the question over the top of the conversation without taking space from the list.
+  the client MUST show the question on the right in a separate row above the scrolling history.
+  The row MUST take no space when the question is absent.
   This applies in either direction of scrolling and while the answer grows. The client MUST remove the copy
   when any of the original is visible, the answer leaves the view or the owner switches chats. If the
   question has not loaded yet, the client MUST wait for normal history loading without asking for extra pages.
@@ -918,9 +919,9 @@ the owner's text. What a block consists of for a style is in [The client page](c
 - **UI-58.** Pressing the pinned text MUST scroll to that occurrence of the question, even if another has
   the same text. **Expand** MUST instead show the whole question in a window that scrolls when needed.
   Closing it MUST preserve the reading position. Changing chats MUST dismiss it.
-- **UI-59.** The client MUST hide the pinned question and its button while either would overlap any part
-  of an approval request, including its buttons. Pinning MUST preserve the position of the conversation
-  and its requests (`UI-25`, `UI-38`) and leave the start of a folded code block in sight (`UI-48`).
+- **UI-59.** The pinned question and its button MUST NOT cover messages, code or approval requests.
+  The history MUST keep its reading position relative to the top of its own viewport, follow the end
+  as in `UI-38` and leave the start of a folded code block in sight (`UI-48`).
 
 #### The list of chats
 

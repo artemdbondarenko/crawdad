@@ -45,7 +45,6 @@ export class ConversationWidget extends Widget {
   private first: string | undefined;
   /** Use the snapshot that produced the list, without copying the chat on each scroll. */
   private displayed: Conversation | undefined;
-  private requests: Element[] = [];
   private pin: PinnedQuestion | undefined;
   private scrollTarget: EventTarget | undefined;
   private readonly end = new EndOfScroll();
@@ -91,7 +90,10 @@ export class ConversationWidget extends Widget {
       });
     }
     this.pin = new PinnedQuestion(this.ownerDocument, this.texts);
-    this.append(this.pin.root, this.older, this.list);
+    const history = this.ownerDocument.createElement("div");
+    history.dataset["role"] = "history";
+    history.append(this.older, this.list);
+    this.append(this.pin.root, history);
   }
 
   protected override show(conversation: Conversation): void {
@@ -121,7 +123,7 @@ export class ConversationWidget extends Widget {
     this.open = open;
     this.shown = entries.length;
 
-    const scroller = scrollerOf(this);
+    const scroller = scrollerOf(this.list);
     if (scroller !== this.watched) {
       this.room?.disconnect();
       this.room?.observe(scroller);
@@ -170,7 +172,6 @@ export class ConversationWidget extends Widget {
     this.scrollTarget = undefined;
     this.watched = undefined;
     this.displayed = undefined;
-    this.requests = [];
     this.pin?.reset();
   }
 
@@ -179,29 +180,27 @@ export class ConversationWidget extends Widget {
     const pin = this.pin;
     const conversation = this.displayed;
     if (!pin || !scroller || !conversation) return;
-    const top =
-      scroller === this.ownerDocument.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+    const currentQuestion = () => {
+      const top =
+        scroller === this.ownerDocument.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+      return questionIndex(this.list.children, top, top + scroller.clientHeight);
+    };
     if (this.list.hidden) {
       pin.reset();
       return;
     }
-    const index = questionIndex(this.list.children, top, top + scroller.clientHeight);
+    const index = currentQuestion();
     const source = index === undefined ? undefined : conversation.entries[index];
     const target = index === undefined ? undefined : this.list.children[index];
     if (!target || source?.kind !== "user") {
       pin.bar.hidden = true;
       return;
     }
+    const height = scroller.clientHeight;
     pin.show(target, source.text, conversation.markdownVersion);
-    const bounds = pin.bar.getBoundingClientRect();
-    // UI-59: cover no part of a request, even one whose buttons are already disabled.
-    for (const request of this.requests) {
-      const rect = request.getBoundingClientRect();
-      if (rect.top >= bounds.bottom) break;
-      if (rect.bottom > bounds.top && rect.left < bounds.right && rect.right > bounds.left) {
-        pin.bar.hidden = true;
-        break;
-      }
+    // A tall notice before the answer can leave too little room for both the preview and the answer.
+    if (scroller.clientHeight < height && currentQuestion() !== index) {
+      pin.bar.hidden = true;
     }
   };
 
@@ -220,11 +219,9 @@ export class ConversationWidget extends Widget {
       this.end.forget();
     } else {
       const page = scroller === this.ownerDocument.scrollingElement;
-      const edge = page ? 0 : scroller.getBoundingClientRect().top;
       this.refreshPin();
-      const pin = this.pin?.bar;
-      const inset = pin && !pin.hidden ? pin.getBoundingClientRect().height : 0;
-      const above = edge + inset - block.getBoundingClientRect().top;
+      const edge = page ? 0 : scroller.getBoundingClientRect().top;
+      const above = edge - block.getBoundingClientRect().top;
       if (above > 0) scroller.scrollTop -= above;
     }
     // UI-39: the buttons of a request after the block have moved.
@@ -255,14 +252,10 @@ export class ConversationWidget extends Widget {
       this.entries.map(({ key }) => key),
       keys,
     );
-    this.requests = [];
     this.entries = entries.map((entry, index) => {
       const known = this.entries[was[index] ?? -1];
       const view = known?.view ?? new EntryView(this.ownerDocument, this.texts, entry.kind, tools);
       view.update(entry, markdownVersion, choices);
-      if (entry.kind === "agent" && entry.items.some((part) => part.kind === "request")) {
-        this.requests.push(...view.element.querySelectorAll('[data-role="request"]'));
-      }
       return { key: keys[index] ?? "", view };
     });
     place(

@@ -243,21 +243,32 @@ li[data-kind="error"] {
   opacity: 0.7;
 }
 
-/* UI-56: the sticky anchor occupies no space in the scrollable history. */
+/* UI-56: the question has its own row. Only the history below it scrolls. */
+[data-widget="conversation"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100dvh;
+}
+
 [data-role="question-anchor"] {
-  position: sticky;
-  top: 0;
-  height: 0;
-  z-index: 1;
+  flex: none;
+}
+
+[data-role="history"] {
+  flex: auto;
+  overflow-y: auto;
 }
 
 [data-role="pinned-question"] {
   display: flex;
+  width: fit-content;
+  max-width: 80%;
+  margin: var(--cd-space) 0 var(--cd-space) auto;
   align-items: center;
   gap: var(--cd-space);
   padding: var(--cd-space);
   background: var(--cd-color-surface);
-  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
   border-right: calc(var(--cd-border-width) * 4) solid var(--cd-color-user);
   border-radius: var(--cd-radius);
 }

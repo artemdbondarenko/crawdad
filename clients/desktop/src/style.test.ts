@@ -372,6 +372,12 @@ describe("the page CSS", () => {
     for (const part of ["margin-left: auto", "background: #001f27", "color: var(--cd-color-fg)"]) {
       expect(own.toString()).toContain(part);
     }
+    for (const role of ["pinned-question", "jump-question"]) {
+      const pinned = ruleFor(sheets, `[data-role="${role}"]`);
+      expect(layerOf(pinned)).toBe("theme");
+      expect(pinned.toString()).toContain("background: #001f27");
+      expect(pinned.toString()).toContain("color: var(--cd-color-fg)");
+    }
     // UI-19: the border of the kind stays, on the other side.
     expect(own.toString()).toMatch(/border-right:[^;]*var\(--cd-color-user\)/);
   });

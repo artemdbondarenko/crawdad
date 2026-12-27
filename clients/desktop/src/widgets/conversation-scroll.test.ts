@@ -83,9 +83,9 @@ function mount(): void {
   document.body.replaceChildren(root);
   connection = new FakeConnection();
   mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
-  main = root.querySelector<HTMLElement>('[data-slot="main"]') as HTMLElement;
+  main = root.querySelector<HTMLElement>('[data-role="history"]') as HTMLElement;
   main.setAttribute("style", "overflow-y: auto");
-  // jsdom has no layout: the slot is as high as the test says once the new entries are drawn.
+  // jsdom has no layout: the history is as high as the test says once the new entries are drawn.
   content = next = 500;
   room = 500;
   top = 0;
@@ -285,13 +285,15 @@ describe("following the answer", () => {
 });
 
 describe("pinned question", () => {
-  const bar = () => main.querySelector('[data-role="pinned-question"]') as HTMLElement;
+  const bar = () =>
+    main.parentElement?.querySelector('[data-role="pinned-question"]') as HTMLElement;
   function geometry() {
-    main.getBoundingClientRect = () => new DOMRect(0, 20, 400, room);
+    const edge = () => (bar().hidden ? 20 : 70);
+    main.getBoundingClientRect = () => new DOMRect(0, edge(), 400, room);
     bar().getBoundingClientRect = () => new DOMRect(0, 20, 400, 50);
     for (const [i, entry] of main.querySelectorAll("li[data-kind]").entries()) {
       entry.getBoundingClientRect = () =>
-        new DOMRect(0, 20 + i * 100 - main.scrollTop, 400, i === 3 ? 700 : 100);
+        new DOMRect(0, edge() + i * 100 - main.scrollTop, 400, i === 3 ? 700 : 100);
     }
   }
   function scroll(value: number) {
@@ -332,23 +334,21 @@ describe("pinned question", () => {
     expect(main.scrollTop).toBe(140);
   });
 
-  it("UI-59: streaming preserves the reading position and keeps approvals clear", () => {
-    const entries = [user("Read me"), agent("part", ["r", "open"])];
-    show(1000, ...entries);
+  it("UI-59: the question stays outside the scrolling history, including during approvals", () => {
+    show(1000, user("Read me"), agent("part", ["r", "open"]));
     geometry();
-    const request = main.querySelector('[data-role="request"]') as HTMLElement;
-    request.getBoundingClientRect = () => new DOMRect(0, 220 - main.scrollTop, 400, 60);
-    scroll(150);
+    scroll(100);
     expect(bar().hidden).toBe(false);
+    expect(main.contains(bar())).toBe(false);
+    expect(main.querySelector('[data-role="request"]')).not.toBeNull();
+    expect(main.getBoundingClientRect().top).toBe(bar().getBoundingClientRect().bottom);
     scroll(151);
-    expect(bar().hidden).toBe(true);
-    show(1100, entries[0] as ConversationEntry, agent("part more", ["r", "open"]));
+    show(1100, user("Read me"), agent("part more", ["r", "open"]));
     expect(main.scrollTop).toBe(151);
-    expect(bar().hidden).toBe(true);
-    request.getBoundingClientRect = () => new DOMRect(0, -50, 400, 60);
-    show(1200, user("Read me"), agent("part more again", ["r", "open"]));
     expect(bar().hidden).toBe(false);
-    expect(main.scrollTop).toBe(151);
+    scroll(99);
+    expect(bar().hidden).toBe(true);
+    expect(main.getBoundingClientRect().top).toBe(20);
   });
   it("UI-56: history loading and reconnecting re-evaluate the preview without a scroll event", () => {
     show(500, agent("reply"));

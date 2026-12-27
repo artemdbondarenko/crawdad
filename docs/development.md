@@ -64,6 +64,10 @@ exit code 2 for a wrong option, 1 for anything else, such as an unusable certifi
 or a second instance ([specs/service-start.md](../specs/service-start.md)). Remote access step by
 step: [remote-access.md](remote-access.md).
 
+To check the pinned question, send a long paragraph to the fake agent. Scroll until the question
+leaves the history. Its preview should sit above the scrollable area. Scroll back to the original
+and check that the preview disappears and the history fills the space.
+
 ### Agent adapters
 
 An adapter that does not come with the service is one jar in `$XDG_DATA_HOME/crawdad/adapters/`

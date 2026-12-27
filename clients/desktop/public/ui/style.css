@@ -103,6 +103,12 @@
   color: var(--cd-color-fg);
 }
 
+[data-role="pinned-question"],
+[data-role="jump-question"] {
+  background: #001f27;
+  color: var(--cd-color-fg);
+}
+
 [data-role="chat-choice"]:not([aria-current="true"]) {
   border-color: transparent;
 }
