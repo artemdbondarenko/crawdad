@@ -30,15 +30,16 @@ public interface AgentAdapter {
     }
 
     /**
-     * Starts a session in the mode {@code modeId} and returns its id and, for an adapter that resumes sessions, the
-     * external id to resume it by later ({@code ADAPTER-23}, {@code ADAPTER-35}).
+     * Starts a session in the mode {@code modeId} and returns its id and, for an adapter that resumes sessions or
+     * changes the records of its agent, the external id to do so by later ({@code ADAPTER-23}, {@code ADAPTER-35}).
      */
     SessionStart startSession(String modeId);
 
     /**
      * Resumes the session of {@code externalId}, an id {@link #startSession} gave, and returns the id of the live
      * session. The working folder is that of the current run and the mode is {@code modeId}, never ones kept with
-     * the session ({@code ADAPTER-26}). The default is for an adapter that cannot resume sessions.
+     * the session ({@code ADAPTER-26}). A session in the archive of the agent is taken out of it first
+     * ({@code ADAPTER-51}). The default is for an adapter that cannot resume sessions.
      *
      * @throws SessionBusyException when another writer holds the session
      * @throws SessionGoneException when the session cannot be found or resumed ({@code ADAPTER-27})
@@ -88,6 +89,44 @@ public interface AgentAdapter {
      * Must not wait for the answer to end. Events reported after this reach no client.
      */
     void endSession(String sessionId);
+
+    /**
+     * Deletes the agent's record of the session of {@code externalId}, an id {@link #startSession} gave, and says what
+     * became of it ({@code ADAPTER-49}). The service ends the live session before. The default is for an adapter that
+     * does not support it; the chat is deleted from Crawdad all the same.
+     *
+     * <p>As for {@link #renameSession}, {@link #archiveSession} and {@link #unarchiveSession}, the adapter answers
+     * within a limit of time of its own, and the cause of a failure stays in its log ({@code ADAPTER-48}).
+     */
+    default DeleteOutcome deleteSession(String externalId) {
+        return DeleteOutcome.UNSUPPORTED;
+    }
+
+    /**
+     * Gives the agent's record of the session the name {@code title}, which the owner gave the chat: one line, not
+     * empty ({@code ADAPTER-50}). The session may be live, also with an answer under way. The default is for an
+     * adapter that does not support it.
+     */
+    default ChangeOutcome renameSession(String externalId, String title) {
+        return ChangeOutcome.UNSUPPORTED;
+    }
+
+    /**
+     * Puts the agent's record of the session into the agent's archive, without deleting anything of it
+     * ({@code ADAPTER-50}). The service ends the live session before. The default is for an adapter that does not
+     * support it.
+     */
+    default ChangeOutcome archiveSession(String externalId) {
+        return ChangeOutcome.UNSUPPORTED;
+    }
+
+    /**
+     * Takes the agent's record of the session out of the agent's archive ({@code ADAPTER-50}). The default is for an
+     * adapter that does not support it.
+     */
+    default ChangeOutcome unarchiveSession(String externalId) {
+        return ChangeOutcome.UNSUPPORTED;
+    }
 
     /**
      * Whether the agent executes configuration found in the repository it works in: hooks, MCP servers,

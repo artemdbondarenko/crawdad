@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
+import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Delta;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.End;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ApprovalClosed;
@@ -30,6 +33,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class FakeAgentAdapterTest {
@@ -79,8 +83,52 @@ class FakeAgentAdapterTest {
     @Tag("ADAPTER-23")
     @Tag("ADAPTER-27")
     void theFakeAgentKeepsNothingToResume() {
-        assertThat(adapter.startSession("default").externalId()).isEmpty();
-        assertThatThrownBy(() -> adapter.resumeSession("anything", "default")).isInstanceOf(SessionGoneException.class);
+        String externalId = adapter.startSession("default").externalId().orElseThrow();
+
+        assertThatThrownBy(() -> adapter.resumeSession(externalId, "default")).isInstanceOf(SessionGoneException.class);
+    }
+
+    @Test
+    @Tag("FAKE-12")
+    void theRecordOfASessionIsChangedAndDeletedOnce() {
+        String externalId = adapter.startSession("default").externalId().orElseThrow();
+
+        assertThat(adapter.renameSession(externalId, "Release notes")).isEqualTo(ChangeOutcome.DONE);
+        assertThat(adapter.archiveSession(externalId)).isEqualTo(ChangeOutcome.DONE);
+        assertThat(adapter.unarchiveSession(externalId)).isEqualTo(ChangeOutcome.DONE);
+        assertThat(adapter.deleteSession(externalId)).isEqualTo(DeleteOutcome.DELETED);
+        assertThat(adapter.deleteSession(externalId)).isEqualTo(DeleteOutcome.GONE);
+        assertThat(adapter.renameSession(externalId, "Release notes")).isEqualTo(ChangeOutcome.FAILED);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"deleted, DELETED, DONE", "gone, GONE, FAILED", "unsupported, UNSUPPORTED, UNSUPPORTED",
+            "busy, BUSY, FAILED", "failed, FAILED, FAILED", "unknown, UNKNOWN, FAILED"})
+    @Tag("FAKE-12")
+    void aTextSaysHowTheRecordOfItsSessionAnswers(String word, DeleteOutcome deletion, ChangeOutcome change) {
+        SessionStart start = adapter.startSession("default");
+        String externalId = start.externalId().orElseThrow();
+        String other = adapter.startSession("default").externalId().orElseThrow();
+
+        assertThat(answer(send(start.id(), "record: " + word))).isEqualTo("You said: record: " + word);
+        adapter.endSession(start.id());
+
+        assertThat(adapter.renameSession(externalId, "Release notes")).isEqualTo(change);
+        assertThat(adapter.archiveSession(externalId)).isEqualTo(change);
+        assertThat(adapter.unarchiveSession(externalId)).isEqualTo(change);
+        assertThat(adapter.deleteSession(externalId)).isEqualTo(deletion);
+        assertThat(adapter.deleteSession(other)).isEqualTo(DeleteOutcome.DELETED);
+    }
+
+    @Test
+    @Tag("FAKE-12")
+    void anotherWordChangesNothing() {
+        SessionStart start = adapter.startSession("default");
+
+        send(start.id(), "record: busy");
+        send(start.id(), "record: whatever");
+
+        assertThat(adapter.deleteSession(start.externalId().orElseThrow())).isEqualTo(DeleteOutcome.BUSY);
     }
 
     @Test

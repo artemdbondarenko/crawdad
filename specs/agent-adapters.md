@@ -212,6 +212,16 @@ Covers: `ADAPTER-27`, [`SES-9`](sessions.md).
    session; the timeline says that the agent does not remember the messages above, and the text is
    answered.
 
+### S-ADAPTER-16. The record of a session is deleted
+
+Covers: `ADAPTER-48`, `ADAPTER-49`.
+
+1. The service runs an adapter that supports deleting. It asks the adapter to delete the session of a chat by the
+   external id from its registry, while the owner has the same session open in the agent's own program.
+2. The adapter answers `BUSY`; the record stays. The owner closes the other program, and the service asks again.
+   The agent erases the record, and the adapter answers `DELETED`. Asked once more, it answers `GONE`.
+3. With an adapter that does not support deleting, the answer is `UNSUPPORTED`, and the agent hears of nothing.
+
 ### S-ADAPTER-13. The modes of an adapter
 
 Covers: `ADAPTER-30`, `ADAPTER-31`, `ADAPTER-38`, [`SES-27`](sessions.md).
@@ -346,13 +356,14 @@ how one adapter meets them is in its specification. An adapter that cannot resum
 
 - **ADAPTER-23.** Starting a session, an adapter that resumes sessions MUST return, besides the id of
   the session, an id it can resume it by later — its **external id**. An adapter that cannot resume
-  sessions MUST return no external id.
+  sessions but supports a change of `ADAPTER-48` MUST return one too, and reports the session as gone when
+  asked to resume it (`ADAPTER-27`). An adapter that can do neither MUST return no external id.
 - **ADAPTER-24.** An adapter that resumes sessions MUST keep what it needs to resume a session for as
   long as the session can be resumed, also after the session ends (`ADAPTER-14`) and after the
-  service stops.
-- **ADAPTER-25.** The adapter MUST resume only an external id the service gives it, and the service
-  gives it only ids from its registry of chats of this adapter and working folder
-  ([`SES-4`](sessions.md)). The adapter MUST NOT list, open or resume any other session of its agent.
+  service stops. The one exception is a session the service asks it to delete (`ADAPTER-49`).
+- **ADAPTER-25.** The adapter MUST resume, rename, archive and delete only an external id the service gives
+  it, and the service gives it only ids from its registry of chats of this adapter and working folder
+  ([`SES-4`](sessions.md)). The adapter MUST NOT list, open, resume or change any other session of its agent.
 - **ADAPTER-26.** On every resume and on every turn of a resumed session, the adapter MUST apply the
   working folder ([`ADAPTER-12`](#the-working-folder)) and the mode the service gives for the chat
   (`ADAPTER-35`), as for a new session, and never ones kept with the session, set in the agent's own
@@ -365,6 +376,26 @@ how one adapter meets them is in its specification. An adapter that cannot resum
   MUST be readable and writable by the owner's OS user only.
 - **ADAPTER-29.** The external id is the adapter's: it MUST NOT be part of a text, an event or
   anything else the adapter reports to the service for a client ([`SES-5`](sessions.md)).
+
+### The agent's record of a session
+
+An agent may keep a record of a session of its own, which the owner also sees in the agent's own program.
+When the owner renames, archives or deletes a chat, the service asks the adapter to do the same with that
+record. Agents differ in what they can do, so an adapter supports each of these changes or not.
+
+- **ADAPTER-48.** An adapter MAY support deleting, renaming and archiving the agent's record of a session,
+  each on its own; archiving and unarchiving go together. For a change it does not support it MUST answer
+  that it does not, and do nothing. It MUST answer within a limit of time of its own, and give the service only
+  the outcome: the words of the agent, which may hold the external id, stay out of it (`ADAPTER-29`).
+- **ADAPTER-49.** Asked to delete a session, the adapter MUST answer with one of the
+  [outcomes](#outcomes-of-a-change-of-a-record). It MUST answer `DELETED` only when the agent erased the
+  record, whether it was archived or not; an adapter whose agent can only hide it does not support deleting.
+  A record that cannot be found MUST be `GONE`, one held by another writer `BUSY`, and one of which the
+  agent did not say in time what became of it `UNKNOWN`.
+- **ADAPTER-50.** Asked to rename, archive or unarchive a session, the adapter MUST answer whether it did. A
+  record that was as asked before is done. Archiving MUST NOT delete anything of the session.
+- **ADAPTER-51.** When the agent cannot go on with a session in its archive, an adapter that resumes sessions
+  MUST take it out of the archive before it resumes it, whoever put it there. It MUST NOT report it as gone.
 
 ### Modes
 
@@ -503,7 +534,7 @@ split in three:
 
 | Name | What it is | Executes repository configuration | Resumes sessions | Rules |
 |---|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | no: it returns no external id (`ADAPTER-23`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-11` ([Conversation](conversation.md)) |
+| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes and deletes records it only pretends to keep (`ADAPTER-48`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-12` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -533,12 +564,13 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
 | `ConfigurationItem` | an item: path, kind, name, fingerprint, where a link leads, whether it is checked, and the text of instructions (`ADAPTER-41`, `ADAPTER-42`, `ADAPTER-44`) |
 | `RepositoryConfigurationException` | a checked exception of `repositoryConfiguration`, whose message is one line for the owner (`ADAPTER-43`) |
 | `Mode` | a mode: id, label, description, the properties of [Mode](#mode), whether it is safe (`ADAPTER-30`, `ADAPTER-31`) and whether it hides the places of device keys (`ADAPTER-46`) |
-| `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that cannot resume sessions (`ADAPTER-23`) |
+| `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that can neither resume sessions nor change their records (`ADAPTER-23`) |
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
+| `DeleteOutcome`, `ChangeOutcome` | what became of a change of the agent's record ([Outcomes](#outcomes-of-a-change-of-a-record)) |
 | `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`) |
 
 Any change of these types that an adapter built for the previous version cannot run with is a new
@@ -547,6 +579,23 @@ Crawdad this does not hold: the contract may change while its version stays `1.0
 rebuilt against the `adapter-api` of the service it runs with. How the module reaches a build outside
 this repository is not part of the contract; `./mvnw install` puts it into the local Maven
 repository.
+
+### Outcomes of a change of a record
+
+| `DeleteOutcome` | What it says (`ADAPTER-49`) |
+|---|---|
+| `DELETED` | the agent erased its record |
+| `GONE` | there was no record any more |
+| `UNSUPPORTED` | the adapter does not support deleting; the record stays |
+| `BUSY` | another writer holds the session; the record stays, and it may work later |
+| `FAILED` | the agent refused or failed; the record stays |
+| `UNKNOWN` | the agent did not answer in time; the record may be deleted or not |
+
+| `ChangeOutcome` | What it says (`ADAPTER-50`) |
+|---|---|
+| `DONE` | the record is as asked |
+| `UNSUPPORTED` | the adapter does not support this change |
+| `FAILED` | it did not work this time |
 
 ### Mode
 
@@ -587,7 +636,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-47`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-51`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -606,3 +655,5 @@ declares.
 |---|---|---|
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |
+| `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
+| `ADAPTER-25`, `ADAPTER-48` in the service | It asks for no change of a record yet. | #114 |

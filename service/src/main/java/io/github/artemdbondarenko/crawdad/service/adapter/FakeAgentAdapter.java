@@ -5,13 +5,16 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
+import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
+import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -26,8 +29,9 @@ import java.util.stream.Collectors;
  * streamed word by word, so tests can check that the whole answer arrives intact and in order. A text
  * {@code approve: <rest>} plays a tool call that waits for the owner's approval, and {@code refuse: <rest>} one
  * the agent declines by itself ({@code FAKE-5}–{@code FAKE-8}). A text {@code plan: <rest>} asks to go on in
- * another mode ({@code FAKE-10}); the modes change nothing else. Built into the service under the name
- * {@value #NAME} ({@code FAKE-4}).
+ * another mode ({@code FAKE-10}); the modes change nothing else. A text {@code record: <outcome>} says how the agent's
+ * record of the session answers when it is renamed, archived or deleted ({@code FAKE-12}). Built into the service
+ * under the name {@value #NAME} ({@code FAKE-4}).
  */
 public final class FakeAgentAdapter implements AgentAdapter {
 
@@ -39,6 +43,7 @@ public final class FakeAgentAdapter implements AgentAdapter {
     static final String APPROVE = "approve: ";
     static final String REFUSE = "refuse: ";
     static final String PLAN = "plan: ";
+    static final String RECORD = "record: ";
     static final String ALLOW_OPTION = "allow";
     static final String DECLINE_OPTION = "decline";
     static final String KEEP_OPTION = "keep";
@@ -54,6 +59,15 @@ public final class FakeAgentAdapter implements AgentAdapter {
                     Set.of(Mode.Unasked.READ_COMMAND, Mode.Unasked.CHANGE_COMMAND), Mode.Decider.OWNER,
                     Mode.Bound.OS_SANDBOX, false, true));
 
+    /** What the owner may write after {@link #RECORD}. */
+    private static final Map<String, DeleteOutcome> OUTCOMES = Map.of(
+            "deleted", DeleteOutcome.DELETED,
+            "gone", DeleteOutcome.GONE,
+            "unsupported", DeleteOutcome.UNSUPPORTED,
+            "busy", DeleteOutcome.BUSY,
+            "failed", DeleteOutcome.FAILED,
+            "unknown", DeleteOutcome.UNKNOWN);
+
     /** Splits before every whitespace character, so the parts joined back give the exact text. */
     private static final Pattern PARTS = Pattern.compile("(?=\\s)");
 
@@ -62,6 +76,8 @@ public final class FakeAgentAdapter implements AgentAdapter {
     private static final String ENDED = "\0end";
 
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    /** The records of the sessions by their external ids: how each answers when it is deleted ({@code FAKE-12}). */
+    private final Map<String, DeleteOutcome> records = new ConcurrentHashMap<>();
     private final Path workingDirectory;
 
     /** A fake agent in the current folder. */
@@ -75,12 +91,17 @@ public final class FakeAgentAdapter implements AgentAdapter {
 
     /** The wait of one session for the owner; guarded by itself. */
     private static final class Session {
+        private final String externalId;
         private String requestId;
         private Set<String> options;
         private CompletableFuture<String> choice;
         private boolean answering;
         private boolean stopped;
         private boolean ended;
+
+        Session(String externalId) {
+            this.externalId = externalId;
+        }
     }
 
     @Override
@@ -100,8 +121,43 @@ public final class FakeAgentAdapter implements AgentAdapter {
     @Override
     public SessionStart startSession(String modeId) {
         String sessionId = UUID.randomUUID().toString();
-        sessions.put(sessionId, new Session());
-        return SessionStart.withoutExternalId(sessionId);
+        String externalId = UUID.randomUUID().toString();
+        records.put(externalId, DeleteOutcome.DELETED);
+        sessions.put(sessionId, new Session(externalId));
+        return new SessionStart(sessionId, Optional.of(externalId));
+    }
+
+    /** The record is gone after its deletion, and with the service: it is only in memory ({@code FAKE-12}). */
+    @Override
+    public DeleteOutcome deleteSession(String externalId) {
+        DeleteOutcome outcome = records.getOrDefault(externalId, DeleteOutcome.GONE);
+        if (outcome == DeleteOutcome.DELETED) {
+            records.remove(externalId);
+        }
+        return outcome;
+    }
+
+    @Override
+    public ChangeOutcome renameSession(String externalId, String title) {
+        return change(externalId);
+    }
+
+    @Override
+    public ChangeOutcome archiveSession(String externalId) {
+        return change(externalId);
+    }
+
+    @Override
+    public ChangeOutcome unarchiveSession(String externalId) {
+        return change(externalId);
+    }
+
+    private ChangeOutcome change(String externalId) {
+        return switch (records.getOrDefault(externalId, DeleteOutcome.GONE)) {
+            case DELETED -> ChangeOutcome.DONE;
+            case UNSUPPORTED -> ChangeOutcome.UNSUPPORTED;
+            case GONE, BUSY, FAILED, UNKNOWN -> ChangeOutcome.FAILED;
+        };
     }
 
     @Override
@@ -129,6 +185,12 @@ public final class FakeAgentAdapter implements AgentAdapter {
         if (text.startsWith(PLAN)) {
             plan(session, messageId, text.substring(PLAN.length()), listener);
             return;
+        }
+        if (text.startsWith(RECORD)) {
+            DeleteOutcome outcome = OUTCOMES.get(text.substring(RECORD.length()));
+            if (outcome != null) {
+                records.replace(session.externalId, outcome);
+            }
         }
         answer(listener, messageId, ANSWER_PREFIX + text);
     }
