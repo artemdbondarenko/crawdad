@@ -4,6 +4,13 @@ Rules for agents working on this repository.
 
 ## Repository
 
+### Language and documentation
+
+1. Everything in this repository is in English, except the locales.
+2. A pull request that changes behaviour also brings `README.md`, `docs/` and `specs/` in line with it.
+3. The decision in an accepted ADR is not rewritten. A new ADR refines or supersedes it, and the status of
+   the old one links to the new one.
+
 ### Writing to GitHub
 
 1. Nothing is written to GitHub (branches, commits, pull requests) without an issue for it. When
@@ -34,6 +41,9 @@ Rules for agents working on this repository.
 4. Several pull requests may be open at the same time. Preferably they are independent: they can be
    reviewed and merged in any order. When one does depend on another that is not merged yet, open it as
    a draft on top of the branch of that one and name the dependency in its description.
+5. Before opening a pull request, rebase its branch on the current `main`, or on the branch it depends on,
+   and run the full build on it: `./mvnw verify`. The build must pass. Only a pull request that
+   [CI does not build](docs/development.md#build-everything) needs none.
 
 ## Issues
 
@@ -120,8 +130,9 @@ from it and do not start the `pfr-*` skills until its final description is agree
 4. Write the final description of the feature: its requirements, its constraints and what is out of
    scope. Show it to the owner and wait for their approval. Then put it into the issue and set the issue
    to Backlog.
-5. Only then start the `pfr-*` skills, beginning with the research. The agreed description is their
-   source.
+5. Only then start the `pfr-*` skills. The agreed description is their source. The order is: the research,
+   the design, then the ADR and the specification, then the plan and the code. Do not offer an ADR or a
+   specification before there is a design.
 
 ### Texts of the interface
 
@@ -130,7 +141,7 @@ from it and do not start the `pfr-*` skills until its final description is agree
 2. Everything that can be translated is: buttons, labels, hints, states, errors, the texts for screen
    readers, and the windows of the desktop app. The answers of the agent, the messages of the owner,
    commands, code and the texts of an adapter are shown as they are.
-3. The `crawdad` commands in the terminal, the logs and the documentation stay in English.
+3. The `crawdad` commands in the terminal and the logs are not translated.
 4. No text is written in the code of a widget. It goes into `clients/shared/src/texts/en.ts` and, under the
    same key, into the file of every other language next to it; the widget says it with
    `this.texts.say("key", { name })`. A translation is needed even while the page does not show its
