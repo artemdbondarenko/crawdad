@@ -154,6 +154,9 @@ each chat as you saw it, outlive a reload of the page, a restart of the service 
 remembers a chat it goes on with where its adapter can give the context back; otherwise the chat says
 that it does not.
 
+When your question scrolls out of view, a preview stays on the right above the answer.
+Select the preview to return to the original, or use **Expand** to read a longer question.
+
 - The chats are files in `~/.local/share/crawdad/` (or in `$XDG_DATA_HOME/crawdad/`), open to your OS user
   only: `sessions.json` is the list, and `timelines/` holds the conversations, with commands, paths and
   output, which may contain secrets.
