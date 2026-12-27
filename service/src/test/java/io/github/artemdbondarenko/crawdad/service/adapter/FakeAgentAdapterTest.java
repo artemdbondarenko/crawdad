@@ -7,6 +7,8 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Delta;
@@ -184,6 +186,46 @@ class FakeAgentAdapterTest {
 
         assertThatThrownBy(() -> adapter.sendMessage(session, "", "default", event -> {}))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"look", "approve: x", "refuse: x", "plan: x", "record: busy", ""})
+    @Tag("FAKE-13")
+    @Tag("ADAPTER-52")
+    void namesThePicturesOfAMessageInTheirOrderWhateverItsText(String text) {
+        String session = adapter.startSession("default").id();
+        List<AgentEvent> events = new ArrayList<>();
+
+        assertThat(adapter.takesPictures(session)).isTrue();
+        adapter.sendMessage(session, new OwnerMessage(text, List.of(new Picture("image/png", new byte[3]),
+                new Picture("image/webp", new byte[5]))), "default", events::add);
+
+        assertThat(answer(events)).isEqualTo(
+                "You said: " + text + "\nPictures: image/png 3 bytes, image/webp 5 bytes");
+        assertThat(events).first().isInstanceOf(Start.class);
+        assertThat(events).last().isInstanceOf(End.class);
+        assertThat(events).filteredOn(event -> !(event instanceof Delta)).hasSize(2);
+    }
+
+    @Test
+    @Tag("FAKE-13")
+    void aMessageWithoutPicturesIsAnsweredAsItsText() {
+        List<AgentEvent> events = new ArrayList<>();
+
+        adapter.sendMessage(adapter.startSession("default").id(), new OwnerMessage("refuse: x", List.of()), "default",
+                events::add);
+
+        assertThat(answer(events)).isEqualTo("Declined: x");
+    }
+
+    @Test
+    @Tag("FAKE-13")
+    void rejectsPicturesForAnUnknownSession() {
+        OwnerMessage message = new OwnerMessage("", List.of(new Picture("image/png", new byte[3])));
+
+        assertThatThrownBy(() -> adapter.sendMessage("no-such-session", message, "default", event -> {}))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no-such-session");
     }
 
     @ParameterizedTest

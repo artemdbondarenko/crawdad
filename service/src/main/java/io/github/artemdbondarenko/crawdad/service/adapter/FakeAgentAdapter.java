@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.nio.file.Path;
@@ -30,8 +31,8 @@ import java.util.stream.Collectors;
  * {@code approve: <rest>} plays a tool call that waits for the owner's approval, and {@code refuse: <rest>} one
  * the agent declines by itself ({@code FAKE-5}–{@code FAKE-8}). A text {@code plan: <rest>} asks to go on in
  * another mode ({@code FAKE-10}); the modes change nothing else. A text {@code record: <outcome>} says how the agent's
- * record of the session answers when it is renamed, archived or deleted ({@code FAKE-12}). Built into the service
- * under the name {@value #NAME} ({@code FAKE-4}).
+ * record of the session answers when it is renamed, archived or deleted ({@code FAKE-12}). Pictures it names by their
+ * type and size ({@code FAKE-13}). Built into the service under the name {@value #NAME} ({@code FAKE-4}).
  */
 public final class FakeAgentAdapter implements AgentAdapter {
 
@@ -162,10 +163,7 @@ public final class FakeAgentAdapter implements AgentAdapter {
 
     @Override
     public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
-        Session session = sessions.get(sessionId);
-        if (session == null) {
-            throw new IllegalArgumentException("Unknown session: " + sessionId);
-        }
+        Session session = known(sessionId);
         if (text == null || text.isEmpty()) {
             throw new IllegalArgumentException("The message is empty");
         }
@@ -193,6 +191,35 @@ public final class FakeAgentAdapter implements AgentAdapter {
             }
         }
         answer(listener, messageId, ANSWER_PREFIX + text);
+    }
+
+    /** The fake agent looks at no picture, but says which ones it got ({@code FAKE-13}). */
+    @Override
+    public boolean takesPictures(String sessionId) {
+        return true;
+    }
+
+    @Override
+    public void sendMessage(String sessionId, OwnerMessage message, String modeId, Consumer<AgentEvent> listener) {
+        if (message.pictures().isEmpty()) {
+            sendMessage(sessionId, message.text(), modeId, listener);
+            return;
+        }
+        known(sessionId);
+        String pictures = message.pictures().stream()
+                .map(picture -> picture.type() + " " + picture.content().length + " bytes")
+                .collect(Collectors.joining(", "));
+        String messageId = UUID.randomUUID().toString();
+        listener.accept(new AgentEvent.Start(messageId));
+        answer(listener, messageId, ANSWER_PREFIX + message.text() + "\nPictures: " + pictures);
+    }
+
+    private Session known(String sessionId) {
+        Session session = sessions.get(sessionId);
+        if (session == null) {
+            throw new IllegalArgumentException("Unknown session: " + sessionId);
+        }
+        return session;
     }
 
     /** Reports {@code echo <rest>} as running, asks to run it, and goes on as the owner says ({@code FAKE-5}). */
