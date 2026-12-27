@@ -11,7 +11,7 @@ li[data-kind] {
   padding: calc(var(--cd-space) / 2) var(--cd-space);
 }
 
-/* UI-19: the label of the kind stands on its own line, and every kind has a border of its own. */
+/* UI-19: notices and errors keep a visible label. Every kind has its own border. */
 [data-role="kind-label"] {
   display: block;
   width: fit-content;
@@ -23,6 +23,17 @@ li[data-kind] {
   border: var(--cd-border-width) solid var(--cd-color-border);
   border-radius: var(--cd-radius);
   padding: 0 calc(var(--cd-space) / 2);
+}
+
+/* Keep the author in the reading order without taking a line in the chat. */
+li:is([data-kind="user"], [data-kind="agent"]) > [data-role="kind-label"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* STYLE-5: the rendered text of an answer and of the owner. Blocks keep the line breaks of the entry (UI-17). */
