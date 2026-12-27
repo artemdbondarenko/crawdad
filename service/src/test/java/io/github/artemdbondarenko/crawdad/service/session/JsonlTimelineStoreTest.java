@@ -483,6 +483,29 @@ class JsonlTimelineStoreTest {
 
     @Test
     @Tag("SES-25")
+    void aDeletedTimelineLeavesNoFileAndFreesItsPlace() throws IOException {
+        store.append(CHAT, new User("hello", AT));
+        long line = Files.size(directory.resolve(CHAT + ".jsonl"));
+        JsonlTimelineStore full = JsonlTimelineStore.open(directory, 100L * line, 2L * line);
+        full.append(OTHER, new User("hello", AT));
+        full.draft(CHAT);
+        assertThatThrownBy(() -> full.append(OTHER, new User("hello", AT))).isInstanceOf(TimelineFullException.class);
+
+        full.delete(CHAT);
+
+        try (var files = Files.list(directory)) {
+            assertThat(files).containsExactly(directory.resolve(OTHER + ".jsonl"));
+        }
+        assertThat(full.page(CHAT, null, PAGE).entries()).isEmpty();
+        full.append(OTHER, new User("hello", AT));
+        assertThat(full.page(OTHER, null, PAGE).entries()).hasSize(2);
+        // Deleting it again is no failure and frees nothing more.
+        full.delete(CHAT);
+        assertThatThrownBy(() -> full.append(OTHER, new User("hello", AT))).isInstanceOf(TimelineFullException.class);
+    }
+
+    @Test
+    @Tag("SES-25")
     void filesThatAreNotTimelinesAreNotCounted() throws IOException {
         int line = JSON.writeValueAsBytes(new User("hello", AT)).length + 1;
         Files.writeString(directory.resolve("notes.txt"), "x".repeat(10 * line));

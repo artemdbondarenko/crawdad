@@ -103,6 +103,44 @@ class SessionRegistryTest {
         assertThat(store.saves).hasSize(1);
     }
 
+    @Test
+    @Tag("SES-1")
+    void aRemovedChatIsGoneFromTheRegistryAndTheStore() throws IOException {
+        RecordingStore store = new RecordingStore(List.of(entry("one", SessionState.IDLE),
+                entry("two", SessionState.IDLE), entry("three", SessionState.IDLE)));
+        SessionRegistry registry = SessionRegistry.open(store);
+
+        registry.remove("two");
+
+        assertThat(registry.snapshot()).extracting(SessionEntry::sessionId).containsExactly("one", "three");
+        assertThat(store.saves).containsExactly(registry.snapshot());
+        // Neither a second time nor a late change brings it back.
+        registry.remove("two");
+        assertThat(store.saves).hasSize(1);
+        registry.keep(entry("two", SessionState.IDLE));
+        assertThat(registry.snapshot()).extracting(SessionEntry::sessionId).containsExactly("one", "three");
+    }
+
+    @Test
+    @Tag("SES-1")
+    void aChatWhoseRemovalCannotBeSavedStays() throws IOException {
+        SessionStore failing = new SessionStore() {
+            @Override
+            public List<SessionEntry> load() {
+                return List.of(entry("one", SessionState.IDLE));
+            }
+
+            @Override
+            public void save(List<SessionEntry> entries) throws IOException {
+                throw new IOException("disk full");
+            }
+        };
+        SessionRegistry registry = SessionRegistry.open(failing);
+
+        assertThatThrownBy(() -> registry.remove("one")).isInstanceOf(IOException.class).hasMessage("disk full");
+        assertThat(registry.snapshot()).extracting(SessionEntry::sessionId).containsExactly("one");
+    }
+
     private static SessionEntry of(String id, String adapter, ChosenMode mode) {
         return new SessionEntry(id, adapter, "/src/a", null, id, AT, AT, SessionState.IDLE, mode);
     }

@@ -48,6 +48,12 @@ public interface TimelineStore {
     /** Deletes the draft of the chat, if there is one. */
     void deleteDraft(String sessionId) throws IOException;
 
+    /**
+     * Deletes the timeline and the draft of the chat, each if there is one, and frees their place within the limits of
+     * {@code SES-25}. No answer may be under way in the chat. After a failure it can be asked for again.
+     */
+    void delete(String sessionId) throws IOException;
+
     /** The draft of one answer. Not thread-safe. */
     interface Draft {
 

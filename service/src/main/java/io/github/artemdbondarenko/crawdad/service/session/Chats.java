@@ -12,6 +12,7 @@ import io.github.artemdbondarenko.crawdad.service.log.WarningAggregator;
 import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.session.NumberedMap.Numbered;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry.Reset;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
@@ -24,7 +25,6 @@ import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -66,7 +66,7 @@ public final class Chats {
     private final SessionLimits limits = new SessionLimits(new WarningAggregator(LOG));
     private final Set<ChatClient> clients = new CopyOnWriteArraySet<>();
     /** In the order of creation; guarded by itself. */
-    private final Map<String, Chat> chats = new LinkedHashMap<>();
+    private final NumberedMap<Chat> chats = new NumberedMap<>();
     private volatile boolean stopped;
 
     /**
@@ -98,7 +98,7 @@ public final class Chats {
         for (SessionEntry entry : registry.snapshot()) {
             if (entry.adapter().equals(newChats.adapter())
                     && entry.workdir().equals(newChats.workingDirectory().toString())) {
-                chats.put(entry.sessionId(), new Chat(this, entry, false));
+                chats.add(entry.sessionId(), new Chat(this, entry, false));
             }
         }
     }
@@ -251,7 +251,7 @@ public final class Chats {
 
     private List<Chat> all() {
         synchronized (chats) {
-            return List.copyOf(chats.values());
+            return chats.values();
         }
     }
 
@@ -259,18 +259,23 @@ public final class Chats {
 
     /** Sends a page of the list, oldest chat first ({@code SES-19}). */
     public void list(ChatClient client, String cursor) {
-        List<Chat> all = all();
-        // The cursor of a page is the number of chats before it; none is ever removed.
-        if (cursor != null && (!CURSOR.matcher(cursor).matches() || Integer.parseInt(cursor) > all.size())) {
+        // The cursor of a page is the number of its first chat, which stays good when a chat is removed.
+        List<Numbered<Chat>> left;
+        synchronized (chats) {
+            left = cursor == null ? chats.from(0)
+                    : CURSOR.matcher(cursor).matches() && Integer.parseInt(cursor) <= chats.next()
+                            ? chats.from(Integer.parseInt(cursor)) : null;
+        }
+        if (left == null) {
             client.send(new ProtocolMessage.Error(null, ErrorCode.UNKNOWN_CURSOR, "Unknown cursor"));
             return;
         }
-        int index = cursor == null ? 0 : Integer.parseInt(cursor);
         int empty = TimelineMessages.size(new SessionListPage(List.of(), LONGEST_CURSOR));
         int used = empty;
         List<SessionSummary> page = new ArrayList<>();
-        for (; index < all.size(); index++) {
-            SessionSummary summary = all.get(index).summary();
+        int index = 0;
+        for (; index < left.size(); index++) {
+            SessionSummary summary = left.get(index).value().summary();
             // One byte more for the comma between two chats.
             int bytes = TimelineMessages.size(new SessionListPage(List.of(summary), LONGEST_CURSOR)) - empty + 1;
             if (used + bytes > TimelineMessages.MAX_FRAME_BYTES) {
@@ -279,7 +284,7 @@ public final class Chats {
             page.add(summary);
             used += bytes;
         }
-        client.send(new SessionListPage(page, index < all.size() ? String.valueOf(index) : null));
+        client.send(new SessionListPage(page, index < left.size() ? String.valueOf(left.get(index).number()) : null));
     }
 
     public void open(ChatClient client, String sessionId) {
@@ -379,7 +384,7 @@ public final class Chats {
                         "The chat could not be created"));
                 return;
             }
-            chats.put(entry.sessionId(), chat);
+            chats.add(entry.sessionId(), chat);
         }
         if (!modeId.equals(newChats.id())) {
             // Reset by a revocation that did not see this chat yet (SES-35).
@@ -413,7 +418,7 @@ public final class Chats {
         int reset = (int) own.stream().filter(Chat::resetMode).count();
         Set<String> done;
         synchronized (chats) {
-            done = Set.copyOf(chats.keySet());
+            done = Set.copyOf(chats.ids());
         }
         return reset + resetStored(revokedAt, done);
     }

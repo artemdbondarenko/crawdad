@@ -81,6 +81,14 @@ public final class SessionRegistry {
         keepAll(with(entry));
     }
 
+    /** Removes the chat, if it is here; when that cannot be saved, the chat stays. */
+    synchronized void remove(String sessionId) throws IOException {
+        List<SessionEntry> left = entries.stream().filter(entry -> !entry.sessionId().equals(sessionId)).toList();
+        if (left.size() < entries.size()) {
+            save(left);
+        }
+    }
+
     private List<SessionEntry> with(SessionEntry changed) {
         return entries.stream().map(entry -> entry.sessionId().equals(changed.sessionId()) ? changed : entry).toList();
     }

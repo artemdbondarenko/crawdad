@@ -140,7 +140,11 @@ public record DataDirectory(Path data, Path runtime) {
             Files.deleteIfExists(temporary);
             throw e;
         }
-        // The rename itself survives a crash only once the directory entry is on disk.
+        sync(directory);
+    }
+
+    /** Puts the entries of the directory on the disk: only then does a rename or a deletion in it survive a crash. */
+    public static void sync(Path directory) throws IOException {
         try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
             channel.force(true);
         }
