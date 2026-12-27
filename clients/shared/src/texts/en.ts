@@ -143,7 +143,6 @@ export const ENGLISH = {
   "composer.message": "Message",
   "composer.send": "Send",
   "composer.stop": "Stop",
-  "conversation.agent": "Agent",
   "conversation.close": "Close",
   "conversation.error": "Error",
   "conversation.expand": "Expand",
@@ -153,7 +152,6 @@ export const ENGLISH = {
   "conversation.older": "Earlier messages",
   "conversation.question": "Question",
   "conversation.stopped": "Stopped",
-  "conversation.user": "You",
   "details.cut": "[The rest of the details was cut.]",
   "details.size": {
     by: "lines",

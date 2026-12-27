@@ -160,7 +160,7 @@ describe("the language of the page", () => {
     /** The language a screen reader takes for the element. */
     const language = (role: string): string | null | undefined =>
       root.querySelector(`[data-role="${role}"]`)?.closest("[lang]")?.getAttribute("lang");
-    for (const own of ["kind-label", "stopped", "tool-status", "code-copy", "status"]) {
+    for (const own of ["stopped", "tool-status", "code-copy", "status"]) {
       expect(language(own), own).toBe("ru");
     }
     for (const other of ["tool", "chat-title"]) expect(language(other), other).toBe("");
