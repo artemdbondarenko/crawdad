@@ -19,6 +19,8 @@
     { "$ref": "#/$defs/SessionRename" },
     { "$ref": "#/$defs/SessionPinSet" },
     { "$ref": "#/$defs/SessionArchiveSet" },
+    { "$ref": "#/$defs/SessionDelete" },
+    { "$ref": "#/$defs/SessionDeleted" },
     { "$ref": "#/$defs/SettingsNewChatModeSet" },
     { "$ref": "#/$defs/SettingsChanged" },
     { "$ref": "#/$defs/FolderTrustGet" },
@@ -121,7 +123,8 @@
         "too_many_new_chats", "too_many_answers", "chat_not_created", "timeline_unreadable", "text_not_kept",
         "agent_not_released", "agent_failed", "agent_mode_not_changed", "mode_unavailable",
         "mode_changes_too_often", "mode_not_saved", "new_chat_mode_not_saved", "chat_not_saved",
-        "chat_busy", "chat_archived", "device_unpaired",
+        "chat_busy", "chat_archived", "chat_changed", "chat_deleting", "agent_record_busy", "agent_delete_failed",
+        "agent_delete_unknown", "chat_not_deleted", "device_unpaired",
         "folder_changed", "folder_replaced", "folder_unreadable", "trust_not_saved",
         "configuration_unlisted", "configuration_item_too_long", "adapter_message", "pairing_request_closed"
       ]
@@ -587,6 +590,38 @@
       "required": ["type", "session_id", "archived"],
       "additionalProperties": false,
       "examples": [{ "type": "session.archive.set", "session_id": "3f2b9c1e", "archived": true }]
+    },
+    "SessionDelete": {
+      "description": "Client to service: delete a chat; state and last_turn_at are those of the summary the owner was shown.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.delete" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
+        "last_turn_at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["type", "session_id", "state", "last_turn_at"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "session.delete",
+          "session_id": "3f2b9c1e",
+          "state": "idle",
+          "last_turn_at": "2026-12-12T10:00:00Z"
+        }
+      ]
+    },
+    "SessionDeleted": {
+      "description": "Service to client, on every open connection: a chat is deleted; agent_record_left says that the adapter does not support deleting, so the agent keeps its record.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "session.deleted" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "agent_record_left": { "type": "boolean" }
+      },
+      "required": ["type", "session_id", "agent_record_left"],
+      "additionalProperties": false,
+      "examples": [{ "type": "session.deleted", "session_id": "3f2b9c1e", "agent_record_left": false }]
     },
     "SettingsNewChatModeSet": {
       "description": "Client to service: set the mode of a new chat.",

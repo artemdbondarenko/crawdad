@@ -1115,6 +1115,12 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `chat_not_saved` | the name of the chat, or that it is pinned or archived, could not be written |
 | `chat_busy` | the chat is to be archived while an answer is under way |
 | `chat_archived` | an archived chat is to be pinned |
+| `chat_changed` | a turn has started since the owner was shown the chat that is to be deleted |
+| `chat_deleting` | the chat is being deleted |
+| `agent_record_busy` | another program holds the agent's record of the chat, which was not deleted |
+| `agent_delete_failed` | the agent could not delete its record of the chat |
+| `agent_delete_unknown` | the agent did not say in time whether it deleted its record of the chat |
+| `chat_not_deleted` | a file of the chat could not be deleted |
 | `device_unpaired` | the device was unpaired meanwhile |
 | `folder_changed` | what is trusted is not what the folder holds now |
 | `folder_replaced` | the working folder became another one while it was read |
@@ -1148,5 +1154,5 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-62`, `UI-63`, `UI-65`, and what `UI-39`, `UI-60` and `UI-64` say of archiving and deleting | The menu has no **Archive** and no **Delete…**, and the archive is not shown apart: an archived chat stands in the list. The client passes over `session.deleted`. The other codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |
+| `UI-62`, `UI-63`, `UI-65`, and what `UI-39`, `UI-60` and `UI-64` say of archiving and deleting | The menu has no **Archive** and no **Delete…**, and the archive is not shown apart: an archived chat stands in the list. The client passes over `session.deleted`. | #114 |
 | `UI-56`–`UI-59` | The question scrolls away with the conversation. | [#279](https://github.com/artemdbondarenko/crawdad/issues/279) |

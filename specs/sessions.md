@@ -435,19 +435,21 @@ Covers: `SES-43`, `SES-44`.
   of the owner gets a new id of its session (`SES-9`), the service MUST pass the name on then. A name or a place
   in the archive that the owner gives in the agent's own program does not come to Crawdad.
 - **SES-41.** `session.delete` carries the `state` and the `last_turn_at` of the summary the owner was shown. When
-  a turn has started in the chat since that summary, the service MUST answer with `error` and delete nothing.
+  a turn has started in the chat since that summary, the service MUST answer with `error` and delete nothing. So
+  that it can tell, a turn that starts MUST move `last_turn_at` on, by a millisecond at least.
   Otherwise it MUST decline the open request of the chat, stop its answer and end its live session, and then delete
   the chat as `SES-43` says.
 - **SES-42.** While a chat is being deleted, no turn may start in it and nothing of it may be written. A text
   that was taken before and has not started its turn, and every message that would change the chat, MUST be answered
   with `error`. Another `session.delete` MUST join the deletion under way and end as it does.
-- **SES-43.** The service MUST delete in this order: the agent's record, when the registry holds an id for it; the
-  timeline with the draft of an answer; the entry of the registry. It MUST go on after the first step when
-  the adapter reports the record as deleted, as gone or that it does not support deleting. In every
-  other case, and when a file cannot be deleted, the chat MUST stay as it was, without the answer that was stopped,
-  and the client that asked MUST get `error` with the reason. When the device that asked is revoked before the
-  service asks the adapter, nothing is deleted. A connection of it that closes stops no deletion. A deletion cut by
-  a stop of the service does not go on by itself: the chat is still there and can be deleted again.
+- **SES-43.** The service MUST delete in this order: the agent's record, when the registry holds an id for it;
+  the timeline with the draft of an answer; the entry of the registry. It MUST go on after the first step when
+  the adapter reports the record as deleted, as gone or that it does not support deleting. In every other case,
+  and when a file cannot be deleted, the chat MUST stay as it was, without the answer that was stopped, and the
+  client that asked MUST get `error` with the reason. When the device that asked is revoked before the service
+  asks the adapter, nothing is deleted, unless another device has joined the deletion. A connection of it that
+  closes stops no deletion. A deletion cut by a stop of the service does not go on by itself: the chat is still
+  there and can be deleted again.
 - **SES-44.** When a chat is deleted, the service MUST send `session.deleted` to every open connection of every
   device. `agent_record_left` is `true` when the adapter does not support deleting. From then on the chat does not
   exist (`SES-24`), and its place within the limits of `SES-25` is free.
@@ -455,19 +457,7 @@ Covers: `SES-43`, `SES-44`.
   change that cannot be written to the registry MUST be answered with `error` and leaves the chat as it was. The
   service MUST do nothing of this section for a connection of a revoked device.
 
-The reasons of an `error` of this section:
-
-| `code` | When |
-|---|---|
-| `chat_busy` | the chat is to be archived while an answer is under way (`SES-39`) |
-| `chat_archived` | an archived chat is to be pinned (`SES-38`) |
-| `chat_not_saved` | the change could not be written to the registry (`SES-45`) |
-| `chat_changed` | a turn has started since the owner was shown the chat (`SES-41`) |
-| `chat_deleting` | the chat is being deleted (`SES-42`) |
-| `agent_record_busy` | another program holds the agent's record (`SES-43`) |
-| `agent_delete_failed` | the agent could not delete its record (`SES-43`) |
-| `agent_delete_unknown` | the agent did not answer in time; its record may be deleted already (`SES-43`) |
-| `chat_not_deleted` | a file of the chat could not be deleted (`SES-43`) |
+The reasons of an `error` are in [Codes of errors](conversation.md#codes-of-errors).
 
 ### Modes
 
@@ -601,4 +591,3 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-41`–`SES-44`, and what `SES-26` says of them | A chat cannot be deleted. The messages and the codes for it are not in the protocol. | #114 |

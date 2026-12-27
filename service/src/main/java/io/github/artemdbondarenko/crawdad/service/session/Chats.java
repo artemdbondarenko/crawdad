@@ -241,6 +241,11 @@ public final class Chats {
         all().forEach(last ? Chat::allLeft : chat -> chat.close(client));
     }
 
+    /** Whether the service stops: the files may belong to the next run. */
+    boolean stopped() {
+        return stopped;
+    }
+
     boolean nobodyConnected() {
         return clients.isEmpty() || stopped;
     }
@@ -342,6 +347,23 @@ public final class Chats {
     /** Archives the chat or takes it out; the connection need not have it open ({@code SES-23}). */
     public void archive(ChatClient client, String sessionId, boolean archived) {
         with(client, sessionId, chat -> chat.archive(client, archived));
+    }
+
+    /**
+     * Deletes the chat, with the agent's record of it, unless a turn has started in it since the owner was shown
+     * {@code shownState} and {@code shownTurnAt} ({@code SES-41}); the connection need not have it open.
+     */
+    public void delete(ChatClient client, String sessionId, String shownState, String shownTurnAt) {
+        with(client, sessionId, chat -> chat.delete(client, shownState, shownTurnAt));
+    }
+
+    /** The files of the chat are deleted: from now on it does not exist ({@code SES-44}). */
+    void deleted(Chat chat, boolean agentRecordLeft) {
+        synchronized (chats) {
+            chats.remove(chat.id());
+        }
+        limits.forget(chat);
+        tellAll(new ProtocolMessage.SessionDeleted(chat.id(), agentRecordLeft));
     }
 
     private void with(ChatClient client, String sessionId, Consumer<Chat> action) {

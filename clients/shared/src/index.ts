@@ -28,6 +28,8 @@ export type {
   SessionBusy,
   SessionChanged,
   SessionClose,
+  SessionDelete,
+  SessionDeleted,
   SessionHistory,
   SessionHistoryPage,
   SessionId,

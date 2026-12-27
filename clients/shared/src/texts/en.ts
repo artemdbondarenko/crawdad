@@ -163,15 +163,26 @@ export const ENGLISH = {
     },
   },
   "error.adapter_message": "The adapter reports:",
+  "error.agent_delete_failed":
+    "The chat was not deleted: the agent could not delete its record of it.",
+  "error.agent_delete_unknown":
+    "The agent did not answer in time, so the chat was not deleted. The agent may not remember it any more. You can delete it again.",
   "error.agent_failed": "The agent could not answer.",
   "error.agent_mode_not_changed": "The agent could not change its mode for this text.",
   "error.agent_not_released":
     "The agent has not let go of the answer that was stopped. Send the text again in a moment.",
+  "error.agent_record_busy":
+    "The chat was not deleted: it is open in another program. Close it there and delete the chat again.",
   "error.cannot_stop": "The agent cannot stop an answer.",
   "error.chat_archived": "An archived chat cannot be pinned. Take it out of the archive first.",
   "error.chat_busy": "The chat has an answer under way. Archive it when the answer has ended.",
+  "error.chat_changed":
+    "The chat has gone on since you were asked. Look at it before you delete it.",
+  "error.chat_deleting": "The chat is being deleted.",
   "error.chat_mode_changed": "The mode of the chat has changed. Check it and send the text again.",
   "error.chat_not_created": "The chat could not be created.",
+  "error.chat_not_deleted":
+    "The chat could not be deleted completely: a file is left. Delete it again.",
   "error.chat_not_open": "The chat is not open on this page. Open it again.",
   "error.chat_not_saved": "The change of the chat could not be saved.",
   "error.configuration_unlisted": "The adapter could not list the configuration of the folder.",

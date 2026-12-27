@@ -30,6 +30,8 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.SessionRename.class, name = "session.rename"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionPinSet.class, name = "session.pin.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionArchiveSet.class, name = "session.archive.set"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SessionDelete.class, name = "session.delete"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SessionDeleted.class, name = "session.deleted"),
     @JsonSubTypes.Type(value = ProtocolMessage.SettingsNewChatModeSet.class, name = "settings.new_chat_mode.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SettingsChanged.class, name = "settings.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGet.class, name = "folder.trust.get"),
@@ -288,6 +290,29 @@ public sealed interface ProtocolMessage {
         public SessionArchiveSet {
             requireNotEmpty(sessionId, "session_id");
             requirePresent(archived, "archived");
+        }
+    }
+
+    /**
+     * Client to service: delete a chat ({@code SES-41}). {@code state} and {@code lastTurnAt} are those of the summary
+     * the owner was shown.
+     */
+    record SessionDelete(String sessionId, String state, String lastTurnAt) implements ProtocolMessage {
+        public SessionDelete {
+            requireNotEmpty(sessionId, "session_id");
+            requireOneOf(state, "state", SESSION_STATES);
+            requireMatching(lastTurnAt, "last_turn_at", TIME);
+        }
+    }
+
+    /**
+     * Service to client, on every open connection: a chat is deleted ({@code SES-44}). {@code agentRecordLeft} says
+     * that the adapter does not support deleting, so the agent keeps its record.
+     */
+    record SessionDeleted(String sessionId, Boolean agentRecordLeft) implements ProtocolMessage {
+        public SessionDeleted {
+            requireNotEmpty(sessionId, "session_id");
+            requirePresent(agentRecordLeft, "agent_record_left");
         }
     }
 

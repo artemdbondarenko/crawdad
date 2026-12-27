@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
+import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -21,12 +22,14 @@ import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -52,6 +55,7 @@ final class Chat {
         IDLE("idle"),
         LIMIT("limit"),
         ARCHIVED("archived"),
+        DELETED("the chat is deleted"),
         NO_CLIENT("no client"),
         REVOKED("revoked device"),
         UNTRUSTED("folder not trusted"),
@@ -90,6 +94,16 @@ final class Chat {
     /** The live session does not know the chat, and the timeline does not say so yet ({@code SES-9}). */
     private boolean contextLost;
     private SessionSummary lastTold;
+    /** What the summary said of the last turn when the turn under way, or the last one, had started. */
+    private Instant turnStartedAt;
+    /** Completes when the live session that ended last has ended with the agent too. */
+    private CompletableFuture<Void> lastEnd = CompletableFuture.completedFuture(null);
+    /** The connections that asked for the deletion under way, null when there is none ({@code SES-42}). */
+    private List<ChatClient> deleting;
+    /** The devices that asked for it, as the log names them. */
+    private String askedOn;
+    /** The files of the chat are deleted; nothing may write them again. */
+    private boolean deleted;
 
     /** {@code fresh} is for a chat its first text creates now. */
     Chat(Chats chats, SessionEntry entry, boolean fresh) {
@@ -106,6 +120,7 @@ final class Chat {
         }
         this.fresh = fresh;
         this.starting = fresh;
+        this.turnStartedAt = entry.lastTurnAt();
         this.lastTold = summary();
     }
 
@@ -117,7 +132,9 @@ final class Chat {
 
     /** Opens the chat for {@code client} ({@code SES-21}). */
     synchronized void open(ChatClient client) {
-        if (!client.gone()) {
+        if (deleted) {
+            error(client, ErrorCode.UNKNOWN_CHAT, "Unknown session: " + id);
+        } else if (!client.gone()) {
             viewers.add(client);
             client.send(new ProtocolMessage.SessionOpened(id, null, summary()));
         }
@@ -170,6 +187,15 @@ final class Chat {
         return false;
     }
 
+    /** Answers what would change a chat that is being deleted with an error ({@code SES-42}). */
+    private boolean refuseDeleting(ChatClient client) {
+        if (deleting == null && !deleted) {
+            return false;
+        }
+        error(client, ErrorCode.CHAT_DELETING, "The chat is being deleted");
+        return true;
+    }
+
     private void error(ChatClient client, ErrorCode code, String text) {
         client.send(new ProtocolMessage.Error(id, code, text));
     }
@@ -215,7 +241,7 @@ final class Chat {
     void text(ChatClient from, String text, String shownMode) {
         Instant at = chats.clock().instant();
         synchronized (this) {
-            if (refuseNotOpen(from)) {
+            if (refuseNotOpen(from) || refuseDeleting(from)) {
                 return;
             }
             if (lettingGo) {
@@ -237,11 +263,13 @@ final class Chat {
 
     /** Answers one text, when the folder is trusted, and looks at the folder again after the answer. */
     private void converse(ChatClient from, String text, String shownMode, Instant at, boolean folderChecked) {
+        boolean refused;
         synchronized (this) {
             turning = true;
+            refused = refuseDeleting(from);
         }
         try {
-            if (from.gone()) {
+            if (refused || from.gone()) {
                 return;
             }
             if (!folderChecked) {
@@ -331,13 +359,12 @@ final class Chat {
             return false;
         }
         String raised = resumed != null ? resumed : started.id();
+        Why unused = Why.NO_CLIENT;
         LOG.log(Level.INFO, resumed != null ? "The session of chat {0} is resumed"
                 : "A new session is started for chat {0}", LogText.safe(id));
         synchronized (this) {
-            if (!chats.nobodyConnected()) {
-                live = raised;
-                // A session that begins now has no grants of an earlier mode.
-                mode.grantsDropped(changes);
+            boolean delete = refuseDeleting(from);
+            if (delete || !chats.nobodyConnected()) {
                 if (started != null) {
                     if (!fresh) {
                         contextLost = true;
@@ -345,16 +372,23 @@ final class Chat {
                                 externalId == null ? "no external id" : "its session is gone");
                     }
                     entry = entry.withExternalId(started.externalId().orElse(null));
+                    // Also for a chat that is being deleted: the id leads to the record the agent has now.
                     chats.registry().keep(entry);
                     tellAgentTheName();
                 }
                 fresh = false;
-                return true;
+                if (!delete) {
+                    live = raised;
+                    // A session that begins now has no grants of an earlier mode.
+                    mode.grantsDropped(changes);
+                    return true;
+                }
+                unused = Why.DELETED;
             }
         }
-        // The last client left meanwhile (SES-13).
+        // The last client left meanwhile (SES-13), or the chat is being deleted.
         chats.limits().releaseLive(this);
-        logEnd(Why.NO_CLIENT);
+        logEnd(unused);
         adapter.endSession(raised);
         return false;
     }
@@ -370,7 +404,7 @@ final class Chat {
         String turnMode;
         synchronized (this) {
             // Since the checks before, the connection may have closed, or a revocation taken the trust back.
-            if (from.gone() || live == null || refuseUntrusted(from)) {
+            if (refuseDeleting(from) || from.gone() || live == null || refuseUntrusted(from)) {
                 return false;
             }
             turnMode = mode.id();
@@ -396,9 +430,11 @@ final class Chat {
             session = live;
             current = new Answer(from, chats.clock().instant(), newDraft(), this::unwritten);
             answer = current;
-            starting = false;
             boolean archived = entry.isArchived();
-            entry = entry.withTurnAt(at).withArchived(false);
+            // The first turn of a new chat is in its first summary already.
+            entry = (starting ? entry.withTurnAt(at) : entry.withTurnStartedAt(at)).withArchived(false);
+            turnStartedAt = entry.lastTurnAt();
+            starting = false;
             stateChanged();
             if (archived) {
                 LOG.log(Level.INFO, "Chat {0} is unarchived by a new text on {1}", LogText.safe(id),
@@ -729,7 +765,15 @@ final class Chat {
         if (session != null) {
             chats.limits().releaseLive(this);
             logEnd(why);
-            onThread(thread, "end its session", () -> adapter.endSession(session));
+            CompletableFuture<Void> end = new CompletableFuture<>();
+            lastEnd = end;
+            onThread(thread, "end its session", () -> {
+                try {
+                    adapter.endSession(session);
+                } finally {
+                    end.complete(null);
+                }
+            });
         }
     }
 
@@ -756,6 +800,10 @@ final class Chat {
     synchronized void deviceRevoked(Predicate<Device> revoked) {
         if (answer != null && revoked.test(answer.from.device())) {
             cut(End.STOPPED, DECLINED, NoteKind.DEVICE_REVOKED, SessionState.IDLE, true, Why.REVOKED);
+        }
+        if (deleting != null) {
+            // With nobody left to ask for it, the deletion does not go on (SES-43).
+            deleting.removeIf(client -> revoked.test(client.device()));
         }
     }
 
@@ -798,14 +846,17 @@ final class Chat {
 
     /** Gives the chat a name, in Crawdad and then with the agent ({@code SES-37}, {@code SES-40}). */
     synchronized void rename(ChatClient from, String title) {
-        if (!title.equals(entry.shownTitle()) && change(from, entry.withOwnerTitle(title), "renamed")) {
+        if (from.gone() || refuseDeleting(from) || title.equals(entry.shownTitle())) {
+            return;
+        }
+        if (change(from, entry.withOwnerTitle(title), "renamed")) {
             tellAgentTheName();
         }
     }
 
     /** Pins the chat or unpins it ({@code SES-38}). */
     synchronized void pin(ChatClient from, boolean pinned) {
-        if (from.gone() || pinned == entry.isPinned()) {
+        if (from.gone() || refuseDeleting(from) || pinned == entry.isPinned()) {
             return;
         }
         if (entry.isArchived()) {
@@ -817,7 +868,7 @@ final class Chat {
 
     /** Puts the chat into the archive or takes it out, in Crawdad and then with the agent ({@code SES-39}). */
     synchronized void archive(ChatClient from, boolean archived) {
-        if (from.gone() || archived == entry.isArchived()) {
+        if (from.gone() || refuseDeleting(from) || archived == entry.isArchived()) {
             return;
         }
         if (!archived) {
@@ -864,11 +915,8 @@ final class Chat {
         }
     }
 
-    /** Saves the change and tells everyone; false when nothing was done ({@code SES-45}). */
+    /** Saves the change and tells everyone; false, after an error, when it cannot be saved ({@code SES-45}). */
     private boolean change(ChatClient from, SessionEntry changed, String what) {
-        if (from.gone()) {
-            return false;
-        }
         try {
             chats.registry().replace(changed);
         } catch (IOException e) {
@@ -894,7 +942,7 @@ final class Chat {
         String title;
         synchronized (this) {
             // The newest ones: a later change has a task of its own, which then does the same once more.
-            externalId = entry.externalId();
+            externalId = deleting != null || deleted ? null : entry.externalId();
             title = entry.ownerTitle();
         }
         if (externalId == null) {
@@ -917,11 +965,141 @@ final class Chat {
         }
     }
 
+    // Deleting
+
+    /**
+     * Stops the answer under way and deletes the chat after the texts taken so far, which are refused
+     * ({@code SES-41}). A deletion under way is joined: {@code from} hears how it ends.
+     */
+    synchronized void delete(ChatClient from, String shownState, String shownTurnAt) {
+        if (from.gone()) {
+            return;
+        }
+        if (deleted) {
+            error(from, ErrorCode.UNKNOWN_CHAT, "Unknown session: " + id);
+            return;
+        }
+        if (deleting != null) {
+            deleting.add(from);
+            askedOn += ", " + LogText.safe(from.device().name());
+            return;
+        }
+        if (turnStartedSince(shownState, shownTurnAt)) {
+            error(from, ErrorCode.CHAT_CHANGED, "A turn has started in the chat; look at it and delete it again");
+            return;
+        }
+        cut(End.STOPPED, DECLINED, null, SessionState.IDLE, true, Why.DELETED);
+        deleting = new ArrayList<>(List.of(from));
+        askedOn = LogText.safe(from.device().name());
+        turns.execute(this::erase);
+    }
+
+    /** Whether a turn has started since a summary with this state and time of the last turn. */
+    private boolean turnStartedSince(String shownState, String shownTurnAt) {
+        boolean shownBusy = shownState.equals(TimelineMessages.wireName(SessionState.ANSWERING))
+                || shownState.equals(TimelineMessages.wireName(SessionState.WAITING));
+        SessionState now = state();
+        if (!shownBusy && (now == SessionState.ANSWERING || now == SessionState.WAITING)) {
+            return true;
+        }
+        try {
+            return Instant.parse(shownTurnAt).isBefore(turnStartedAt);
+        } catch (DateTimeParseException e) {
+            // No time the service gave.
+            return true;
+        }
+    }
+
+    /** Deletes the agent's record, then the timeline, then the entry of the registry ({@code SES-43}). */
+    private void erase() {
+        CompletableFuture<Void> end;
+        synchronized (this) {
+            end = lastEnd;
+        }
+        // The agent may hold the record for as long as the session is there.
+        end.join();
+        String externalId;
+        synchronized (this) {
+            if (!mayGoOn()) {
+                return;
+            }
+            externalId = entry.externalId();
+        }
+        DeleteOutcome outcome = externalId == null ? DeleteOutcome.GONE : deleteRecord(externalId);
+        synchronized (this) {
+            if (chats.stopped()) {
+                deleting = null;
+                return;
+            }
+            switch (outcome) {
+                case BUSY -> notDeleted(ErrorCode.AGENT_RECORD_BUSY, "Another program has the chat open",
+                        "another program holds the agent's record");
+                case FAILED -> notDeleted(ErrorCode.AGENT_DELETE_FAILED, "The agent could not delete its record",
+                        "the agent could not delete its record");
+                case UNKNOWN -> notDeleted(ErrorCode.AGENT_DELETE_UNKNOWN,
+                        "The agent did not say in time whether it deleted its record",
+                        "the agent did not answer in time");
+                case DELETED, GONE, UNSUPPORTED -> eraseFiles(outcome);
+            }
+        }
+    }
+
+    /** Whether the deletion goes on; not when the service stops or every device that asked was revoked. */
+    private boolean mayGoOn() {
+        if (chats.stopped()) {
+            deleting = null;
+            return false;
+        }
+        if (deleting.isEmpty()) {
+            LOG.log(Level.WARNING, "Chat {0} could not be deleted on {1}: {2}", LogText.safe(id), askedOn,
+                    "the device was revoked");
+            deleting = null;
+            return false;
+        }
+        return true;
+    }
+
+    private DeleteOutcome deleteRecord(String externalId) {
+        try {
+            return adapter.deleteSession(externalId);
+        } catch (RuntimeException e) {
+            // Not its message, which may hold the external id (SES-26).
+            return DeleteOutcome.FAILED;
+        }
+    }
+
+    private void eraseFiles(DeleteOutcome outcome) {
+        try {
+            chats.timelines().delete(id);
+            chats.registry().remove(id);
+        } catch (IOException | IllegalArgumentException e) {
+            notDeleted(ErrorCode.CHAT_NOT_DELETED, "A file of the chat could not be deleted", LogText.cause(e));
+            return;
+        }
+        LOG.log(Level.INFO, "Chat {0} is deleted on {1}; the agent''s record {2}", LogText.safe(id), askedOn,
+                switch (outcome) {
+                    case DELETED -> "is deleted";
+                    case UNSUPPORTED -> "is left";
+                    default -> "was not found";
+                });
+        deleted = true;
+        deleting = null;
+        viewers.clear();
+        chats.deleted(this, outcome == DeleteOutcome.UNSUPPORTED);
+    }
+
+    /** The chat stays; those who asked hear why. */
+    private void notDeleted(ErrorCode code, String text, String why) {
+        LOG.log(Level.WARNING, "Chat {0} could not be deleted on {1}: {2}", LogText.safe(id), askedOn, why);
+        deleting.forEach(client -> error(client, code, text));
+        deleting = null;
+    }
+
     // The mode
 
     /** The owner's choice of the mode, from the next text on ({@code SES-28}, {@code SES-29}). */
     synchronized void setMode(ChatClient from, String modeId) {
-        if (!refuseNotOpen(from)) {
+        if (!refuseNotOpen(from) && !refuseDeleting(from)) {
             changeMode(from, modeId, ChangedBy.OWNER);
         }
     }
@@ -985,7 +1163,7 @@ final class Chat {
      * way ({@code SES-35}); false when the mode was not a free one.
      */
     synchronized boolean resetMode() {
-        if (!mode.reset()) {
+        if (deleted || !mode.reset()) {
             return false;
         }
         Instant now = chats.clock().instant();

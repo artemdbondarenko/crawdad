@@ -58,6 +58,18 @@ public enum ErrorCode {
     CHAT_BUSY,
     /** An archived chat is to be pinned. */
     CHAT_ARCHIVED,
+    /** A turn has started since the owner was shown the chat that is to be deleted. */
+    CHAT_CHANGED,
+    /** The chat is being deleted. */
+    CHAT_DELETING,
+    /** Another program holds the agent's record of the chat, which was not deleted. */
+    AGENT_RECORD_BUSY,
+    /** The agent could not delete its record of the chat. */
+    AGENT_DELETE_FAILED,
+    /** The agent did not say in time whether it deleted its record of the chat. */
+    AGENT_DELETE_UNKNOWN,
+    /** A file of the chat could not be deleted. */
+    CHAT_NOT_DELETED,
     /** The device was unpaired meanwhile. */
     DEVICE_UNPAIRED,
     /** What is trusted is not what the folder holds now. */
