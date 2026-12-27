@@ -16,6 +16,7 @@ import type {
   PairingAnswer,
   PairingClosed,
   ServiceReady,
+  SessionArchiveSet,
   SessionClose,
   SessionHistory,
   SessionHistoryPage,
@@ -504,7 +505,17 @@ export class ServiceConnection {
     return this.changeChat(message);
   }
 
-  private changeChat(message: SessionRename | SessionPinSet): boolean {
+  /** Asks the service to put a chat into the archive or to take it out (`UI-60`), as with `renameChat`. */
+  archiveChat(sessionId: string, archived: boolean): boolean {
+    const message: SessionArchiveSet = {
+      type: "session.archive.set",
+      session_id: sessionId,
+      archived,
+    };
+    return this.changeChat(message);
+  }
+
+  private changeChat(message: SessionRename | SessionPinSet | SessionArchiveSet): boolean {
     if (this.state !== "connected") return false;
     this.chats.forgetFailure();
     this.socket?.send(JSON.stringify(message));

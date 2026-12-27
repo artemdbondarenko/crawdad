@@ -6,7 +6,7 @@ import type {
   SessionSummary,
 } from "@crawdad/shared";
 import { isMicrophoneOn } from "../voice/dictation";
-import { ChatMenu } from "./chat-menu";
+import { ChatMenu, type MenuEntry } from "./chat-menu";
 import { errorWords } from "./error-words";
 import type { ButtonGuard } from "./guard";
 import { pictureOf, type Icon } from "./icons";
@@ -32,14 +32,17 @@ interface Item {
 /**
  * `chat-list`: every chat with its title, the time of its last turn and a mark of its state (`UI-20`), the way
  * they are sorted and the switch **Waiting for me** (`UI-21`); choosing one shows it (`UI-22`). Each has a menu
- * (`UI-60`) and can be renamed in its row (`UI-61`). The element of a chat stays the same while the list changes,
- * so that the focus and the place in the list are kept.
+ * (`UI-60`) and can be renamed in its row (`UI-61`). The archived ones are in a block of their own under the list,
+ * folded at first (`UI-62`). The element of a chat stays the same while the list changes, so that the focus and the
+ * place in the list are kept.
  */
 export class ChatListWidget extends Widget {
   private readonly box = this.ownerDocument.createElement("section");
   private readonly sort = this.ownerDocument.createElement("select");
   private readonly waitingFirst = this.ownerDocument.createElement("input");
   private readonly items = this.ownerDocument.createElement("ol");
+  private readonly archiveToggle = this.ownerDocument.createElement("button");
+  private readonly archived = this.ownerDocument.createElement("ol");
   private readonly none = this.ownerDocument.createElement("p");
   private readonly failure = this.ownerDocument.createElement("p");
   private readonly known = new Map<string, Item>();
@@ -48,6 +51,8 @@ export class ChatListWidget extends Widget {
   private menu: { readonly id: string; readonly menu: ChatMenu } | undefined;
   /** The chat whose title the owner is changing, and the field with it. */
   private renaming: { readonly id: string; readonly field: HTMLInputElement } | undefined;
+  /** The archive is unfolded. */
+  private unfolded = false;
   private saidFailure: ChatFailure | undefined;
   private connected = false;
   /** The microphone is on, for the chat that is shown (`VOICE-6`). */
@@ -57,7 +62,7 @@ export class ChatListWidget extends Widget {
     this.connection = connection;
     this.guard = guard;
     const doc = this.ownerDocument;
-    const { box, sort, waitingFirst, items, none, failure } = this;
+    const { box, sort, waitingFirst, items, archiveToggle, archived, none, failure } = this;
     box.dataset["role"] = "chats";
     box.setAttribute("aria-label", this.texts.say("chats.label"));
 
@@ -91,7 +96,16 @@ export class ChatListWidget extends Widget {
     failure.dataset["role"] = "chats-failure";
     failure.setAttribute("role", "alert");
     failure.hidden = true;
-    box.append(controls, failure, items, none);
+    archiveToggle.type = "button";
+    archiveToggle.dataset["role"] = "archive-toggle";
+    archiveToggle.addEventListener("click", () => {
+      this.unfolded = !this.unfolded;
+      this.redraw();
+      if (this.unfolded) archived.scrollIntoView({ block: "nearest" });
+    });
+    archived.dataset["role"] = "archive-list";
+    // The heading is beside the list, not around the archive, so that the layout can keep it in sight (UI-62).
+    box.append(controls, failure, items, none, archiveToggle, archived);
     this.append(box);
 
     const listens = (): boolean => isMicrophoneOn(dictation.state);
@@ -117,44 +131,96 @@ export class ChatListWidget extends Widget {
     }
   }
 
-  private draw({ chats, sort, waitingFirst, current, failure }: ChatList): void {
+  private draw({ chats, archive, sort, waitingFirst, current, failure }: ChatList): void {
+    const { items, archived, archiveToggle } = this;
     this.sort.value = sort;
     this.waitingFirst.checked = waitingFirst;
-    this.none.hidden = chats.length > 0;
+    this.none.hidden = chats.length + archive.length > 0;
     this.sayFailure(failure);
+    archiveToggle.hidden = archive.length === 0;
+    const heading = this.texts.say("chats.archive", { count: archive.length });
+    archiveToggle.textContent = heading;
+    archived.setAttribute("aria-label", heading);
+    archiveToggle.setAttribute("aria-expanded", String(this.unfolded));
 
-    const elements = chats.map((chat) => this.item(chat, chat.session_id === current));
-    const listed = new Set(chats.map((chat) => chat.session_id));
+    const all = [...chats, ...archive];
+    for (const chat of all) this.item(chat, chat.session_id === current);
+    const listed = new Set(all.map((chat) => chat.session_id));
     for (const id of this.known.keys()) if (!listed.has(id)) this.known.delete(id);
     if (this.menu && !listed.has(this.menu.id)) this.menu.menu.close();
     if (this.renaming && !listed.has(this.renaming.id)) this.renaming = undefined;
-    const { children } = this.items;
+    if (this.menu) {
+      const chat = this.known.get(this.menu.id)?.chat;
+      if (chat) this.menu.menu.setDisabled("archive", !chat.archived && isBusy(chat));
+    }
+
+    const rows = this.rowsOf(chats, items);
+    const archivedRows = this.rowsOf(archive, archived);
+    this.keepRenamed(rows, archivedRows);
+    const scroller = scrollerOf(this);
+    const place = scroller.scrollTop;
+    const focused = this.ownerDocument.activeElement;
+    const moved = [this.arrange(items, rows), this.arrange(archived, archivedRows)].includes(true);
+    archived.hidden = !this.unfolded || archivedRows.length === 0;
+    if (!moved) return;
+    scroller.scrollTop = place;
+    // A row that went from one list to the other has lost the focus on the way.
+    if (!(focused instanceof HTMLElement) || !this.box.contains(focused)) return;
+    if (focused !== this.ownerDocument.activeElement || focused.closest("[hidden]")) {
+      const to = focused.closest("[hidden]") ? archiveToggle : focused;
+      to.focus({ preventScroll: true });
+    }
+  }
+
+  private rowsOf(chats: readonly SessionSummary[], list: HTMLElement): HTMLElement[] {
+    return chats.flatMap((chat) => {
+      const item = this.known.get(chat.session_id);
+      if (!item) return [];
+      // The menu was made for a chat of the other list.
+      if (this.menu?.id === chat.session_id && !list.contains(item.element)) {
+        this.menu.menu.close(this.menu.menu.element.contains(this.ownerDocument.activeElement));
+      }
+      return [item.element];
+    });
+  }
+
+  /** The row whose title the owner is changing stays in the list where it is seen until that ends (`UI-61`). */
+  private keepRenamed(rows: HTMLElement[], archivedRows: HTMLElement[]): void {
+    const element = this.renaming && this.known.get(this.renaming.id)?.element;
+    if (!element) return;
+    const [list, here, there] = this.items.contains(element)
+      ? [this.items, rows, archivedRows]
+      : [this.archived, archivedRows, rows];
+    const at = there.indexOf(element);
+    if (at < 0 || !list.contains(element) || list.hidden) return;
+    there.splice(at, 1);
+    here.splice([...list.children].indexOf(element), 0, element);
+  }
+
+  /**
+   * Puts the rows of a list in this order; false when they are. The one with the focus is not taken off the page
+   * while it stays in its list: the others move around it, so that neither the focus nor what the owner is typing is
+   * disturbed (`UI-61`).
+   */
+  private arrange(items: HTMLElement, elements: readonly HTMLElement[]): boolean {
+    const { children } = items;
     if (
       children.length === elements.length &&
       elements.every((element, index) => element === children[index])
     ) {
-      return;
+      return false;
     }
-    const scroller = scrollerOf(this);
-    const place = scroller.scrollTop;
-    this.arrange(elements);
-    scroller.scrollTop = place;
-  }
-
-  /**
-   * Puts the rows in this order. The one with the focus is never taken off the page, the others move around it, so
-   * that neither the focus nor what the owner is typing is disturbed (`UI-61`).
-   */
-  private arrange(elements: readonly HTMLElement[]): void {
-    const { items } = this;
     const kept = new Set<Element>(elements);
     for (const child of [...items.children]) if (!kept.has(child)) child.remove();
     const focused = this.ownerDocument.activeElement;
-    const still = elements.findIndex((element) => element.contains(focused));
+    const still = elements.findIndex(
+      (element) => items.contains(element) && element.contains(focused),
+    );
     elements.forEach((element, index) => {
       if (index < still) items.insertBefore(element, elements[still] ?? null);
       else if (index > still) items.append(element);
     });
+    return true;
   }
 
   /** Says why the last change of a chat failed (`UI-64`), once for each. */
@@ -185,7 +251,7 @@ export class ChatListWidget extends Widget {
     this.menu?.menu.close(again);
     if (again || !connection || !guard || !this.connected) return;
     const id = chat.session_id;
-    const entries = [
+    const entries: MenuEntry[] = [
       { key: "rename", words: texts.say("chats.menu.rename"), act: () => this.rename(item) },
     ];
     // SES-38: an archived chat cannot be pinned.
@@ -199,6 +265,16 @@ export class ChatListWidget extends Widget {
         },
       });
     }
+    entries.push({
+      key: "archive",
+      words: texts.say(chat.archived ? "chats.menu.unarchive" : "chats.menu.archive"),
+      // SES-39: not while it answers.
+      disabled: !chat.archived && isBusy(chat),
+      act: () => {
+        choice.focus({ preventScroll: true });
+        connection.archiveChat(id, !chat.archived);
+      },
+    });
     const menu = new ChatMenu(more, more.getAttribute("aria-label") ?? "", entries, guard, () => {
       this.menu = undefined;
     });
@@ -243,8 +319,9 @@ export class ChatListWidget extends Widget {
     const { id, field } = this.renaming;
     this.renaming = undefined;
     field.remove();
-    this.redraw();
+    // Before the row goes where it belongs now, so that the focus goes with it.
     if (back) this.known.get(id)?.choice.focus({ preventScroll: true });
+    this.redraw();
   }
 
   private redraw(): void {
@@ -317,6 +394,11 @@ export class ChatListWidget extends Widget {
     }
     return item.element;
   }
+}
+
+/** The chat has an answer under way or a request open. */
+function isBusy({ state }: SessionSummary): boolean {
+  return state === "answering" || state === "waiting";
 }
 
 /** The title of a chat, whose language nobody knows (`LANG-5`), as text only. */

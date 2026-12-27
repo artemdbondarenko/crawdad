@@ -11,6 +11,8 @@ export interface ChatList {
    * `waitingFirst` is on.
    */
   chats: readonly SessionSummary[];
+  /** The archived chats, sorted the same way; they are not among `chats` (`UI-62`). */
+  archive: readonly SessionSummary[];
   sort: ChatSort;
   /** The switch **Waiting for me**. */
   waitingFirst: boolean;
@@ -60,7 +62,7 @@ export class ChatRegistry {
 
   get list(): ChatList {
     const compare = this.compare[this.sort];
-    const chats = [...this.chats.values()].sort(
+    const sorted = [...this.chats.values()].sort(
       (a, b) =>
         this.waiting(b) - this.waiting(a) ||
         Number(b.pinned) - Number(a.pinned) ||
@@ -68,7 +70,12 @@ export class ChatRegistry {
         byLastTurn(a, b) ||
         byId(a, b),
     );
-    const list: ChatList = { chats, sort: this.sort, waitingFirst: this.waitingFirst };
+    const list: ChatList = {
+      chats: sorted.filter((chat) => !chat.archived),
+      archive: sorted.filter((chat) => chat.archived),
+      sort: this.sort,
+      waitingFirst: this.waitingFirst,
+    };
     if (this.current !== undefined) list.current = this.current;
     if (this.failure) list.failure = this.failure;
     return list;

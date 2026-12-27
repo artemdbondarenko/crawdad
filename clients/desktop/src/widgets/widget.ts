@@ -26,6 +26,7 @@ export type ChatConnection = Pick<
   | "openChat"
   | "renameChat"
   | "pinChat"
+  | "archiveChat"
   | "loadOlder"
   | "chats"
 >;

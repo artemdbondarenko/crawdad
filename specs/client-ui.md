@@ -113,7 +113,7 @@ Covers: `PAGE-3`.
   | `title` | the name of the page | — |
   | `status` | the state of the connection (`UI-1`, `UI-5`) | `data-state` |
   | `new-chat` | **New chat** (`UI-16`) | — |
-  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`); the menu of a chat, its new name and why a change failed (`UI-60`, `UI-61`, `UI-64`) | `data-role="chats"`, see `STYLE-4` |
+  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`); the archive under it (`UI-62`); the menu of a chat, its new name and why a change failed (`UI-60`, `UI-61`, `UI-64`) | `data-role="chats"`, see `STYLE-4` |
   | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
@@ -208,13 +208,14 @@ Covers: `PAGE-3`.
   | `data-role="older"` | the button above the entries while the timeline goes on there (`UI-25`) | — |
   | `data-role="chat-controls"`, `"chat-sort"`, `"waiting-first"` | the choices above the list of chats, the way it is sorted, the switch **Waiting for me** | — |
   | `data-role="chat-list"`, `"chats-none"` | the list of chats, the line shown while there are none | — |
-  | `data-role="chat-choice"`, `data-chat-state` | a chat in the list; `aria-current` marks the one that is shown | the state of the chat ([`SES-8`](sessions.md)) |
+  | `data-role="archive-toggle"`, `"archive-list"` | the heading of the archive, which `aria-expanded` tells to be unfolded, and the archived chats (`UI-62`) | — |
+  | `data-role="chat-choice"`, `data-chat-state` | a chat in the list or in the archive; `aria-current` marks the one that is shown | the state of the chat ([`SES-8`](sessions.md)) |
   | `data-role="chat-name"` | the title of the chat that is shown (`UI-40`) | — |
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
   | `data-role="voice-level"` | the graph in that line of how loud the microphone hears, an `svg` of `rect` elements in the fill of the style | — |
   | `data-role="chat-pinned"` | the mark of a pinned chat (`UI-21`) | — |
   | `data-role="chat-more"` | the button **⋯** in the row of a chat (`UI-60`); `aria-expanded` tells whether its menu is open | — |
-  | `data-role="chat-menu"`, `"chat-menu-entry"`, `data-action` | the menu of a chat, an entry of it | `rename`, `pin` |
+  | `data-role="chat-menu"`, `"chat-menu-entry"`, `data-action` | the menu of a chat, an entry of it | `rename`, `pin`, `archive` |
   | `data-role="chat-new-title"` | the field in the row while a chat is renamed (`UI-61`) | — |
   | `data-role="chats-failure"` | why a chat could not be changed (`UI-64`) | — |
   | `data-role="chat-listening"` | the microphone in the row of a chat | — |

@@ -45,6 +45,10 @@ class FakeConnection implements ChatConnection {
     this.changes.push(["pin", sessionId, pinned]);
     return true;
   }
+  archiveChat(sessionId: string, archived: boolean): boolean {
+    this.changes.push(["archive", sessionId, archived]);
+    return true;
+  }
   newChat(): boolean {
     return true;
   }
@@ -268,7 +272,7 @@ describe("the menu of a chat", () => {
     expect(more("a").getAttribute("aria-label")).toBe("Actions for the chat Chat a");
     expect(more("a").getAttribute("aria-haspopup")).toBe("menu");
     more("a").click();
-    expect(words()).toEqual(["Rename", "Pin"]);
+    expect(words()).toEqual(["Rename", "Pin", "Archive"]);
     expect(menus()[0]?.parentElement).toBe(row("a"));
     expect(more("a").getAttribute("aria-expanded")).toBe("true");
     more("a").click();
@@ -279,17 +283,12 @@ describe("the menu of a chat", () => {
     const click = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     role("chat-title", row("b")).dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
-    expect(words()).toEqual(["Rename", "Unpin"]);
+    expect(words()).toEqual(["Rename", "Unpin", "Archive"]);
     expect(menus()[0]?.parentElement).toBe(row("b"));
     // Only one at a time.
     more("a").click();
     expect(menus()).toHaveLength(1);
     expect(connection.opened).toEqual([]);
-
-    connection.chats.update(chat("a", 1, { archived: true }));
-    more("b").click();
-    more("a").click();
-    expect(words()).toEqual(["Rename"]);
   });
 
   it("UI-39: its entries do nothing at first, and the focus is on none of them", () => {
@@ -315,20 +314,22 @@ describe("the menu of a chat", () => {
     press("ArrowDown");
     expect(document.activeElement).toBe(entry("Pin"));
     press("ArrowDown");
+    expect(document.activeElement).toBe(entry("Archive"));
+    press("ArrowDown");
     expect(document.activeElement).toBe(entry("Rename"));
     press("ArrowUp");
-    expect(document.activeElement).toBe(entry("Pin"));
+    expect(document.activeElement).toBe(entry("Archive"));
     press("Home");
     expect(document.activeElement).toBe(entry("Rename"));
     press("End");
-    expect(document.activeElement).toBe(entry("Pin"));
+    expect(document.activeElement).toBe(entry("Archive"));
     press("Escape");
     expect(menus()).toEqual([]);
     expect(document.activeElement).toBe(more("a"));
 
     more("a").click();
     press("ArrowUp");
-    expect(document.activeElement).toBe(entry("Pin"));
+    expect(document.activeElement).toBe(entry("Archive"));
     expect(press("Tab").defaultPrevented).toBe(false);
     expect(menus()).toEqual([]);
   });
@@ -377,6 +378,138 @@ describe("the menu of a chat", () => {
     expect(titles()).toEqual(["Chat a", "Chat b"]);
     expect(role("chat-pinned", row("a")).getAttribute("aria-label")).toBe("Pinned");
     expect(row("b").querySelector('[data-role="chat-pinned"]')).toBeNull();
+  });
+
+  describe("the archive", () => {
+    const toggle = () => role<HTMLButtonElement>("archive-toggle");
+    const archived = () => role("archive-list");
+    const inArchive = () =>
+      [...archived().querySelectorAll('[data-role="chat-title"]')].map(
+        (title) => title.textContent,
+      );
+    const inList = () =>
+      [...role("chat-list").querySelectorAll('[data-role="chat-title"]')].map(
+        (title) => title.textContent,
+      );
+    const choiceIn = (list: HTMLElement) => role<HTMLButtonElement>("chat-choice", list);
+
+    it("UI-62: is not there without archived chats, and folded at first", () => {
+      expect(toggle().hidden).toBe(true);
+      expect(archived().hidden).toBe(true);
+
+      connection.chats.update(chat("a", 1, { archived: true }));
+      expect(toggle().hidden).toBe(false);
+      expect(toggle().textContent).toBe("Archived (1)");
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(archived().hidden).toBe(true);
+      expect(inList()).toEqual(["Chat b"]);
+
+      connection.chats.update(chat("b", 2, { archived: true }));
+      expect(toggle().textContent).toBe("Archived (2)");
+      expect(role("chats-none").hidden).toBe(true);
+    });
+
+    it("UI-62: unfolds in place, sorted as the list is, and a chat in it can be chosen", () => {
+      connection.chats.update(chat("c", 3, { archived: true }));
+      connection.chats.update(chat("d", 4, { archived: true }));
+      toggle().click();
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(archived().hidden).toBe(false);
+      expect(inArchive()).toEqual(["Chat d", "Chat c"]);
+      expect(inList()).toEqual(["Chat b", "Chat a"]);
+
+      connection.chats.setSort("title");
+      expect(inArchive()).toEqual(["Chat c", "Chat d"]);
+      choiceIn(archived()).click();
+      expect(connection.opened).toEqual(["c"]);
+      connection.chats.show("c");
+      expect(inArchive()).toEqual(["Chat c", "Chat d"]);
+      expect(choiceIn(archived()).getAttribute("aria-current")).toBe("true");
+
+      toggle().click();
+      expect(archived().hidden).toBe(true);
+    });
+
+    it("UI-60: Archive and Unarchive send what is chosen; an archived chat has no Pin", () => {
+      more("a").click();
+      pause();
+      expect(words()).toEqual(["Rename", "Pin", "Archive"]);
+      entry("Archive").click();
+
+      connection.chats.update(chat("a", 1, { archived: true }));
+      toggle().click();
+      role("chat-more", archived()).click();
+      pause();
+      expect(words()).toEqual(["Rename", "Unarchive"]);
+      entry("Unarchive").click();
+      expect(connection.changes).toEqual([
+        ["archive", "a", true],
+        ["archive", "a", false],
+      ]);
+      connection.chats.update(chat("a", 1));
+      expect(toggle().hidden).toBe(true);
+      expect(archived().hidden).toBe(true);
+      expect(inList()).toEqual(["Chat b", "Chat a"]);
+    });
+
+    it("UI-60: Archive is disabled while the chat is busy, also when that changes under the menu", () => {
+      connection.chats.update(chat("a", 1, { state: "waiting" }));
+      more("a").click();
+      pause();
+      expect(entry("Archive").disabled).toBe(true);
+      press("End");
+      expect(document.activeElement).toBe(entry("Pin"));
+
+      connection.chats.update(chat("a", 1));
+      expect(entry("Archive").disabled).toBe(false);
+      press("End");
+      expect(document.activeElement).toBe(entry("Archive"));
+      // It can be chosen since now, so it is held like one that has just appeared (UI-39).
+      entry("Archive").click();
+      expect(connection.changes).toEqual([]);
+
+      connection.chats.update(chat("a", 1, { state: "answering" }));
+      expect(entry("Archive").disabled).toBe(true);
+      expect(document.activeElement).toBe(menus()[0]);
+    });
+
+    it("UI-62: the focus goes with a chat, or to the heading of the folded archive", () => {
+      const choice = role<HTMLButtonElement>("chat-choice", row("a"));
+      choice.focus();
+      connection.chats.update(chat("a", 1, { archived: true }));
+      expect(document.activeElement).toBe(toggle());
+
+      toggle().click();
+      choice.focus();
+      connection.chats.update(chat("a", 1));
+      expect(inList()).toEqual(["Chat b", "Chat a"]);
+      expect(document.activeElement).toBe(choice);
+    });
+
+    it("UI-60: the menu closes when another device moves its chat", () => {
+      more("a").click();
+      connection.chats.update(chat("a", 1, { archived: true }));
+      expect(menus()).toEqual([]);
+      expect(document.activeElement).toBe(toggle());
+    });
+
+    it("UI-61: a chat that is being renamed goes to the archive when that has ended", () => {
+      const input = rename("a");
+      input.value = "half a na";
+      connection.chats.update(chat("a", 1, { archived: true }));
+      expect(toggle().textContent).toBe("Archived (1)");
+      expect(role("chat-list").contains(input)).toBe(true);
+      expect(document.activeElement).toBe(input);
+
+      connection.chats.update(chat("c", 3));
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("half a na");
+
+      press("Escape");
+      expect(inList()).toEqual(["Chat c", "Chat b"]);
+      expect(inArchive()).toEqual(["Chat a"]);
+      expect(document.activeElement).toBe(toggle());
+    });
   });
 
   it("UI-61: Rename puts a field in the row, and Enter sends the name", () => {
