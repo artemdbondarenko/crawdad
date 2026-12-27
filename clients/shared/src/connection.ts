@@ -23,6 +23,8 @@ import type {
   SessionModeSet,
   SessionOpen,
   SessionOpened,
+  SessionPinSet,
+  SessionRename,
   SessionSummary,
   SettingsNewChatModeSet,
   TimelineEntry,
@@ -310,6 +312,13 @@ const CLOSE_UNPAIRED = 4001;
 const FIRST_PAUSE_MS = 1000;
 const LONGEST_PAUSE_MS = 30_000;
 
+/** Codes that are always about a change of a chat in the list, so they are said there (`UI-64`). */
+const LIST_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  "chat_not_saved",
+  "chat_archived",
+  "chat_busy",
+]);
+
 /** What the client knows of the chat it shows. */
 class ChatView {
   /** Undefined while the chat is empty (`UI-23`). */
@@ -462,6 +471,7 @@ export class ServiceConnection {
   openChat(sessionId: string): boolean {
     const summary = this.chats.find(sessionId);
     if (this.state !== "connected" || !summary || sessionId === this.chat.sessionId) return false;
+    this.chats.forgetFailure();
     this.leaveChat();
     this.chat.sessionId = sessionId;
     this.chat.summary = summary;
@@ -469,6 +479,35 @@ export class ServiceConnection {
     this.chat.answerModeId = summary.mode_id;
     this.openAgain(sessionId);
     this.changed();
+    return true;
+  }
+
+  /**
+   * Asks the service to rename a chat of the list (`UI-61`), which need not be shown; the list has the new title
+   * once the service confirms. False, and nothing sent, for an empty title or without a connection.
+   */
+  renameChat(sessionId: string, title: string): boolean {
+    // A pasted text may hold what a name must not (SES-37).
+    const trimmed = title.replace(/[\p{Cc}\u2028\u2029]/gu, " ").trim();
+    if (trimmed === "") return false;
+    const message: SessionRename = {
+      type: "session.rename",
+      session_id: sessionId,
+      title: trimmed,
+    };
+    return this.changeChat(message);
+  }
+
+  /** Asks the service to pin a chat of the list or to unpin it (`UI-60`), as with `renameChat`. */
+  pinChat(sessionId: string, pinned: boolean): boolean {
+    const message: SessionPinSet = { type: "session.pin.set", session_id: sessionId, pinned };
+    return this.changeChat(message);
+  }
+
+  private changeChat(message: SessionRename | SessionPinSet): boolean {
+    if (this.state !== "connected") return false;
+    this.chats.forgetFailure();
+    this.socket?.send(JSON.stringify(message));
     return true;
   }
 
@@ -866,6 +905,11 @@ export class ServiceConnection {
         };
         break;
       case "error": {
+        if (message.session_id !== undefined && LIST_CODES.has(message.code)) {
+          // It ends no answer and refuses no text, also in the chat that is shown.
+          this.chats.failed(message.session_id, serviceError(message));
+          return;
+        }
         const ofNoChat = message.session_id === undefined && message.draft_id === undefined;
         if (
           ofNoChat &&

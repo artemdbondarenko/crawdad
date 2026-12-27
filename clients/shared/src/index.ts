@@ -78,7 +78,7 @@ export {
   type TrustQuestion,
 } from "./connection";
 
-export { ChatRegistry, type ChatList, type ChatSort } from "./chats";
+export { ChatRegistry, type ChatFailure, type ChatList, type ChatSort } from "./chats";
 
 export {
   MARKDOWN_VERSIONS,

@@ -113,7 +113,7 @@ Covers: `PAGE-3`.
   | `title` | the name of the page | — |
   | `status` | the state of the connection (`UI-1`, `UI-5`) | `data-state` |
   | `new-chat` | **New chat** (`UI-16`) | — |
-  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`) | `data-role="chats"`, see `STYLE-4` |
+  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`); the menu of a chat, its new name and why a change failed (`UI-60`, `UI-61`, `UI-64`) | `data-role="chats"`, see `STYLE-4` |
   | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
@@ -212,6 +212,11 @@ Covers: `PAGE-3`.
   | `data-role="chat-name"` | the title of the chat that is shown (`UI-40`) | — |
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
   | `data-role="voice-level"` | the graph in that line of how loud the microphone hears, an `svg` of `rect` elements in the fill of the style | — |
+  | `data-role="chat-pinned"` | the mark of a pinned chat (`UI-21`) | — |
+  | `data-role="chat-more"` | the button **⋯** in the row of a chat (`UI-60`); `aria-expanded` tells whether its menu is open | — |
+  | `data-role="chat-menu"`, `"chat-menu-entry"`, `data-action` | the menu of a chat, an entry of it | `rename`, `pin` |
+  | `data-role="chat-new-title"` | the field in the row while a chat is renamed (`UI-61`) | — |
+  | `data-role="chats-failure"` | why a chat could not be changed (`UI-64`) | — |
   | `data-role="chat-listening"` | the microphone in the row of a chat | — |
   | `data-role="voice"`, `data-voice-state` | the microphone button in the message field | `off`, `starting`, `waiting`, `recording`, `recognizing` |
   | `data-role="voice-cancel"` | the button that cancels a recording | — |

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatRegistry,
   type Conversation,
@@ -13,6 +13,7 @@ class FakeConnection implements ChatConnection {
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   readonly opened: string[] = [];
+  readonly changes: Array<[string, string, string | boolean]> = [];
   loads = 0;
   conversation: Conversation = {
     visit: 0,
@@ -33,6 +34,15 @@ class FakeConnection implements ChatConnection {
   }
   loadOlder(): boolean {
     this.loads++;
+    return true;
+  }
+  renameChat(sessionId: string, title: string): boolean {
+    if (this.conversation.state !== "connected") return false;
+    this.changes.push(["rename", sessionId, title]);
+    return true;
+  }
+  pinChat(sessionId: string, pinned: boolean): boolean {
+    this.changes.push(["pin", sessionId, pinned]);
     return true;
   }
   newChat(): boolean {
@@ -94,9 +104,7 @@ function role<T extends HTMLElement = HTMLElement>(name: string, within: Element
   if (!element) throw new Error(`No ${name}`);
   return element;
 }
-const choices = () => [
-  ...root.querySelectorAll<HTMLButtonElement>('[data-role="chat-list"] > li > button'),
-];
+const choices = () => [...root.querySelectorAll<HTMLButtonElement>('[data-role="chat-choice"]')];
 const titles = () => choices().map((choice) => role("chat-title", choice).textContent);
 
 describe("the list of chats", () => {
@@ -195,6 +203,256 @@ describe("the list of chats", () => {
     connection.change({ state: "connected" });
     expect(role("chats").hidden).toBe(false);
     expect(choices().map((choice) => choice.disabled)).toEqual([false, false]);
+  });
+});
+
+describe("the menu of a chat", () => {
+  const PAUSE = 500;
+  const row = (id: string) => {
+    const found = [...root.querySelectorAll<HTMLElement>('[data-role="chat-list"] > li')].find(
+      (item) => role("chat-title", item).textContent === `Chat ${id}`,
+    );
+    if (!found) throw new Error(`No chat ${id}`);
+    return found;
+  };
+  const more = (id: string) => role<HTMLButtonElement>("chat-more", row(id));
+  const menus = () => [...root.querySelectorAll<HTMLElement>('[data-role="chat-menu"]')];
+  const entries = () => [
+    ...root.querySelectorAll<HTMLButtonElement>('[data-role="chat-menu-entry"]'),
+  ];
+  const words = () => entries().map((entry) => entry.textContent);
+  const entry = (name: string) => {
+    const found = entries().find((item) => item.textContent === name);
+    if (!found) throw new Error(`No ${name}`);
+    return found;
+  };
+  const press = (key: string, more: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+    document.activeElement?.dispatchEvent(event);
+    return event;
+  };
+  const pause = () => vi.advanceTimersByTime(PAUSE + 50);
+  const field = () => root.querySelector<HTMLInputElement>('[data-role="chat-new-title"]');
+  const rename = (id: string): HTMLInputElement => {
+    more(id).click();
+    pause();
+    entry("Rename").click();
+    const input = field();
+    if (!input) throw new Error("No field");
+    return input;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    Element.prototype.scrollIntoView = () => {};
+    // Anew, so that the page looks at its buttons by these timers from the beginning.
+    root.replaceChildren();
+    mountPage(root, BUILTIN_LAYOUT, { connection, reload: () => {} });
+    connection.chats.update(chat("a", 1));
+    connection.chats.update(chat("b", 2));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("UI-60: opens with the button or a right click and holds what can be done", () => {
+    expect(more("a").getAttribute("aria-label")).toBe("Actions for the chat Chat a");
+    expect(more("a").getAttribute("aria-haspopup")).toBe("menu");
+    more("a").click();
+    expect(words()).toEqual(["Rename", "Pin"]);
+    expect(menus()[0]?.parentElement).toBe(row("a"));
+    expect(more("a").getAttribute("aria-expanded")).toBe("true");
+    more("a").click();
+    expect(menus()).toEqual([]);
+    expect(more("a").getAttribute("aria-expanded")).toBe("false");
+
+    connection.chats.update(chat("b", 2, { pinned: true }));
+    const click = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    role("chat-title", row("b")).dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(words()).toEqual(["Rename", "Unpin"]);
+    expect(menus()[0]?.parentElement).toBe(row("b"));
+    // Only one at a time.
+    more("a").click();
+    expect(menus()).toHaveLength(1);
+    expect(connection.opened).toEqual([]);
+
+    connection.chats.update(chat("a", 1, { archived: true }));
+    more("b").click();
+    more("a").click();
+    expect(words()).toEqual(["Rename"]);
+  });
+
+  it("UI-39: its entries do nothing at first, and the focus is on none of them", () => {
+    more("a").click();
+    expect(document.activeElement).toBe(menus()[0]);
+    entry("Pin").click();
+    expect(connection.changes).toEqual([]);
+    pause();
+    entry("Pin").click();
+    expect(connection.changes).toEqual([["pin", "a", true]]);
+    expect(menus()).toEqual([]);
+
+    // Opened again on another chat, they wait again.
+    more("b").click();
+    entry("Pin").click();
+    expect(connection.changes).toHaveLength(1);
+  });
+
+  it("UI-60: works with the keyboard; Esc closes it and gives the focus back", () => {
+    more("a").click();
+    press("ArrowDown");
+    expect(document.activeElement).toBe(entry("Rename"));
+    press("ArrowDown");
+    expect(document.activeElement).toBe(entry("Pin"));
+    press("ArrowDown");
+    expect(document.activeElement).toBe(entry("Rename"));
+    press("ArrowUp");
+    expect(document.activeElement).toBe(entry("Pin"));
+    press("Home");
+    expect(document.activeElement).toBe(entry("Rename"));
+    press("End");
+    expect(document.activeElement).toBe(entry("Pin"));
+    press("Escape");
+    expect(menus()).toEqual([]);
+    expect(document.activeElement).toBe(more("a"));
+
+    more("a").click();
+    press("ArrowUp");
+    expect(document.activeElement).toBe(entry("Pin"));
+    expect(press("Tab").defaultPrevented).toBe(false);
+    expect(menus()).toEqual([]);
+  });
+
+  it("UI-60: a press elsewhere closes it", () => {
+    more("a").click();
+    menus()[0]?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(menus()).toHaveLength(1);
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(menus()).toEqual([]);
+  });
+
+  it("UI-60: acts on the chat it was opened on when the list moves, and closes when that chat is gone", () => {
+    more("a").click();
+    press("ArrowDown");
+    pause();
+    connection.chats.update(chat("a", 3));
+    connection.chats.update(chat("c", 4));
+    expect(titles()).toEqual(["Chat c", "Chat a", "Chat b"]);
+    expect(document.activeElement).toBe(entry("Rename"));
+    entry("Pin").click();
+    expect(connection.changes).toEqual([["pin", "a", true]]);
+
+    more("a").click();
+    connection.chats.read();
+    connection.chats.page({
+      type: "session.list.page",
+      sessions: [chat("b", 2)],
+      next_cursor: null,
+    });
+    expect(menus()).toEqual([]);
+  });
+
+  it("UI-5: is not there without a connection", () => {
+    more("a").click();
+    connection.change({ state: "lost" });
+    expect(menus()).toEqual([]);
+    expect(more("a").disabled).toBe(true);
+    const click = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    row("a").dispatchEvent(click);
+    expect(menus()).toEqual([]);
+  });
+
+  it("UI-21: a pinned chat carries a mark and stands above the others", () => {
+    connection.chats.update(chat("a", 1, { pinned: true }));
+    expect(titles()).toEqual(["Chat a", "Chat b"]);
+    expect(role("chat-pinned", row("a")).getAttribute("aria-label")).toBe("Pinned");
+    expect(row("b").querySelector('[data-role="chat-pinned"]')).toBeNull();
+  });
+
+  it("UI-61: Rename puts a field in the row, and Enter sends the name", () => {
+    connection.chats.update(chat("a", 1, { state: "waiting" }));
+    const input = rename("a");
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("Chat a");
+    expect(input.selectionEnd).toBe(6);
+    const own = row("a");
+    expect(role("chat-title", own).hidden).toBe(true);
+    expect(role("chat-more", own).hidden).toBe(true);
+    // UI-20: the mark stays in sight.
+    expect(role("chat-mark", own).textContent).toBe("Waiting for you");
+
+    input.value = "Release notes";
+    press("Enter", { isComposing: true });
+    expect(field()).toBe(input);
+    press("Enter");
+    expect(connection.changes).toEqual([["rename", "a", "Release notes"]]);
+    expect(field()).toBeNull();
+    expect(role("chat-title", own).hidden).toBe(false);
+    expect(document.activeElement).toBe(role("chat-choice", own));
+  });
+
+  it("UI-61: Esc and an empty field send nothing", () => {
+    rename("a").value = "x";
+    press("Escape");
+    expect(field()).toBeNull();
+    rename("a").value = "   ";
+    press("Enter");
+    expect(field()).toBeNull();
+    expect(connection.changes).toEqual([]);
+    expect(titles()).toEqual(["Chat b", "Chat a"]);
+  });
+
+  it("UI-61: neither the list nor the connection disturbs what the owner types", () => {
+    const input = rename("a");
+    input.value = "half a na";
+    input.setSelectionRange(4, 6);
+    let left = 0;
+    input.addEventListener("blur", () => left++);
+    connection.chats.update(chat("a", 3, { title: "From the phone" }));
+    connection.chats.update(chat("c", 4));
+    connection.chats.setSort("title");
+    connection.chats.setSort("created");
+    expect(document.activeElement).toBe(input);
+    expect(left).toBe(0);
+    expect(input.value).toBe("half a na");
+    expect([input.selectionStart, input.selectionEnd]).toEqual([4, 6]);
+
+    connection.change({ state: "lost" });
+    press("Enter");
+    expect(field()?.value).toBe("half a na");
+    connection.change({ state: "connected" });
+    press("Enter");
+    expect(connection.changes).toEqual([["rename", "a", "half a na"]]);
+  });
+
+  it("UI-61: a title cut by its row is whole in its tooltip", () => {
+    const title = "A very long title that no row can hold, whatever its width";
+    connection.chats.update(chat("a", 3, { title }));
+    expect(choices()[0]?.querySelector<HTMLElement>("[data-role=chat-title]")?.title).toBe(title);
+  });
+
+  it("UI-64: says at the list why a chat was not changed, until the owner goes on", () => {
+    const failure = role("chats-failure");
+    expect(failure.hidden).toBe(true);
+    connection.chats.failed("a", { code: "chat_not_saved", message: "disk" });
+    expect(failure.hidden).toBe(false);
+    expect(failure.getAttribute("role")).toBe("alert");
+    expect(failure.textContent).toBe("Chat a: The change of the chat could not be saved.");
+    connection.chats.failed("gone", { code: "chat_not_saved", message: "disk" });
+    expect(failure.textContent).toBe("The change of the chat could not be saved.");
+    connection.chats.forgetFailure();
+    expect(failure.hidden).toBe(true);
+    expect(failure.textContent).toBe("");
   });
 });
 

@@ -2057,6 +2057,44 @@ describe("several chats", () => {
     });
   });
 
+  it("UI-60, UI-61: renames and pins a chat of the list, shown or not", async () => {
+    const { socket, timers, connection } = await two();
+    socket.sent.length = 0;
+    expect(connection.renameChat("s2", "  Release\tnotes\u0085 ")).toBe(true);
+    expect(connection.pinChat("s1", true)).toBe(true);
+    expect(connection.renameChat("s2", " \n ")).toBe(false);
+    expect(socket.sent).toEqual([
+      { type: "session.rename", session_id: "s2", title: "Release notes" },
+      { type: "session.pin.set", session_id: "s1", pinned: true },
+    ]);
+
+    socket.drop();
+    expect(connection.renameChat("s2", "x")).toBe(false);
+    expect(connection.pinChat("s2", true)).toBe(false);
+    expect(timers.waiting).toBe(1);
+  });
+
+  it("UI-64: a change that failed is said at the list and disturbs no answer", async () => {
+    const { socket, connection } = await two();
+    connection.send("hello");
+    const before = connection.conversation;
+    const refused = (id: string, code: "chat_not_saved" | "chat_archived"): void =>
+      socket.receive({ type: "error", session_id: id, code, message: "no" });
+
+    refused("s1", "chat_not_saved");
+    expect(connection.chats.list.failure).toEqual({
+      title: connection.chats.find("s1")?.title,
+      error: { code: "chat_not_saved", message: "no" },
+    });
+    expect(connection.conversation).toEqual(before);
+    connection.pinChat("s2", true);
+    expect(connection.chats.list.failure).toBeUndefined();
+    refused("s2", "chat_archived");
+    expect(connection.chats.list.failure?.title).toBe("s2");
+    connection.openChat("s2");
+    expect(connection.chats.list.failure).toBeUndefined();
+  });
+
   it("UI-22: a chat that is answering takes no text and can be stopped", async () => {
     const { socket, connection } = await two();
     connection.openChat("s2");

@@ -1121,4 +1121,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-60`–`UI-65`, and what `UI-21` and `UI-39` say of them | The list has no menu, no pinned chats and no archive. The other codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |
+| `UI-62`, `UI-63`, `UI-65`, and what `UI-39`, `UI-60` and `UI-64` say of archiving and deleting | The menu has no **Archive** and no **Delete…**, and the archive is not shown apart: an archived chat stands in the list. The client passes over `session.deleted`. The other codes of [Keeping the list in order](sessions.md#keeping-the-list-in-order) join [Codes of errors](#codes-of-errors) together with the messages. | #114 |
