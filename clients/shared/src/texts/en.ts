@@ -161,6 +161,8 @@ export const ENGLISH = {
   "error.agent_not_released":
     "The agent has not let go of the answer that was stopped. Send the text again in a moment.",
   "error.cannot_stop": "The agent cannot stop an answer.",
+  "error.chat_archived": "An archived chat cannot be pinned. Take it out of the archive first.",
+  "error.chat_busy": "The chat has an answer under way. Archive it when the answer has ended.",
   "error.chat_mode_changed": "The mode of the chat has changed. Check it and send the text again.",
   "error.chat_not_created": "The chat could not be created.",
   "error.chat_not_open": "The chat is not open on this page. Open it again.",

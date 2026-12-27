@@ -44,6 +44,7 @@ class ProtocolSchemaTest {
             Map.entry("SessionModeSet", "session.mode.set"),
             Map.entry("SessionRename", "session.rename"),
             Map.entry("SessionPinSet", "session.pin.set"),
+            Map.entry("SessionArchiveSet", "session.archive.set"),
             Map.entry("SettingsNewChatModeSet", "settings.new_chat_mode.set"),
             Map.entry("SettingsChanged", "settings.changed"),
             Map.entry("FolderTrustGet", "folder.trust.get"),
@@ -215,17 +216,20 @@ class ProtocolSchemaTest {
         "{\"type\":\"session.rename\",\"session_id\":\"s1\"}",
         "{\"type\":\"session.pin.set\",\"session_id\":\"s1\"}",
         "{\"type\":\"session.pin.set\",\"session_id\":\"s1\",\"pinned\":\"true\"}",
-        "{\"type\":\"session.pin.set\",\"pinned\":true}"
+        "{\"type\":\"session.pin.set\",\"pinned\":true}",
+        "{\"type\":\"session.archive.set\",\"session_id\":\"s1\"}",
+        "{\"type\":\"session.archive.set\",\"session_id\":\"s1\",\"archived\":1}"
     })
     @Tag("SES-37")
     @Tag("SES-38")
+    @Tag("SES-39")
     void rejectsAChangeOfAChatWithoutItsFields(String message) {
         assertThat(validate(message)).isNotEmpty();
         assertThatThrownBy(() -> ProtocolCodec.read(message)).isInstanceOf(ProtocolException.class);
     }
 
     static final String SUMMARY =
-            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false}";
+            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false,\"archived\":false}";
 
     /** The same text with {@code SUMMARY} put in place of each {@code %s}. */
     static String withSummary(String message) {
@@ -248,7 +252,7 @@ class ProtocolSchemaTest {
         "{\"type\":\"session.list.page\",\"sessions\":[]}",
         "{\"type\":\"session.list.page\",\"sessions\":[{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"busy\",\"mode_id\":\"ask\"}],\"next_cursor\":null}",
         // a summary with a time that is not UTC with Z, or with the adapter's id of the session
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00+01:00\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00+01:00\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false,\"archived\":false}}",
         "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"external_id\":\"thread-1\"}}",
         // opening, closing or a busy chat without the chat; a history request with an empty cursor
         "{\"type\":\"session.open\"}",
@@ -330,14 +334,14 @@ class ProtocolSchemaTest {
         // a text, a summary and service.ready without a field about modes or trust
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\"}",
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"pinned\":false}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"pinned\":false,\"archived\":false}}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\"}",
         // a text, a summary and an option with an empty mode
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\",\"mode_id\":\"\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\",\"mode_id\":\"\"}",
-        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"\",\"pinned\":false}}",
+        "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"\",\"pinned\":false,\"archived\":false}}",
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"edit\",\"title\":\"t\",\"details\":\"\",\"options\":[{\"id\":\"a\",\"label\":\"Allow\",\"kind\":\"allow_once\",\"mode_id\":\"\"}]}",
         // a change by nobody known, by the owner without the device, by a reset with one
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"service\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",

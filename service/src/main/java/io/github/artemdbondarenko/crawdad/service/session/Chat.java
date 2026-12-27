@@ -27,7 +27,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * One chat of this run: who has it open, its live session, its mode and the answer under way. Texts are answered one
@@ -49,6 +51,7 @@ final class Chat {
     private enum Why {
         IDLE("idle"),
         LIMIT("limit"),
+        ARCHIVED("archived"),
         NO_CLIENT("no client"),
         REVOKED("revoked device"),
         UNTRUSTED("folder not trusted"),
@@ -65,7 +68,7 @@ final class Chat {
     private final Chats chats;
     private final AgentAdapter adapter;
     private final SerialTasks turns;
-    /** Changes of the agent's record of the chat, which wait for no answer ({@code SES-40}). */
+    /** New names for the agent's record of the chat, which wait for no answer ({@code SES-40}). */
     private final SerialTasks records;
     private final String id;
     private final ChatMode mode;
@@ -78,6 +81,8 @@ final class Chat {
     private boolean lettingGo;
     /** A text is on its way to the agent: the live session stays, whoever closes the chat. */
     private boolean turning;
+    /** How many texts were taken and wait for the ones before them. */
+    private int inLine;
     /** The first text of a new chat is on its way; the chat counts as answering already. */
     private boolean starting;
     /** No session was raised for the chat yet, so there is nothing for the agent to forget. */
@@ -184,7 +189,7 @@ final class Chat {
 
     synchronized SessionSummary summary() {
         return new SessionSummary(id, entry.shownTitle(), entry.createdAt().toString(), entry.lastTurnAt().toString(),
-                TimelineMessages.wireName(state()), mode.id(), entry.isPinned());
+                TimelineMessages.wireName(state()), mode.id(), entry.isPinned(), entry.isArchived());
     }
 
     private SessionState state() {
@@ -219,8 +224,15 @@ final class Chat {
                         "The agent has not let go of the answer that was stopped; send the text again in a moment");
                 return;
             }
+            inLine++;
         }
-        turns.execute(() -> converse(from, text, shownMode, at, false));
+        turns.execute(() -> {
+            synchronized (this) {
+                inLine--;
+                turning = true;
+            }
+            converse(from, text, shownMode, at, false);
+        });
     }
 
     /** Answers one text, when the folder is trusted, and looks at the folder again after the answer. */
@@ -253,6 +265,10 @@ final class Chat {
                     starting = false;
                     entry = entry.withState(SessionState.IDLE);
                     stateChanged();
+                }
+                if (entry.isArchived() && live != null) {
+                    // The text started no turn, but a session was raised for it.
+                    putAway();
                 }
             }
             endUnused();
@@ -381,8 +397,14 @@ final class Chat {
             current = new Answer(from, chats.clock().instant(), newDraft(), this::unwritten);
             answer = current;
             starting = false;
-            entry = entry.withTurnAt(at);
+            boolean archived = entry.isArchived();
+            entry = entry.withTurnAt(at).withArchived(false);
             stateChanged();
+            if (archived) {
+                LOG.log(Level.INFO, "Chat {0} is unarchived by a new text on {1}", LogText.safe(id),
+                        LogText.safe(from.device().name()));
+                tellAgentThePlace();
+            }
         }
         try {
             adapter.sendMessage(session, text, turnMode, event -> report(current, event));
@@ -662,11 +684,11 @@ final class Chat {
             return;
         }
         String session = live;
-        offThread("stop", () -> adapter.stop(session));
+        onThread(chats.threads(), "stop", () -> adapter.stop(session));
     }
 
-    private void offThread(String what, Runnable call) {
-        chats.threads().execute(() -> {
+    private void onThread(Executor thread, String what, Runnable call) {
+        thread.execute(() -> {
             try {
                 call.run();
             } catch (RuntimeException e) {
@@ -698,12 +720,16 @@ final class Chat {
     }
 
     private void endLive(Why why) {
+        endLive(why, chats.threads());
+    }
+
+    private void endLive(Why why, Executor thread) {
         String session = live;
         live = null;
         if (session != null) {
             chats.limits().releaseLive(this);
             logEnd(why);
-            offThread("end its session", () -> adapter.endSession(session));
+            onThread(thread, "end its session", () -> adapter.endSession(session));
         }
     }
 
@@ -779,8 +805,62 @@ final class Chat {
 
     /** Pins the chat or unpins it ({@code SES-38}). */
     synchronized void pin(ChatClient from, boolean pinned) {
-        if (pinned != entry.isPinned()) {
-            change(from, entry.withPinned(pinned), pinned ? "pinned" : "unpinned");
+        if (from.gone() || pinned == entry.isPinned()) {
+            return;
+        }
+        if (entry.isArchived()) {
+            error(from, ErrorCode.CHAT_ARCHIVED, "An archived chat cannot be pinned");
+            return;
+        }
+        change(from, entry.withPinned(pinned), pinned ? "pinned" : "unpinned");
+    }
+
+    /** Puts the chat into the archive or takes it out, in Crawdad and then with the agent ({@code SES-39}). */
+    synchronized void archive(ChatClient from, boolean archived) {
+        if (from.gone() || archived == entry.isArchived()) {
+            return;
+        }
+        if (!archived) {
+            if (change(from, entry.withArchived(false), "unarchived")) {
+                tellAgentThePlace();
+            }
+            return;
+        }
+        if (answer != null || starting || turning || inLine > 0) {
+            error(from, ErrorCode.CHAT_BUSY, "The chat has an answer under way");
+            return;
+        }
+        if (change(from, entry.withArchived(true).withPinned(false), "archived")) {
+            putAway();
+        }
+    }
+
+    /**
+     * Ends the live session of an archived chat and has the agent archive its record. Both go in line with the texts,
+     * so that the session has ended before, and the next text raises one only afterwards.
+     */
+    private void putAway() {
+        endLive(Why.ARCHIVED, turns::execute);
+        tellAgentThePlace();
+    }
+
+    /** Has the agent put its record, if there is one, where the chat is: into its archive or out of it. */
+    private void tellAgentThePlace() {
+        if (entry.externalId() != null) {
+            turns.execute(this::moveRecord);
+        }
+    }
+
+    private void moveRecord() {
+        String externalId;
+        boolean archived;
+        synchronized (this) {
+            externalId = entry.externalId();
+            archived = entry.isArchived();
+        }
+        if (externalId != null) {
+            changeRecord(archived ? "archive" : "unarchive", () -> archived ? adapter.archiveSession(externalId)
+                    : adapter.unarchiveSession(externalId));
         }
     }
 
@@ -820,15 +900,20 @@ final class Chat {
         if (externalId == null) {
             return;
         }
+        changeRecord("rename", () -> adapter.renameSession(externalId, title));
+    }
+
+    /** Asks the agent for a change of its record; what comes of it is told to the log only ({@code SES-40}). */
+    private void changeRecord(String what, Supplier<ChangeOutcome> change) {
         boolean failed;
         try {
-            failed = adapter.renameSession(externalId, title) == ChangeOutcome.FAILED;
+            failed = change.get() == ChangeOutcome.FAILED;
         } catch (RuntimeException e) {
             // Not its message, which may hold the name or the external id (SES-26).
             failed = true;
         }
         if (failed) {
-            LOG.log(Level.WARNING, "The agent could not rename its record of chat {0}", LogText.safe(id));
+            LOG.log(Level.WARNING, "The agent could not {0} its record of chat {1}", what, LogText.safe(id));
         }
     }
 

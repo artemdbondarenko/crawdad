@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.SessionModeSet.class, name = "session.mode.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionRename.class, name = "session.rename"),
     @JsonSubTypes.Type(value = ProtocolMessage.SessionPinSet.class, name = "session.pin.set"),
+    @JsonSubTypes.Type(value = ProtocolMessage.SessionArchiveSet.class, name = "session.archive.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SettingsNewChatModeSet.class, name = "settings.new_chat_mode.set"),
     @JsonSubTypes.Type(value = ProtocolMessage.SettingsChanged.class, name = "settings.changed"),
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGet.class, name = "folder.trust.get"),
@@ -282,6 +283,14 @@ public sealed interface ProtocolMessage {
         }
     }
 
+    /** Client to service: put a chat into the archive, or take it out ({@code SES-39}). */
+    record SessionArchiveSet(String sessionId, Boolean archived) implements ProtocolMessage {
+        public SessionArchiveSet {
+            requireNotEmpty(sessionId, "session_id");
+            requirePresent(archived, "archived");
+        }
+    }
+
     /** Client to service: set the mode of a new chat. */
     record SettingsNewChatModeSet(String modeId) implements ProtocolMessage {
         public SettingsNewChatModeSet {
@@ -379,7 +388,8 @@ public sealed interface ProtocolMessage {
             String lastTurnAt,
             String state,
             String modeId,
-            Boolean pinned) {
+            Boolean pinned,
+            Boolean archived) {
         public SessionSummary {
             requireNotEmpty(sessionId, "session_id");
             requirePresent(title, "title");
@@ -388,6 +398,7 @@ public sealed interface ProtocolMessage {
             requireOneOf(state, "state", SESSION_STATES);
             requireMatching(modeId, "mode_id", MODE_ID);
             requirePresent(pinned, "pinned");
+            requirePresent(archived, "archived");
         }
     }
 

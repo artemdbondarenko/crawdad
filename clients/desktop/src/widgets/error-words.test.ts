@@ -28,6 +28,8 @@ const CODES: Record<NonNullable<ServiceError["code"]>, true> = {
   mode_not_saved: true,
   new_chat_mode_not_saved: true,
   chat_not_saved: true,
+  chat_busy: true,
+  chat_archived: true,
   device_unpaired: true,
   folder_changed: true,
   folder_replaced: true,

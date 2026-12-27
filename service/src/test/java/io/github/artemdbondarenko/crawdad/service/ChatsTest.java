@@ -19,6 +19,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApproval
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionArchiveSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionClose;
@@ -862,6 +863,7 @@ class ChatsTest {
 
         laptop.send(new SessionRename(one, "hello"));
         laptop.send(new SessionPinSet(one, false));
+        laptop.send(new SessionArchiveSet(one, false));
 
         assertThat(laptop.received).isEmpty();
         assertThat(agent.renamed).isEmpty();
@@ -880,19 +882,23 @@ class ChatsTest {
 
         laptop.send(new SessionRename(one, "Release notes"));
         laptop.send(new SessionPinSet(one, true));
+        laptop.send(new SessionArchiveSet(one, true));
 
         ProtocolMessage.Error refused = new ProtocolMessage.Error(one, ErrorCode.CHAT_NOT_SAVED,
                 "The change of the chat could not be saved");
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(refused);
         assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(refused);
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(refused);
         assertThat(laptop.list()).singleElement().returns("hello", SessionSummary::title)
-                .returns(false, SessionSummary::pinned);
+                .returns(false, SessionSummary::pinned).returns(false, SessionSummary::archived);
         assertThat(agent.renamed).isEmpty();
+        assertThat(agent.moved).isEmpty();
+        assertThat(agent.ended).isEmpty();
     }
 
     @Test
     @Tag("SES-45")
-    void aRevokedDeviceRenamesAndPinsNothing() throws Exception {
+    void aRevokedDeviceChangesNothing() throws Exception {
         Client laptop = connect("laptop");
         String one = laptop.newChat("hello");
         laptop.idle(one);
@@ -901,10 +907,11 @@ class ChatsTest {
 
         phone.send(new SessionRename(one, "mine now"));
         phone.send(new SessionPinSet(one, true));
+        phone.send(new SessionArchiveSet(one, true));
 
         assertThat(laptop.received).isEmpty();
         assertThat(laptop.list()).singleElement().returns("hello", SessionSummary::title)
-                .returns(false, SessionSummary::pinned);
+                .returns(false, SessionSummary::pinned).returns(false, SessionSummary::archived);
     }
 
     @Test
@@ -998,6 +1005,172 @@ class ChatsTest {
         assertThat(logged).containsExactlyInAnyOrder("A chat is created: " + chat[0],
                 "A new session is started for chat " + chat[0], renamed, failed, renamed, failed, renamed,
                 "Chat " + chat[0] + " is pinned on laptop", "Chat " + chat[0] + " is unpinned on laptop");
+    }
+
+    /** {@code S-SES-15}. */
+    @Test
+    @Tag("SES-39")
+    @Tag("SES-40")
+    void anArchivedChatIsKeptAndComesBackWithANewText() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.send(new SessionPinSet(one, true));
+        Client phone = connect("phone");
+        laptop.next(SessionChanged.class);
+
+        // The phone does not have the chat open.
+        phone.send(new SessionArchiveSet(one, true));
+
+        for (Client client : List.of(laptop, phone)) {
+            assertThat(client.next(SessionChanged.class).summary()).returns(true, SessionSummary::archived)
+                    .returns(false, SessionSummary::pinned);
+        }
+        await(() -> agent.moved.size() == 1);
+        // The live session has ended before, though the laptop has the chat open.
+        assertThat(agent.steps).containsExactly("end", "archive external-1");
+        phone.send(new SessionPinSet(one, true));
+        assertThat(phone.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(one,
+                ErrorCode.CHAT_ARCHIVED, "An archived chat cannot be pinned"));
+
+        restart(A);
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+        assertThat(laptop.list()).extracting(SessionSummary::archived).containsExactly(true);
+
+        laptop.send(new UserMessage(one, "again", "ask"));
+
+        // Before the answer.
+        assertThat(laptop.next(ProtocolMessage.class)).isInstanceOfSatisfying(SessionChanged.class,
+                changed -> assertThat(changed.summary()).returns(false, SessionSummary::archived)
+                        .returns("answering", SessionSummary::state));
+        laptop.idle(one);
+        await(() -> agent.moved.size() == 2);
+        assertThat(agent.moved).containsExactly("archive external-1", "unarchive external-1");
+        assertThat(agent.resumed).containsExactly("external-1");
+    }
+
+    @Test
+    @Tag("SES-39")
+    void aChatWithAnAnswerUnderWayIsNotArchived() throws Exception {
+        agent.resumes = true;
+        CountDownLatch starting = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileStarting = () -> {
+            starting.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("approve: hello");
+        assertThat(starting.await(5, TimeUnit.SECONDS)).isTrue();
+        ProtocolMessage.Error busy = new ProtocolMessage.Error(one, ErrorCode.CHAT_BUSY,
+                "The chat has an answer under way");
+
+        // The agent is starting, then it waits for the owner.
+        phone.send(new SessionArchiveSet(one, true));
+        assertThat(phone.next(ProtocolMessage.Error.class)).isEqualTo(busy);
+        release.countDown();
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        phone.send(new SessionArchiveSet(one, true));
+        assertThat(phone.next(ProtocolMessage.Error.class)).isEqualTo(busy);
+
+        laptop.answer(one, request, "allow");
+        laptop.idle(one);
+        assertThat(laptop.list()).extracting(SessionSummary::archived).containsExactly(false);
+        assertThat(agent.moved).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-39")
+    void aChatWithATextInLineIsNotArchived() throws Exception {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.End("m1"));
+            // The answer has ended, but the agent has not returned from the turn.
+            agent.waitForAWord();
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.send(new UserMessage(one, "again", "ask"));
+
+        laptop.send(new SessionArchiveSet(one, true));
+
+        assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(one,
+                ErrorCode.CHAT_BUSY, "The chat has an answer under way"));
+        agent.wake.add("go on");
+        laptop.idle(one);
+        agent.wake.add("go on");
+        laptop.send(new SessionArchiveSet(one, true));
+        assertThat(laptop.next(SessionChanged.class).summary().archived()).isTrue();
+    }
+
+    @Test
+    @Tag("SES-39")
+    void aTextThatStartsNoTurnLeavesTheChatInTheArchive() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        laptop.send(new SessionArchiveSet(one, true));
+        await(() -> agent.moved.size() == 1);
+
+        // The client showed another mode; the session is raised before that is seen.
+        laptop.send(new UserMessage(one, "again", "sandbox"));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_MODE_CHANGED);
+        await(() -> agent.moved.size() == 2);
+        assertThat(agent.steps).containsExactly("end", "archive external-1", "end", "archive external-1");
+        assertThat(laptop.list()).extracting(SessionSummary::archived).containsExactly(true);
+        assertThat(agent.texts).containsExactly("hello");
+    }
+
+    @Test
+    @Tag("SES-39")
+    @Tag("SES-40")
+    @Tag("SES-26")
+    @Tag("LOG-2")
+    void whatTheAgentSaysOfTheArchiveIsOnlyInTheLog() throws Exception {
+        agent.resumes = true;
+        String[] chat = new String[1];
+        List<String> logged = logged(() -> {
+            Client laptop = connect("laptop");
+            chat[0] = laptop.newChat("hello");
+            laptop.idle(chat[0]);
+            agent.moving = () -> ChangeOutcome.FAILED;
+            laptop.send(new SessionArchiveSet(chat[0], true));
+            await(() -> agent.moved.size() == 1);
+            laptop.send(new SessionArchiveSet(chat[0], false));
+            await(() -> agent.moved.size() == 2);
+            agent.moving = () -> ChangeOutcome.UNSUPPORTED;
+            laptop.send(new SessionArchiveSet(chat[0], true));
+            await(() -> agent.moved.size() == 3);
+            laptop.send(new UserMessage(chat[0], "again", "ask"));
+            laptop.idle(chat[0]);
+            for (Thread thread : threads) {
+                assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+            }
+            assertThat(laptop.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+        });
+
+        String one = chat[0];
+        assertThat(logged).containsExactlyInAnyOrder("A chat is created: " + one,
+                "A new session is started for chat " + one,
+                "Chat " + one + " is archived on laptop",
+                "The live session of chat " + one + " is ended: archived",
+                "The agent could not archive its record of chat " + one,
+                "Chat " + one + " is unarchived on laptop",
+                "The agent could not unarchive its record of chat " + one,
+                "Chat " + one + " is archived on laptop",
+                "The session of chat " + one + " is resumed",
+                "Chat " + one + " is unarchived by a new text on laptop");
     }
 
     /** {@code S-SES-13}. */
@@ -1619,6 +1792,9 @@ class ChatsTest {
         private final List<String> answers = new CopyOnWriteArrayList<>();
         private final List<String> texts = new CopyOnWriteArrayList<>();
         private final List<String> renamed = new CopyOnWriteArrayList<>();
+        private final List<String> moved = new CopyOnWriteArrayList<>();
+        /** The ends of sessions and the moves into and out of the archive, in their order. */
+        private final List<String> steps = new CopyOnWriteArrayList<>();
         private final BlockingQueue<String> wake = new LinkedBlockingQueue<>();
         private volatile List<Mode> modes = fake.modes();
         private volatile boolean resumes;
@@ -1627,6 +1803,7 @@ class ChatsTest {
         private volatile Consumer<Consumer<AgentEvent>> script;
         private volatile Runnable whileStarting = () -> {};
         private volatile Supplier<ChangeOutcome> renaming = () -> ChangeOutcome.DONE;
+        private volatile Supplier<ChangeOutcome> moving = () -> ChangeOutcome.DONE;
 
         void waitForAWord() {
             try {
@@ -1670,6 +1847,22 @@ class ChatsTest {
         }
 
         @Override
+        public ChangeOutcome archiveSession(String externalId) {
+            return move("archive " + externalId);
+        }
+
+        @Override
+        public ChangeOutcome unarchiveSession(String externalId) {
+            return move("unarchive " + externalId);
+        }
+
+        private ChangeOutcome move(String step) {
+            steps.add(step);
+            moved.add(step);
+            return moving.get();
+        }
+
+        @Override
         public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
             texts.add(text);
             if (script != null) {
@@ -1703,6 +1896,7 @@ class ChatsTest {
         @Override
         public void endSession(String sessionId) {
             ended.add(sessionId);
+            steps.add("end");
             wake.add("end");
             fake.endSession(sessionId);
         }

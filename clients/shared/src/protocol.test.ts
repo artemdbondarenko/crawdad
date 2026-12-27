@@ -66,6 +66,8 @@ function describeMessage(message: ProtocolMessage): string {
       return `name of ${message.session_id}: ${message.title}`;
     case "session.pin.set":
       return `pin ${message.session_id}: ${message.pinned}`;
+    case "session.archive.set":
+      return `archive ${message.session_id}: ${message.archived}`;
     case "settings.new_chat_mode.set":
       return `set new chats: ${message.mode_id}`;
     case "settings.changed":
@@ -123,6 +125,7 @@ const SUMMARY: SessionSummary = {
   state: "idle",
   mode_id: "ask",
   pinned: false,
+  archived: false,
 };
 
 const UNKNOWN_MODE: Mode = {
@@ -243,6 +246,7 @@ describe("protocol types generated from the schema", () => {
       { type: "session.mode.set", session_id: "s1", mode_id: "ask" },
       { type: "session.rename", session_id: "s1", title: "Release notes" },
       { type: "session.pin.set", session_id: "s1", pinned: true },
+      { type: "session.archive.set", session_id: "s1", archived: true },
       { type: "settings.new_chat_mode.set", mode_id: "ask" },
       { type: "settings.changed", new_chat_mode: "ask" },
       { type: "folder.trust.get" },
@@ -314,6 +318,7 @@ describe("protocol types generated from the schema", () => {
       "mode of s1: ask",
       "name of s1: Release notes",
       "pin s1: true",
+      "archive s1: true",
       "set new chats: ask",
       "new chats: ask",
       "trust first",
@@ -356,6 +361,7 @@ describe("protocol types generated from the schema", () => {
       | "session.mode.set"
       | "session.rename"
       | "session.pin.set"
+      | "session.archive.set"
       | "settings.new_chat_mode.set"
       | "settings.changed"
       | "folder.trust.get"

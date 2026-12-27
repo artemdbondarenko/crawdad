@@ -1085,7 +1085,9 @@ The messages of the list of chats, of the timeline and of the mode of a chat are
 | `mode_changes_too_often` | the limit of changes of the mode of a chat |
 | `mode_not_saved` | the mode of the chat could not be written |
 | `new_chat_mode_not_saved` | the mode of new chats could not be written |
-| `chat_not_saved` | the name of the chat, or that it is pinned, could not be written |
+| `chat_not_saved` | the name of the chat, or that it is pinned or archived, could not be written |
+| `chat_busy` | the chat is to be archived while an answer is under way |
+| `chat_archived` | an archived chat is to be pinned |
 | `device_unpaired` | the device was unpaired meanwhile |
 | `folder_changed` | what is trusted is not what the folder holds now |
 | `folder_replaced` | the working folder became another one while it was read |

@@ -70,6 +70,7 @@ const chat = (id: string, title: string): SessionSummary => ({
   state: "idle",
   mode_id: "ask",
   pinned: false,
+  archived: false,
 });
 
 let connection: FakeConnection;

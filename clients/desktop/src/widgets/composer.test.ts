@@ -512,6 +512,7 @@ describe("texts and marks in the field", () => {
       state: "idle",
       mode_id: "ask",
       pinned: false,
+      archived: false,
     };
     connection.chats.update(chat);
     connection.chats.show("a");

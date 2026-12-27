@@ -339,6 +339,11 @@ public final class Chats {
         with(client, sessionId, chat -> chat.pin(client, pinned));
     }
 
+    /** Archives the chat or takes it out; the connection need not have it open ({@code SES-23}). */
+    public void archive(ChatClient client, String sessionId, boolean archived) {
+        with(client, sessionId, chat -> chat.archive(client, archived));
+    }
+
     private void with(ChatClient client, String sessionId, Consumer<Chat> action) {
         Chat chat;
         synchronized (chats) {

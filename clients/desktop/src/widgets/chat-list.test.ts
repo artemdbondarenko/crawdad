@@ -74,6 +74,7 @@ const chat = (id: string, hour: number, more: Partial<SessionSummary> = {}): Ses
   state: "idle",
   mode_id: "ask",
   pinned: false,
+  archived: false,
   ...more,
 });
 

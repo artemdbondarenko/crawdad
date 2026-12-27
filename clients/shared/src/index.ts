@@ -24,6 +24,7 @@ export type {
   ModeId,
   NoteEntry as NoteTimelineEntry,
   ServiceReady,
+  SessionArchiveSet,
   SessionBusy,
   SessionChanged,
   SessionClose,
