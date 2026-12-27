@@ -363,14 +363,13 @@ interface ShownItem {
 }
 
 /**
- * One line of the conversation, starting with the label of its kind (`UI-19`). An answer shows its tool
+ * One entry of the conversation (`UI-19`). An answer shows its tool
  * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection, as
  * the owner's text is; notices, errors and everything else the agent sent are text nodes, never markup (`UI-11`).
  * What did not change stays on the page untouched (`UI-49`).
  */
 class EntryView {
   readonly element: HTMLLIElement;
-  private readonly label: HTMLElement;
   private readonly text: ShownText;
   private readonly loading: HTMLElement;
   /** What a notice or an error says. */
@@ -388,13 +387,12 @@ class EntryView {
   ) {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
-    this.label = mark(doc, "kind-label", texts.say(`conversation.${kind}`));
     this.text = new ShownText(doc, tools);
     this.loading = mark(doc, "answer-loading", texts.say("conversation.loading"));
     if (kind === "user" || kind === "agent") {
       // LANG-5: nobody knows the language of what they wrote; what the client says among it is in its own.
       this.element.lang = "";
-      this.label.lang = this.loading.lang = texts.language;
+      this.loading.lang = texts.language;
     }
   }
 
@@ -403,7 +401,10 @@ class EntryView {
     // UI-50: a part of a text may read quite unlike the whole, so it is not shown.
     if (entry.kind === "notice" || entry.kind === "error") {
       // Such an entry never changes; another one has a view of its own.
-      this.words ??= wordsOf(this.doc, this.texts, entry);
+      this.words ??= [
+        mark(this.doc, "kind-label", this.texts.say(`conversation.${entry.kind}`)),
+        ...wordsOf(this.doc, this.texts, entry),
+      ];
     } else if (!loading) {
       this.text.update(entry.text, version, textEnd(entry));
     }
@@ -414,7 +415,6 @@ class EntryView {
       this.element.toggleAttribute("data-pending", !this.ending && !entry.complete);
     }
     place(this.element, [
-      this.label,
       ...this.items.map(({ element }) => element),
       ...(loading ? [this.loading] : (this.words ?? this.text.nodes)),
       ...this.endingNodes,

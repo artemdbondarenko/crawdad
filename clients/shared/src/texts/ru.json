@@ -159,7 +159,6 @@
   "composer.message": "Сообщение",
   "composer.send": "Отправить",
   "composer.stop": "Остановить",
-  "conversation.agent": "Агент",
   "conversation.close": "Закрыть",
   "conversation.error": "Ошибка",
   "conversation.expand": "Развернуть",
@@ -169,7 +168,6 @@
   "conversation.older": "Более ранние сообщения",
   "conversation.question": "Вопрос",
   "conversation.stopped": "Остановлено",
-  "conversation.user": "Вы",
   "details.cut": "[Остальные детали обрезаны.]",
   "details.size": {
     "by": "lines",

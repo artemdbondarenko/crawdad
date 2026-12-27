@@ -257,7 +257,7 @@ describe("what stays on the page while an answer grows", () => {
     show(agent("m1", "a"));
     expect(entry.hasAttribute("data-interrupted")).toBe(false);
     expect(entry.hasAttribute("data-pending")).toBe(true);
-    expect(entry.textContent).toBe("Agenta");
+    expect(entry.textContent).toBe("a");
   });
 });
 
@@ -279,9 +279,9 @@ describe("an answer whose beginning is not here", () => {
 
   it("UI-50: the whole text has the end of the answer after it", () => {
     show(agent("m1", "b", { beginningMissing: true, stopped: true, complete: true }));
-    expect(one("li").textContent).toBe(`Agent${LOADING} Stopped`);
+    expect(one("li").textContent).toBe(`${LOADING} Stopped`);
     show(agent("m1", "ab", { stopped: true, complete: true }));
-    expect(one("li").textContent).toBe("Agentab Stopped");
+    expect(one("li").textContent).toBe("ab Stopped");
   });
 });
 
@@ -303,10 +303,7 @@ describe("what is drawn again", () => {
     show(user("**a**"), agent("m1", "**b**"));
     connection.change({ markdownVersion: "2.0" });
     expect(all("strong")).toHaveLength(0);
-    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual([
-      "You**a**",
-      "Agent**b**",
-    ]);
+    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual(["**a**", "**b**"]);
 
     connection.change({ markdownVersion: "1.0" });
     expect(all("strong").map((element) => element.textContent)).toEqual(["a", "b"]);

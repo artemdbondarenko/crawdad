@@ -394,16 +394,6 @@ describe("the page CSS", () => {
     expect(plates.map((rule) => rule.selector)).toEqual([]);
   });
 
-  it("UI-19: only author labels are visually hidden and remain available to screen readers", () => {
-    const label = ruleFor(
-      sheets,
-      'li:is([data-kind="user"], [data-kind="agent"]) > [data-role="kind-label"]',
-    ).toString();
-    expect(label).toContain("position: absolute");
-    expect(label).toContain("clip-path: inset(50%)");
-    expect(label).not.toMatch(/display: none|visibility: hidden/);
-  });
-
   it("UI-17, STYLE-5: code of an answer wraps, and a link keeps the direction of its address", () => {
     const pre = ruleFor(sheets, 'li[data-kind="agent"] pre').toString();
     expect(pre).toContain("white-space: pre-wrap");
