@@ -58,6 +58,24 @@ public interface AgentAdapter {
     void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener);
 
     /**
+     * Whether the agent gives pictures of the owner to its model in this session ({@code ADAPTER-52}). The service asks
+     * before every turn with pictures, since it may depend on the model in use; the adapter answers without waiting for
+     * its agent. The default is for an adapter without pictures.
+     */
+    default boolean takesPictures(String sessionId) {
+        return false;
+    }
+
+    /**
+     * As {@link #sendMessage(String, String, String, Consumer)}, for a message that may hold pictures
+     * ({@code ADAPTER-53}). It holds some only after {@link #takesPictures} said yes, and the agent then gets all of
+     * them, in their order, or the message fails. The default passes the text on.
+     */
+    default void sendMessage(String sessionId, OwnerMessage message, String modeId, Consumer<AgentEvent> listener) {
+        sendMessage(sessionId, message.text(), modeId, listener);
+    }
+
+    /**
      * Makes the agent forget every answer of the owner that allowed something for the rest of the session, and
      * returns once that is done ({@code ADAPTER-36}). The default is for an adapter that cannot.
      *

@@ -43,7 +43,10 @@ The adapter `codex` of this repository is a complete example: its specification 
 3. **Answer.** `sendMessage(sessionId, text, modeId, listener)` starts an answer in the mode of the chat,
    which the adapter checks the agent took (`ADAPTER-35`); the adapter reports it
    through the listener as `Start`, any number of `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
-   (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`).
+   (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`). A message of the owner may hold
+   pictures ([Pictures in the chat](../specs/pictures.md)). An adapter whose agent accepts them says so in
+   `takesPictures(sessionId)` and takes them in the `sendMessage` with an `OwnerMessage`
+   (`ADAPTER-52`–`ADAPTER-54`). By default an adapter takes none, and the service puts a line about them into the text.
 4. **Request for approval.** Whatever the agent asks to do goes to the owner as an
    `ApprovalRequest` with the agent's options (`ADAPTER-15`, `ADAPTER-16`, `MSG-16`). The owner's
    choice comes back through `answer(sessionId, requestId, optionId)` while the answer is under way
@@ -151,6 +154,9 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-49` | deleted means erased, not hidden; gone, busy and unknown are told apart | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-50` | a record that is as asked already is done; archiving deletes nothing | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-51` | an archived session is taken out of the archive before it is resumed | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-52` | the adapter says before every turn with pictures whether its agent gives them to its model; "no" by default | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-53` | the agent gets all pictures of a message, in their order, or the message fails | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-54` | no picture is written to a disk or to the log of the adapter | [agent-adapters.md](../specs/agent-adapters.md) |
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MSG-3` | `can_stop` and `modes` in `service.ready` come from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |

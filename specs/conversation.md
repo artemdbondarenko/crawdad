@@ -1169,4 +1169,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `HTTP-1`, `MSG-8`, `FAKE-13` | There are no pictures: `/pictures` is answered with `404`, a message with `pictures` is rejected, and the fake agent accepts none. | #305 |
+| `HTTP-1`, `MSG-8` | There are no pictures: `/pictures` is answered with `404`, and a message with `pictures` is rejected. | #305 |
