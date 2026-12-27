@@ -44,6 +44,9 @@ The service prints the address to open, `http://127.0.0.1:8460/` by default; ope
 address in a browser. The jar finds its dependencies in `service/target/lib/`, next to it. Stop the
 service with Ctrl+C.
 
+To check the chat with the fake agent, send a short message. The message and reply should start
+with their content. In the browser accessibility tree, each should still start with its author label.
+
 Options:
 
 - `--agent <name>`: the agent adapter to talk to; there is no default. `fake` is built in: it answers

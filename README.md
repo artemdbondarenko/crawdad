@@ -149,6 +149,9 @@ The rules are in [Voice input](specs/voice-input.md).
 
 ## Your chats
 
+In the default chat, your messages appear on the right and replies have a border on the left.
+Screen readers announce **You** and **Agent**. Only notices and errors show a written label.
+
 Crawdad keeps every chat with the agent on the computer where its service runs. The list of chats, and
 each chat as you saw it, outlive a reload of the page, a restart of the service and a reboot. The agent
 remembers a chat it goes on with where its adapter can give the context back; otherwise the chat says
