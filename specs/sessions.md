@@ -328,6 +328,8 @@ Covers: `SES-43`, `SES-44`.
 - **SES-6.** Until the owner renames it (`SES-37`), the title of a chat MUST be the first 40 characters of the
   first message of the owner in it, with every line break and tab turned into a space; when the text is longer,
   the title MUST be those 40 characters followed by `…`. Characters are Unicode code points.
+  When that message has pictures and no text ([`PIC-6`](pictures.md)), the title MUST be empty, and a client MUST show
+  **Picture** in its place, in its own language.
 - **SES-7.** The time of the last turn MUST be the time of the last text of the owner in the chat or
   of the last end of an answer, whichever is later; an answer ends with `agent.message.end`,
   `agent.message.stopped` or a failure ([`MSG-9`](conversation.md)).
@@ -443,7 +445,8 @@ Covers: `SES-43`, `SES-44`.
   that was taken before and has not started its turn, and every message that would change the chat, MUST be answered
   with `error`. Another `session.delete` MUST join the deletion under way and end as it does.
 - **SES-43.** The service MUST delete in this order: the agent's record, when the registry holds an id for it;
-  the timeline with the draft of an answer; the entry of the registry. It MUST go on after the first step when
+  the pictures of the chat ([`PIC-16`](pictures.md)); the timeline with the draft of an answer; the entry of the
+  registry. It MUST go on after the first step when
   the adapter reports the record as deleted, as gone or that it does not support deleting. In every other case,
   and when a file cannot be deleted, the chat MUST stay as it was, without the answer that was stopped, and the
   client that asked MUST get `error` with the reason. When the device that asked is revoked before the service
@@ -564,7 +567,7 @@ The messages of answers, tool calls and requests are in
 | Field | Value |
 |---|---|
 | `session_id` | the id of the chat |
-| `title` | the title (`SES-6`, `SES-37`) |
+| `title` | the title (`SES-6`, `SES-37`); empty for a chat that began with pictures and no text |
 | `created_at`, `last_turn_at` | times in UTC, as RFC 3339 with `Z` (`SES-7`) |
 | `state` | `idle`, `answering`, `waiting` or `interrupted` (`SES-8`) |
 | `mode_id` | the id of the mode of the chat (`SES-28`, `SES-32`) |
@@ -579,7 +582,7 @@ are those the clients were shown.
 
 | `entry` | Fields | What it records |
 |---|---|---|
-| `user` | `text`, `at` | a text of the owner |
+| `user` | `text`, `at`; for a message with pictures also `pictures` and `unseen` ([Pictures in the chat](pictures.md#messages)) | a message of the owner |
 | `agent` | `message_id`, `text`, `end`: `end`, `stopped`, `failed`, `interrupted` or `null` while it is under way, `at` | an answer |
 | `tool` | `message_id`, `tool_id`, `kind`, `title`, `status` | a tool call with its last status ([`MSG-15`](conversation.md)) |
 | `approval` | `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details`, `options`, `outcome` | a request for approval; `outcome` is the `id` of the option chosen, `closed` when it was closed without an answer ([`MSG-17`](conversation.md)), `declined` when the service declined it (`SES-13`, `SES-14`), or `null` while it is open |
@@ -590,4 +593,5 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `SES-6`, `SES-43` | There are no pictures, so no chat begins without a text, and a deletion has none to delete. | #305 |
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |

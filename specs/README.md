@@ -92,6 +92,8 @@ the same pull request.
 - [Voice input](voice-input.md) — dictating a message: recording, the signs that the microphone is on,
   when it goes off by itself, inserting the text; the requests with sound; the recognizer on the service
   machine and installing it.
+- [Pictures in the chat](pictures.md) — pasting a picture into a message, looking at it before and after sending,
+  the requests with pictures, how long they are kept and their limits, and what an agent that accepts none is told.
 - [The language of the interface](language.md) — which texts of the client are translated, how the language is
   chosen from the browser and the system, errors by their code, and what a translation keeps.
 - [Pairing and the device key](pairing.md) — pairing a browser with a one-time code; confirming a new

@@ -493,6 +493,19 @@ adapter for it, and the owner trusts it or does not ([Trust in the working folde
   explains, not a failure of `START-8`: the service writes no ERROR entry for it. The message MUST be
   one line that says what fixes it.
 
+### Pictures of the owner
+
+A message of the owner may hold pictures ([Pictures in the chat](pictures.md)).
+
+- **ADAPTER-52.** The service MUST ask the adapter before every turn with pictures whether the agent accepts them in this
+  session, since it may depend on the model in use. An adapter MUST say so only when its agent will give the pictures
+  to its model. Without an answer of the adapter, it is "no". An adapter MUST answer without waiting for its agent.
+- **ADAPTER-53.** The service MUST pass pictures only to an adapter that accepts them, each as its type and its content. A
+  message with pictures MAY have an empty text. The adapter MUST give the agent all of them, in their order, or fail
+  the message ([`MSG-9`](conversation.md)); it MAY make one smaller when its agent asks for that.
+- **ADAPTER-54.** An adapter MUST NOT write a picture to a disk or to its log. What the agent keeps in its own record
+  of the session is the agent's.
+
 ### The answer
 
 This subsection holds the rules every adapter follows when it forms the text of an answer
@@ -534,7 +547,7 @@ split in three:
 
 | Name | What it is | Executes repository configuration | Resumes sessions | Rules |
 |---|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes and deletes records it only pretends to keep (`ADAPTER-48`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-12` ([Conversation](conversation.md)) |
+| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes and deletes records it only pretends to keep (`ADAPTER-48`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-13` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -564,7 +577,8 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean takesPictures(String sessionId)` answers `ADAPTER-52`, `false` by default; a variant of `sendMessage` takes an `OwnerMessage` instead of the text (`ADAPTER-53`), and by default passes its text on; `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
+| `OwnerMessage`, `Picture` | a message of the owner: its text and its pictures, each with its type and its content (`ADAPTER-53`) |
 | `ConfigurationItem` | an item: path, kind, name, fingerprint, where a link leads, whether it is checked, and the text of instructions (`ADAPTER-41`, `ADAPTER-42`, `ADAPTER-44`) |
 | `RepositoryConfigurationException` | a checked exception of `repositoryConfiguration`, whose message is one line for the owner (`ADAPTER-43`) |
 | `Mode` | a mode: id, label, description, the properties of [Mode](#mode), whether it is safe (`ADAPTER-30`, `ADAPTER-31`) and whether it hides the places of device keys (`ADAPTER-46`) |
@@ -636,7 +650,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-51`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-54`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -653,6 +667,7 @@ declares.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `ADAPTER-52`–`ADAPTER-54` | The adapter interface knows no pictures. | #305 |
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
