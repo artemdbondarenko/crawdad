@@ -1011,6 +1011,12 @@ the service is being built.
   of the working folder, when they exist: `FAKE.md`, as `instructions`, and `fake-hooks.txt`, each line
   `<name>: <command>` of it as a `hook` with that name, and all other lines that are not blank together as one item
   of the kind `settings`. It MUST NOT run the commands, and the files change none of its answers.
+- **FAKE-12.** The fake agent MUST act as if it kept a record of every session until the service stops, and give it
+  an external id; it still resumes none ([`ADAPTER-23`](agent-adapters.md)). A record can be renamed, archived,
+  unarchived and deleted, and is gone after that. For a text `record: <outcome>`, where the outcome is
+  `deleted`, `gone`, `unsupported`, `busy`, `failed` or `unknown`, deleting the record of that session MUST
+  answer so from then on ([`ADAPTER-49`](agent-adapters.md)). Renaming and archiving it are then done for
+  `deleted`, not supported for `unsupported`, and fail for the others. The text is answered as `FAKE-1` says.
 
 ## Messages
 

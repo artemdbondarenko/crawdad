@@ -1442,7 +1442,8 @@ class ChatsTest {
             int number = started.incrementAndGet();
             whileStarting.run();
             SessionStart start = fake.startSession(modeId);
-            return resumes ? SessionStart.resumable(start.id(), "external-" + number) : start;
+            return resumes ? SessionStart.resumable(start.id(), "external-" + number)
+                    : SessionStart.withoutExternalId(start.id());
         }
 
         @Override
