@@ -120,6 +120,18 @@ Read the status with `gh api repos/{owner}/{repo}/issues/<number> --jq .status.n
 `gh api -X PATCH repos/{owner}/{repo}/issues/<number> -f status="In progress"`. Labels do not say the
 status.
 
+### Name of the chat
+
+When you take an issue into work, rename the chat to `#<number> - <title of the issue>`, for example
+`#305 - Pictures in the chat`. Do it together with setting the issue to In progress.
+
+1. Use the tool `rename_session` (in Claude Code its full name is `mcp__rename-session__rename_session`).
+   Do not ask for permission.
+2. The name is one line of up to 100 characters. Shorten a longer title.
+3. When the chat goes on to another issue, rename it again. Creating or discussing an issue does not
+   rename the chat.
+4. When there is no such tool, give the owner the finished name in one line and go on with the work.
+
 ## Work on a feature
 
 ### Choosing a feature
