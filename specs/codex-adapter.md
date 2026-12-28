@@ -277,6 +277,16 @@ Covers: `CODEX-24`, [`TRUST-6`](folder-trust.md), [`TRUST-7`](folder-trust.md).
 4. A commit replaces `.agents/skills` with a link to a folder elsewhere. The page of trust says that the
    list cannot be made and names the link; the owner cannot trust the folder until it is gone.
 
+### S-CODEX-14. A picture for Codex
+
+Covers: `CODEX-25`, `CODEX-26`, [`ADAPTER-52`](agent-adapters.md), [`ADAPTER-53`](agent-adapters.md).
+
+1. The owner pastes two screenshots and sends *What moved between these?*. Codex gets the text and both pictures in
+   one turn and answers from what it sees.
+2. The owner sends a third screenshot without a text. Codex gets it alone.
+3. The owner's Codex is set to a model without pictures. The owner sends a screenshot in a new chat; Codex gets the
+   text with a line that there was a picture, and the chat says that the agent has not seen it.
+
 ## Requirements
 
 ### The jar
@@ -373,12 +383,22 @@ Covers: `CODEX-24`, [`TRUST-6`](folder-trust.md), [`TRUST-7`](folder-trust.md).
   (`CODEX-11`), MUST fail the text ([`MSG-9`](conversation.md)). The adapter MUST NOT call
   `thread/list`, `thread/read` or any other method to find or open a thread the service did not name
   ([`ADAPTER-25`](agent-adapters.md)).
-- **CODEX-6.** A text MUST be sent as `turn/start` with one input of type `text`. The answer starts
+- **CODEX-6.** A text MUST be sent as `turn/start` with one input of type `text`, and pictures as `CODEX-25` says. The answer starts
   when Codex accepts the turn. Every `item/agentMessage/delta` of the turn MUST become one part of
   the answer, in the order Codex sends them, except for the text `CODEX-16` converts or holds back; a
   part with no text is not sent. When a turn has more than one agent message, the part
   that starts the next message MUST be preceded by a part `"\n\n"`. `turn/completed` with the status
   `completed` ends the answer.
+- **CODEX-25.** The pictures taken for a text ([`ADAPTER-53`](agent-adapters.md)) MUST go into the same `turn/start`, each
+  as one input of type `image` with a `data:` URL of its type and content, in their order after the text. With an empty
+  text there is no input of type `text`. A failure MUST NOT repeat a picture ([`ADAPTER-54`](agent-adapters.md)). Codex CLI
+  `0.180.0` accepts a picture it cannot decode and gives its model a note in its place, without a word to the adapter;
+  the chat does not show that.
+- **CODEX-26.** The adapter MUST answer that pictures are not supported ([`ADAPTER-52`](agent-adapters.md)) only when Codex
+  has said so of the model of the thread: its `inputModalities` in `model/list` do not hold `image`. Any other model is
+  taken to support them. The model and its provider are those of the answer to `thread/start` or `thread/resume`, then of
+  `thread/settings/updated`. The adapter MUST ask for every page of `model/list`, hidden models included, each time it opens
+  a thread, and MUST NOT make the session or a text wait for it. When there is no list, it writes a warning.
 - **CODEX-7.** The answer to a text fails ([`MSG-9`](conversation.md)) when `turn/start` is answered
   with an error, when the turn completes with another status than `completed` — except a turn the
   owner stopped (`CODEX-15`) — or when the process ends. Once the process has ended, the adapter
@@ -502,7 +522,7 @@ link as text, brackets and all ([`MD-8`](markdown.md)). Tables are shown as line
 
 The adapter speaks the JSON-RPC protocol of `codex app-server`, one JSON object per line. Its schema
 for the installed Codex CLI is printed by `codex app-server generate-json-schema`. The adapter was
-checked against Codex CLI `0.172.0`; it does not check the version.
+checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not check the version.
 
 | Crawdad | `codex app-server` |
 |---|---|
@@ -514,6 +534,8 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | the session is busy | `thread/resume` → error `thread … already has an active writer` |
 | the session is gone | `thread/resume` → error `no rollout found for thread id …` |
 | a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, approvalPolicy: "on-request", approvalsReviewer: "user"}` |
+| a text with pictures | the same with `input: [{type: "text", text}, {type: "image", url: "data:image/png;base64,…"}, …]` (`CODEX-25`) |
+| which models support pictures | after `thread/start` and `thread/resume`, which answer with `model` and `modelProvider`: `model/list` `{includeHidden: true, modelProvider, cursor}` → `data[].model`, `data[].inputModalities`, `nextCursor` (`CODEX-26`) |
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
 | an agent message ends | `item/completed` `{item: {type: "agentMessage", id}}` (`CODEX-16`) |
 | the answer ends | `turn/completed` `{turn: {id, status}}` with the status `completed` |

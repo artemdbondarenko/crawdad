@@ -202,8 +202,8 @@ are taken, up to 10 pictures in a message.
 
 - **A picture goes to whoever runs the model of your agent**, like everything you write. Look at it before you send it:
   a screenshot often shows more than you mean.
-- An agent that takes no pictures is told that there were some, and the chat says that it has not seen them. The
-  adapter `codex` takes none yet ([issue 307](https://github.com/artemdbondarenko/crawdad/issues/307)).
+- Codex sees the pictures. When the model you set in Codex CLI does not support them, it is told that there were some,
+  and the chat says that the agent has not seen them.
 - A picture with a side above 3840 pixels or above 7 MB is made smaller on the page first; its thumbnail says so. Any
   other goes as it is, with whatever its file holds, such as the place where a photo was taken.
 - The pictures are files in `pictures/` next to the files of the chats, open to your OS user only. They stay as long as

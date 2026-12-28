@@ -23,6 +23,9 @@ import tools.jackson.databind.node.ObjectNode;
  * permission profile, under another one than it was asked for, or under the profile without a random part).
  * {@code no-close} never says that a thread it was let go of is closed; {@code busy-after-close} says so, and then
  * answers its resumption as a thread another program writes to.
+ * {@code words-only} starts threads with a model without pictures, which is on the second page of {@code model/list};
+ * {@code no-models} answers {@code model/list} with an error and {@code mute-models} never; both start threads with that
+ * model too. The thread {@code thread-words} is resumed with it in any mode.
  * {@code config/read} names {@code CLAUDE.md} and {@code ../outside.md} as fallback names of instructions, and
  * {@code .hg} and {@code ../up} as markers of the root of a project. Otherwise a thread works under the profile it was asked for.
  * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
@@ -30,6 +33,8 @@ import tools.jackson.databind.node.ObjectNode;
  * notification; {@code ask-and-exit} sends a request of the server and ends.
  * The text of a turn picks how it answers:
  * <ul>
+ *   <li>{@code switch-model} — the thread goes on with the model without pictures; {@code reject-picture} — an error for
+ *       {@code turn/start} that repeats the input;</li>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
  *   <li>{@code unconfine} — the thread leaves its permission profile, and the turn goes on without an end;</li>
  *   <li>{@code show-initialize}, {@code show-thread}, {@code show-resume}, {@code show-turn}, {@code show-cwd} — what
@@ -182,6 +187,8 @@ public final class StandInCodex {
                     } else {
                         ObjectNode result = object();
                         result.putObject("thread").put("id", "thread-" + ++threads);
+                        result.put("model", mode.endsWith("-only") || mode.endsWith("-models") ? WORDS_ONLY : "sees-all")
+                                .put("modelProvider", "stand-in");
                         if (!mode.equals("no-reviewer")) {
                             result.put("approvalsReviewer", mode.equals("auto-review") ? "auto_review" : "user");
                         }
@@ -202,6 +209,7 @@ public final class StandInCodex {
                     config.putArray("project_root_markers").add(".hg").add("../up");
                     result(id, result);
                 }
+                case "model/list" -> models(id, params);
                 case "thread/resume" -> resume(id, params);
                 case "turn/start" -> turn(id, params);
                 case "thread/unsubscribe" -> unsubscribe(id, params);
@@ -215,6 +223,33 @@ public final class StandInCodex {
         }
     }
 
+    /** The name of the model that does not support pictures. */
+    private static final String WORDS_ONLY = "words-only";
+
+    /** Two pages of models, as Codex 0.180.0 lists them, when the adapter asks for the hidden ones of its provider. */
+    private void models(JsonNode id, JsonNode params) {
+        if (mode.equals("mute-models")) {
+            return;
+        }
+        if (mode.equals("no-models") || !params.path("includeHidden").asBoolean(false)
+                || !params.path("modelProvider").asString("").equals("stand-in")) {
+            error(id, "no models");
+            return;
+        }
+        ObjectNode result = object();
+        if (params.path("cursor").asString("").isEmpty()) {
+            result.putArray("data").addObject().put("model", "sees-all").putArray("inputModalities").add("text")
+                    .add("image");
+            result.put("nextCursor", "2");
+        } else {
+            tools.jackson.databind.node.ArrayNode data = result.putArray("data");
+            data.addObject().put("model", WORDS_ONLY).putArray("inputModalities").add("text");
+            data.addObject().put("model", "says-nothing");
+            result.putNull("nextCursor");
+        }
+        result(id, result);
+    }
+
     private void turn(JsonNode id, JsonNode params) throws IOException {
         String thread = params.path("threadId").asString();
         String text = params.path("input").path(0).path("text").asString();
@@ -225,10 +260,18 @@ public final class StandInCodex {
             error(id, "turn rejected");
             return;
         }
+        if (text.equals("reject-picture")) {
+            error(id, "invalid input: " + JSON.writeValueAsString(params.path("input")));
+            return;
+        }
         if (text.equals("late-turn")) {
             pause(1500);
         }
         String turnId = "turn-" + ++turns;
+        if (text.isEmpty()) {
+            // Only pictures: what the turn got is the answer.
+            text = "show-turn";
+        }
         if (!text.startsWith("show-")) {
             previous.put(thread, text);
         }
@@ -253,6 +296,13 @@ public final class StandInCodex {
                 settings.putObject("threadSettings").putNull("activePermissionProfile");
                 notification("thread/settings/updated", settings);
                 return;
+            }
+            case "switch-model" -> {
+                ObjectNode settings = object().put("threadId", thread);
+                settings.putObject("threadSettings").put("model", WORDS_ONLY).put("modelProvider", "stand-in")
+                        .putObject("activePermissionProfile").put("id",
+                                threadStart.path("config").path("default_permissions").asString(""));
+                notification("thread/settings/updated", settings);
             }
             case "no-text" -> {
                 item("item/started", thread, turnId, command("cmd-1", "true", "inProgress"));
@@ -436,6 +486,8 @@ public final class StandInCodex {
             default -> {
                 ObjectNode result = object();
                 result.putObject("thread").put("id", thread);
+                result.put("model", thread.equals("thread-words") ? WORDS_ONLY : "sees-all")
+                        .put("modelProvider", "stand-in");
                 result.put("approvalsReviewer", thread.equals("thread-auto") ? "auto_review" : "user");
                 if (!thread.equals("thread-unconfined")) {
                     result.putObject("activePermissionProfile")

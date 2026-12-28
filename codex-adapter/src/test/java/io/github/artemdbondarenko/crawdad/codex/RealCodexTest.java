@@ -4,15 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.artemdbondarenko.crawdad.adapter.AdapterContext;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -64,6 +72,44 @@ class RealCodexTest {
             String answer = events.stream().filter(AgentEvent.Delta.class::isInstance)
                     .map(event -> ((AgentEvent.Delta) event).text()).collect(Collectors.joining());
             assertThat(answer).containsIgnoringCase("pong");
+        } finally {
+            adapter.close();
+        }
+    }
+
+    /** A blue square of 64 x 64 pixels: the JDK writes no WebP. */
+    private static final String WEBP = """
+            UklGRjACAABXRUJQVlA4WAoAAAAgAAAAPwAAPwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABh
+            Y3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            AAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAAB
+            UAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAA
+            AAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9Y
+            WVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAM
+            ZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggQgAAANADAJ0BKkAAQAA+bTaYSSQjIqEiCACA
+            DYlpAHYAACBupqAK8QtyAAD++R3b//5Af/5Af/5Af/yA//4hd7IDAAAAAA==""";
+
+    private static Picture square(Color color, String format) throws IOException {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(color);
+        graphics.fillRect(0, 0, 64, 64);
+        graphics.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertThat(ImageIO.write(image, format, out)).isTrue();
+        return new Picture("image/" + format, out.toByteArray());
+    }
+
+    @Test
+    @Tag("CODEX-25")
+    void codexSeesThePicturesOfEveryTypeInTheirOrder() throws Exception {
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
+        try {
+            String session = adapter.startSession("default").id();
+            adapter.givePictures(session, List.of(square(Color.RED, "png"), square(Color.GREEN, "jpeg"),
+                    new Picture("image/webp", Base64.getMimeDecoder().decode(WEBP))));
+
+            assertThat(text(adapter, session, "Name the colour of each square in order, one word each."))
+                    .containsPattern("(?is)red.*green.*blue");
         } finally {
             adapter.close();
         }
