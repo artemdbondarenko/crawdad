@@ -21,9 +21,12 @@ import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler.KeyedDevice;
 import io.github.artemdbondarenko.crawdad.service.pairing.Site;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
+import io.github.artemdbondarenko.crawdad.service.pictures.PicturesHandler;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.SessionEntry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore;
 import io.github.artemdbondarenko.crawdad.service.speech.Speech;
@@ -67,6 +70,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -74,6 +78,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.eclipse.jetty.http.HttpField;
 import org.eclipse.jetty.http.HttpHeader;
@@ -320,11 +325,13 @@ public final class CrawdadServer {
                 Heartbeat.DEFAULT, ui, noFreeModes(adapter), trustedFolder());
     }
 
-    /** Where the chats are kept: their registry and their timelines. */
-    record ChatStores(SessionRegistry registry, TimelineStore timelines) {
+    /** Where the chats are kept: their registry, their timelines and their pictures. */
+    record ChatStores(SessionRegistry registry, TimelineStore timelines, PictureStore pictures) {
 
         static ChatStores in(DataDirectory data) throws IOException {
-            return new ChatStores(SessionRegistry.open(JsonSessionStore.in(data)), JsonlTimelineStore.in(data));
+            SessionRegistry registry = SessionRegistry.open(JsonSessionStore.in(data));
+            Set<String> chats = registry.snapshot().stream().map(SessionEntry::sessionId).collect(Collectors.toSet());
+            return new ChatStores(registry, JsonlTimelineStore.in(data), PictureStore.in(data, chats));
         }
     }
 
@@ -374,7 +381,7 @@ public final class CrawdadServer {
      * one of a new chat; with {@code trust} in the working folder, without which the agent gets no text; and with the
      * chats of {@code stores}; and with {@code speech}, which is stopped with the server. From now on a revocation in
      * {@code devices} resets the free modes, takes the trust back and drops the recordings of the device
-     * ({@code SES-35}, {@code TRUST-10}, {@code SPEECH-8}).
+     * and its pictures without a message ({@code SES-35}, {@code TRUST-10}, {@code SPEECH-8}, {@code PIC-14}).
      */
     static CrawdadServer start(ServiceConfig config, String staticRoot, AgentAdapter adapter,
             Optional<NetworkCertificate> certificate, DeviceRegistry devices, ConnectionRegistry connections,
@@ -421,15 +428,17 @@ public final class CrawdadServer {
                         crawdad.siteFor(request.getConnectionMetaData().getConnector()), devices).isPresent());
         // Pairing answers carry the security headers of the page too. Every other GET passes the Host check
         // (HTTP-5) before it reaches the files and the UI packages.
-        SpeechHandler recordings = new SpeechHandler(new PairingHandler(
-                new HostCheck(uiPackages, crawdad::siteFor), codes, devices, crawdad::siteFor,
-                crawdad::askToConfirm),
-                speech, devices, crawdad::siteFor);
+        PairingHandler pairing = new PairingHandler(new HostCheck(uiPackages, crawdad::siteFor), codes, devices,
+                crawdad::siteFor, crawdad::askToConfirm);
+        PicturesHandler pictures = new PicturesHandler(pairing, stores.pictures(), crawdad.chats::isShown, devices,
+                crawdad::siteFor);
+        SpeechHandler recordings = new SpeechHandler(pictures, speech, devices, crawdad::siteFor);
         webSocket.setHandler(new SecurityHeaders(recordings));
         server.setHandler(webSocket);
         devices.whenRevoked(revokedAt -> {
             crawdad.takeBack(revokedAt);
             recordings.dropRevoked();
+            stores.pictures().revoke(devices::isActive);
         });
         server.addEventListener(new LifeCycle.Listener() {
             /** Before the connections close: an answer cut now is interrupted, not left by its client. */

@@ -18,8 +18,8 @@ import org.eclipse.jetty.util.Callback;
  * whose {@code Origin}, when it is sent, is not that site's ({@code HTTP-5}), and writes the refusal as an
  * aggregated WARNING ({@code LOG-5}). Letter case is ignored and nothing else ({@code WS-3}). Every other request
  * goes on to the handler it wraps: the page and its files are served only to the address the service prints,
- * which a page of another site reached through a rebound name does not use. {@code /device} and {@code /ws} are
- * answered before this handler and check the headers themselves.
+ * which a page of another site reached through a rebound name does not use. {@code /device}, {@code /ws} and
+ * {@code /pictures/} are answered before this handler and check the headers themselves.
  */
 final class HostCheck extends Handler.Wrapper {
 
