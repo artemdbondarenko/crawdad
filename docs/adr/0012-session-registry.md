@@ -1,7 +1,7 @@
 # ADR-0012: A chat is an entry of the service's session registry, not a connection
 
 - **Status:** Accepted; decision 7 refined by [ADR-0013](0013-approval-modes.md), decisions 1 and 7 by
-  [ADR-0021](0021-session-actions.md)
+  [ADR-0021](0021-session-actions.md), decision 4 by [ADR-0024](0024-answer-order.md)
 - **Date:** 2026-12-12
 - **Refines:** decisions 1, 6 and 7 of [ADR-0009](0009-approvals-and-tool-events.md) and its consequence
   "a session no longer outlives its connection"

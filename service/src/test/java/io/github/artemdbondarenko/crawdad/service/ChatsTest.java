@@ -530,8 +530,9 @@ class ChatsTest {
         assertThat(laptop.list()).extracting(SessionSummary::state).containsExactly("interrupted");
         laptop.open(one);
         List<TimelineEntry> found = laptop.history(one);
-        assertThat(kinds(found)).containsExactly("User hello", "Tool done", "Approval allow", "Approval closed",
-                "Mode sandbox owner laptop", "Agent as far as \"this\"\n interrupted", "Note interrupted");
+        assertThat(kinds(found)).containsExactly("User hello", "Agent as far  interrupted", "Tool done",
+                "Approval allow", "Agent as \"this\"\n interrupted", "Approval closed", "Mode sandbox owner laptop",
+                "Note interrupted");
         // It is there once, whatever number of starts there is.
         start(A, Optional.empty());
         laptop = connect("laptop");
@@ -564,6 +565,39 @@ class ChatsTest {
             laptop.open(one);
             assertThat(kinds(laptop.history(one))).as("killed after " + kept).containsExactly("User approve: hello",
                     "Tool running", "Approval closed", "Agent  interrupted", "Note interrupted");
+        }
+    }
+
+    @Test
+    @Tag("SES-10")
+    @Tag("SES-16")
+    void recoveryKeepsRepeatedTextOnBothSidesOfAnAction() throws Exception {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "same"));
+            listener.accept(new AgentEvent.ToolCall("m1", "t1", ToolKind.READ, "a", AgentEvent.ToolStatus.DONE));
+            listener.accept(new AgentEvent.Delta("m1", "same"));
+            listener.accept(request("r1"));
+            agent.waitForAWord();
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("repeat");
+        laptop.next(AgentApprovalRequest.class);
+        Path draft = drafts().getFirst();
+        byte[] content = Files.readAllBytes(draft);
+        start(A, Optional.empty());
+        Path timeline = data.data().resolve("timelines").resolve(one + ".jsonl");
+        List<String> whole = Files.readAllLines(timeline);
+        assertThat(whole).hasSize(6);
+
+        for (int kept = 1; kept <= whole.size(); kept++) {
+            Files.write(timeline, whole.subList(0, kept));
+            Files.write(draft, content);
+            start(A, Optional.empty());
+            laptop = connect("laptop");
+            laptop.open(one);
+            assertThat(kinds(laptop.history(one))).as("killed after " + kept).containsExactly("User repeat",
+                    "Agent same interrupted", "Tool done", "Agent same interrupted", "Approval closed", "Note interrupted");
         }
     }
 

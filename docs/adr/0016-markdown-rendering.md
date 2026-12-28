@@ -1,6 +1,6 @@
 # ADR-0016: The client renders answers with the parser of `marked` and elements of its own
 
-- **Status:** Accepted
+- **Status:** Accepted, parsing of a growing answer refined by [ADR-0024](0024-answer-order.md)
 - **Date:** 2026-12-20
 - **Refines:** [ADR-0011](0011-one-markdown-dialect.md)
 

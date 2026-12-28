@@ -51,7 +51,7 @@ public sealed interface TimelineEntry {
         }
     }
 
-    /** An answer, or a part of one when it does not fit a page alone ({@code SES-17}); {@code end} is null while under way. */
+    /** A text segment of an answer, or the part of it that fits a page ({@code SES-17}); {@code end} is null while under way. */
     record Agent(String messageId, String text, End end, Instant at) implements TimelineEntry {
         public Agent {
             Objects.requireNonNull(messageId, "messageId");

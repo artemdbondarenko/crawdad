@@ -716,7 +716,7 @@ describe("the page with the built-in layout", () => {
     });
   });
 
-  it("UI-19: only notices and errors have labels", () => {
+  it("UI-19: answers, notices and errors have labels", () => {
     connection.change({
       state: "connected",
       entries: [
@@ -730,11 +730,11 @@ describe("the page with the built-in layout", () => {
     const items = [...root.querySelectorAll<HTMLElement>("[data-role=messages] > li")];
     expect(items.map((item) => item.querySelector("[data-role=kind-label]")?.textContent)).toEqual([
       undefined,
-      undefined,
+      "Agent",
       "Notice",
       "Error",
     ]);
-    expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(["hi", "You said: hi"]);
+    expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(["hi", "AgentYou said: hi"]);
     expect(messages().map((message) => message.text)).toEqual([
       "hi",
       "You said: hi",
@@ -767,7 +767,7 @@ describe("the page with the built-in layout", () => {
     const answer = find<HTMLElement>("[data-kind=agent]");
     expect(root.querySelectorAll("[data-kind=agent]")).toHaveLength(1);
     expect(root.querySelectorAll("[data-kind=notice]")).toHaveLength(0);
-    expect(answer.querySelector("[data-role=kind-label]")).toBeNull();
+    expect(answer.querySelector("[data-role=kind-label]")?.textContent).toBe("Agent");
     expect(entryText(answer)).toBe(text);
   });
 

@@ -81,6 +81,11 @@
   padding: 0;
 }
 
+[data-role="messages"] [data-intermediate] {
+  color: var(--cd-color-muted);
+  font-style: italic;
+}
+
 /* The look of the lines that tell what the agent does, all in one place: any CSS may go here. */
 [data-role="messages"] [data-role="tool"] {
   color: #839496;

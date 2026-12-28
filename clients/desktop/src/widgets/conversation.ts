@@ -1,5 +1,7 @@
 import {
+  answerParts,
   isFree,
+  isTooLong,
   parseAnswer,
   type AnswerItem,
   type ApprovalOption,
@@ -117,7 +119,7 @@ export class ConversationWidget extends Widget {
     const { entries } = conversation;
     // UI-50: the text of the first answer comes in place of the line that says it is loading.
     const wasLoading = this.loading;
-    this.loading = entries[0]?.kind === "agent" && entries[0].beginningMissing === true;
+    this.loading = entries.some((entry) => entry.kind === "agent" && entry.beginningMissing);
     const begun = wasLoading && !this.loading;
     const above =
       this.first !== undefined && first !== undefined && (first !== this.first || begun);
@@ -139,8 +141,8 @@ export class ConversationWidget extends Widget {
       this.scrollTarget.addEventListener("scroll", this.refreshPin);
       this.watched = scroller;
     }
-    // An open request is above the text of its answer, so the text that comes would push it away from the owner.
-    const request = begun ? this.openRequest() : null;
+    // Loading earlier text or changing its style can move a request that is already visible.
+    const request = waiting ? this.openRequest() : null;
     const requestTop = request?.getBoundingClientRect().top ?? 0;
     const below = scroller.scrollHeight - scroller.scrollTop;
     let kept = this.end.isKept(scroller);
@@ -149,10 +151,11 @@ export class ConversationWidget extends Widget {
       this.arriving = false;
       this.arrive(scroller);
       kept = this.end.isKept(scroller) && open.size === 0;
+    } else if (request?.isConnected) {
+      scroller.scrollTop += request.getBoundingClientRect().top - requestTop;
     } else if (above) {
       // UI-25: what came above moves nothing the owner sees.
-      if (request) scroller.scrollTop += request.getBoundingClientRect().top - requestTop;
-      else scroller.scrollTop = scroller.scrollHeight - below;
+      scroller.scrollTop = scroller.scrollHeight - below;
     } else if ((kept || sent) && !waiting) {
       // UI-38: the buttons of a request the owner is reading stay where they are.
       scroller.scrollTop = scroller.scrollHeight;
@@ -373,9 +376,8 @@ interface ShownItem {
 }
 
 /**
- * One entry of the conversation (`UI-19`). An answer shows its tool
- * calls and requests first (`UI-12`, `UI-14`), then its text, rendered by the dialect of the connection, as
- * the owner's text is; notices, errors and everything else the agent sent are text nodes, never markup (`UI-11`).
+ * One entry of the conversation (`UI-19`). Each text segment has its own Markdown state.
+ * Notices, errors and actions remain text nodes, never markup (`UI-11`).
  * What did not change stays on the page untouched (`UI-49`).
  */
 class EntryView {
@@ -385,6 +387,8 @@ class EntryView {
   /** What a notice or an error says. */
   private words: Node[] | undefined;
   private items: ShownItem[] = [];
+  private segments = new Map<string, { view: ShownText; element: HTMLElement }>();
+  private readonly heading: HTMLElement;
   /** How the answer ended, as its mark says, and the nodes of the mark. */
   private ending: "interrupted" | "stopped" | undefined;
   private endingNodes: Node[] = [];
@@ -395,12 +399,14 @@ class EntryView {
     private readonly doc: Document,
     private readonly texts: Texts,
     kind: ConversationEntry["kind"],
-    tools: CodeTools,
+    private readonly tools: CodeTools,
     private readonly openPicture: (picture: ShownPicture) => void,
   ) {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
     this.text = new ShownText(doc, tools);
+    this.heading = mark(doc, "kind-label", texts.say("conversation.agent"));
+    this.heading.lang = texts.language;
     this.loading = mark(doc, "answer-loading", texts.say("conversation.loading"));
     if (kind === "user" || kind === "agent") {
       // LANG-5: nobody knows the language of what they wrote; what the client says among it is in its own.
@@ -410,7 +416,7 @@ class EntryView {
   }
 
   update(entry: ConversationEntry, version: string | undefined, choices: Choices): void {
-    const loading = entry.kind === "agent" && entry.beginningMissing === true;
+    let content: Node[];
     // UI-50: a part of a text may read quite unlike the whole, so it is not shown.
     if (entry.kind === "notice" || entry.kind === "error") {
       // Such an entry never changes; another one has a view of its own.
@@ -418,22 +424,55 @@ class EntryView {
         mark(this.doc, "kind-label", this.texts.say(`conversation.${entry.kind}`)),
         ...wordsOf(this.doc, this.texts, entry),
       ];
-    } else if (!loading) {
-      this.text.update(entry.text, version, textEnd(entry));
-    }
-    if (entry.kind === "agent") {
-      this.showItems(entry.items, choices);
+      content = this.words;
+    } else if (entry.kind === "user") {
+      this.text.update(entry.text, version, "whole");
+      this.showPictures(entry);
+      content = this.text.nodes;
+    } else {
+      content = this.showAnswer(entry, version, choices);
       // UI-9: cut off by a lost connection, it is no longer shown as still arriving. UI-15: the owner stopped it.
       this.showEnding(entry.interrupted ? "interrupted" : entry.stopped ? "stopped" : undefined);
       this.element.toggleAttribute("data-pending", !this.ending && !entry.complete);
     }
-    if (entry.kind === "user") this.showPictures(entry);
-    place(this.element, [
-      ...this.items.map(({ element }) => element),
-      ...(loading ? [this.loading] : (this.words ?? this.text.nodes)),
-      ...this.pictures,
-      ...this.endingNodes,
-    ]);
+    place(this.element, [...content, ...this.pictures, ...this.endingNodes]);
+  }
+
+  private showAnswer(
+    entry: Extract<ConversationEntry, { kind: "agent" }>,
+    version: string | undefined,
+    choices: Choices,
+  ): Node[] {
+    this.showItems(entry.items, choices);
+    const nodes: Node[] = [this.heading];
+    const segments = new Map<string, { view: ShownText; element: HTMLElement }>();
+    const dialect = isTooLong(entry.text) ? undefined : version;
+    const parts = answerParts(entry);
+    let key = "start";
+    let index = 0;
+    if (entry.beginningMissing) nodes.push(this.loading);
+    for (const part of parts) {
+      if (part.kind !== "text") {
+        const item = this.items[index++];
+        if (item) {
+          key = item.key;
+          nodes.push(item.element);
+        }
+      } else if (!entry.beginningMissing) {
+        // The preceding action identifies a segment even when another segment has the same words.
+        const segment = this.segments.get(key) ?? {
+          view: new ShownText(this.doc, this.tools),
+          element: this.doc.createElement("div"),
+        };
+        segment.view.update(part.text, dialect, part === parts.at(-1) ? textEnd(entry) : "whole");
+        segment.element.toggleAttribute("data-intermediate", part.intermediate);
+        place(segment.element, segment.view.nodes);
+        nodes.push(segment.element);
+        segments.set(key, segment);
+      }
+    }
+    this.segments = segments;
+    return nodes;
   }
 
   /** The pictures of an entry never change; that the agent has not seen them may come later. */
@@ -453,15 +492,17 @@ class EntryView {
   }
 
   private showItems(parts: readonly AnswerItem[], choices: Choices): void {
-    const keys = parts.map((part) =>
-      part.kind === "tool" ? `tool ${part.toolId}` : `request ${part.requestId}`,
-    );
+    let modes = 0;
+    const keys = parts.map((part) => {
+      if (part.kind === "notice") return `mode ${modes++}`;
+      return part.kind === "tool" ? `tool ${part.toolId}` : `request ${part.requestId}`;
+    });
     const was = align(
       this.items.map(({ key }) => key),
       keys,
     );
     this.items = parts.map((part, index) => {
-      const from = [part, ...choicesFor(part, choices)];
+      const from = [{ ...part, offset: undefined }, ...choicesFor(part, choices)];
       const known = this.items[was[index] ?? -1];
       if (known && same(known.from, from)) return known;
       const element = answerItemElement(this.doc, this.texts, part, choices);
@@ -530,6 +571,16 @@ function answerItemElement(
   part: AnswerItem,
   choices: Choices,
 ): HTMLElement {
+  if (part.kind === "notice") {
+    const notice = doc.createElement("div");
+    notice.dataset["kind"] = "notice";
+    notice.lang = texts.language;
+    notice.append(
+      mark(doc, "kind-label", texts.say("conversation.notice")),
+      ...wordsOf(doc, texts, part),
+    );
+    return notice;
+  }
   if (part.kind === "tool") {
     const line = doc.createElement("div");
     line.dataset["role"] = "tool";

@@ -226,8 +226,14 @@ describe("what stays on the page while an answer grows", () => {
     button.focus();
 
     const removed = removedBy(() => {
-      show(agent("m1", "a", { items: [tool("t1"), request("r1"), tool("t2", "running")] }));
-      show(agent("m1", "a\n\nb", { items: [tool("t1"), request("r1"), tool("t2")] }));
+      show(
+        agent("m1", "a", {
+          items: [tool("t1"), request("r1"), { ...tool("t2", "running"), offset: 1 }],
+        }),
+      );
+      show(
+        agent("m1", "a\n\nb", { items: [tool("t1"), request("r1"), { ...tool("t2"), offset: 1 }] }),
+      );
     });
 
     expect(removed.map((node) => node.textContent)).toEqual(["Read t2 — running"]);
@@ -258,7 +264,7 @@ describe("what stays on the page while an answer grows", () => {
     show(agent("m1", "a"));
     expect(entry.hasAttribute("data-interrupted")).toBe(false);
     expect(entry.hasAttribute("data-pending")).toBe(true);
-    expect(entry.textContent).toBe("a");
+    expect(entry.textContent).toBe("Agenta");
   });
 });
 
@@ -280,9 +286,9 @@ describe("an answer whose beginning is not here", () => {
 
   it("UI-50: the whole text has the end of the answer after it", () => {
     show(agent("m1", "b", { beginningMissing: true, stopped: true, complete: true }));
-    expect(one("li").textContent).toBe(`${LOADING} Stopped`);
+    expect(one("li").textContent).toBe(`Agent${LOADING} Stopped`);
     show(agent("m1", "ab", { stopped: true, complete: true }));
-    expect(one("li").textContent).toBe("ab Stopped");
+    expect(one("li").textContent).toBe("Agentab Stopped");
   });
 });
 
@@ -304,7 +310,7 @@ describe("what is drawn again", () => {
     show(user("**a**"), agent("m1", "**b**"));
     connection.change({ markdownVersion: "2.0" });
     expect(all("strong")).toHaveLength(0);
-    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual(["**a**", "**b**"]);
+    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual(["**a**", "Agent**b**"]);
 
     connection.change({ markdownVersion: "1.0" });
     expect(all("strong").map((element) => element.textContent)).toEqual(["a", "b"]);
@@ -331,7 +337,7 @@ describe("what is drawn again", () => {
       mode: modes("Free"),
       entries: [agent("m1", "a\n\nb", { items: [request("r1")] })],
     });
-    const paragraphs = all("li > p");
+    const paragraphs = all("li[data-kind=agent] p:not([data-role])");
     expect(one("[data-role=option-mode]").textContent).toContain("Mode: Free");
 
     connection.change({ mode: modes("Freer") });
@@ -346,7 +352,7 @@ describe("what is drawn again", () => {
     one('[data-option="free"]').click();
     one("[data-role=mode-confirm-yes]").click();
     expect(connection.answers).toEqual(["r1 free"]);
-    expect(all("li > p")).toEqual(paragraphs);
+    expect(all("li[data-kind=agent] p:not([data-role])")).toEqual(paragraphs);
   });
 
   it("UI-22, UI-49: nothing of a chat stays when another one is shown, not even for an equal text", () => {
@@ -375,5 +381,52 @@ describe("what is drawn again", () => {
   it("MD-21, UI-49: two equal texts of the owner do not share elements", () => {
     show(user("**yes**"), agent("m1", "a"), user("**yes**"));
     expect(all("strong").map((element) => element.textContent)).toEqual(["yes", "yes"]);
+  });
+});
+
+describe("S-UI-11: ordered answer segments", () => {
+  it("UI-3, UI-49: keeps each block and a single heading when an action follows", () => {
+    const before = "```\nfirst";
+    show(agent("m", before));
+    const block = one("pre");
+    const call = { ...tool("t"), offset: before.length };
+    show(agent("m", before + "**after**", { items: [call] }));
+    expect(one("pre")).toBe(block);
+    expect(one("[data-intermediate]").contains(block)).toBe(true);
+    expect(one("strong").textContent).toBe("after");
+    expect(one("[data-role=kind-label]").textContent).toBe("Agent");
+    expect(one("li").textContent).toMatch(/first.*Read t.*after/s);
+  });
+
+  it("UI-3, UI-33: restores the final text when only actions follow", () => {
+    const items: AnswerItem[] = [
+      { kind: "notice", notice: "mode_reset", mode: "Ask", offset: 1 },
+      { ...request("r"), offset: 2 },
+    ];
+    show(agent("m", "ab", { items }));
+    expect(all("[data-intermediate]")).toHaveLength(2);
+    expect(one("li").textContent).toMatch(/aNotice.*Ask.*bDetails/s);
+    show(agent("m", "ab", { items, complete: true }));
+    expect(one("[data-intermediate]").textContent).toBe("a");
+  });
+
+  it("MD-15: counts the text of every segment together", () => {
+    const first = "**a**";
+    const items = [{ ...tool("t"), offset: first.length }];
+    const text = first + "x".repeat(262144 - first.length);
+    show(agent("m", text, { items }));
+    expect(one("strong").textContent).toBe("a");
+    show(agent("m", text + "x", { items }));
+    expect(all("strong")).toHaveLength(0);
+    expect(one("[data-intermediate]").textContent).toBe(first);
+  });
+
+  it("UI-39: loading earlier text preserves the focused request", () => {
+    show(agent("m", "b", { items: [request("r")], beginningMissing: true }));
+    const button = one('[data-option="allow"]');
+    button.focus();
+    show(agent("m", "ab", { items: [{ ...request("r"), offset: 1 }] }));
+    expect(document.activeElement).toBe(button);
+    expect(one("[data-intermediate]").textContent).toBe("a");
   });
 });

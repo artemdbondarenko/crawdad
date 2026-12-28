@@ -35,7 +35,7 @@ final class Answer {
 
     private final Instant startedAt;
     private final StringBuilder text = new StringBuilder();
-    /** Tool calls, requests and changes of the mode in the order the clients were shown them first. */
+    /** Completed text segments and events in the order they first appeared. */
     private final Map<String, TimelineEntry> items = new LinkedHashMap<>();
     /** Null until the agent has started. */
     private String messageId;
@@ -66,7 +66,7 @@ final class Answer {
                     answer.text.append(agent.text());
                 }
                 case TimelineEntry.Tool call -> answer.add(call);
-                case TimelineEntry.Approval request -> answer.items.put("request " + request.requestId(),
+                case TimelineEntry.Approval request -> answer.event("request " + request.requestId(),
                         request.outcome() == null ? request.withOutcome("closed") : request);
                 case TimelineEntry.Mode change -> answer.add(change);
                 case TimelineEntry.User user -> {
@@ -121,19 +121,28 @@ final class Answer {
         keep(to -> to.keep(part));
     }
 
+    /** Only a new event ends a segment. A status update keeps the original position. */
+    private void event(String key, TimelineEntry entry) {
+        if (!text.isEmpty() && !items.containsKey(key)) {
+            items.put("text " + items.size(), new TimelineEntry.Agent(messageId, text.toString(), null, startedAt));
+            text.setLength(0);
+        }
+        items.put(key, entry);
+    }
+
     void add(TimelineEntry.Tool call) {
-        items.put("tool " + call.toolId(), call);
+        event("tool " + call.toolId(), call);
         keep(to -> to.keep(call));
     }
 
     void add(TimelineEntry.Approval request, OpenRequest details) {
-        items.put("request " + request.requestId(), request);
+        event("request " + request.requestId(), request);
         open.put(request.requestId(), details);
         keep(to -> to.keep(request));
     }
 
     void add(TimelineEntry.Mode change) {
-        items.put("mode " + items.size(), change);
+        event("mode " + items.size(), change);
         keep(to -> to.keep(change));
     }
 
@@ -141,7 +150,7 @@ final class Answer {
     void close(String requestId, String outcome) {
         if (open.remove(requestId) != null) {
             TimelineEntry closed = ((TimelineEntry.Approval) items.get("request " + requestId)).withOutcome(outcome);
-            items.put("request " + requestId, closed);
+            event("request " + requestId, closed);
             keep(to -> to.keep(closed));
         }
     }
@@ -150,11 +159,22 @@ final class Answer {
         List.copyOf(open.keySet()).forEach(requestId -> close(requestId, outcome));
     }
 
-    /** The entries of the answer, its text last; with {@code end} null, as far as it has come. */
+    /** A snapshot leaves the current segment open for further deltas. */
     List<TimelineEntry> entries(TimelineEntry.End end, Instant now) {
-        List<TimelineEntry> entries = new ArrayList<>(items.values());
-        if (messageId != null) {
-            entries.add(new TimelineEntry.Agent(messageId, text.toString(), end, end == null ? startedAt : now));
+        List<TimelineEntry> entries = new ArrayList<>(items.size() + 1);
+        Instant at = end == null ? startedAt : now;
+        boolean hasText = false;
+        for (TimelineEntry item : items.values()) {
+            if (item instanceof TimelineEntry.Agent segment) {
+                entries.add(new TimelineEntry.Agent(messageId, segment.text(), end, at));
+                hasText = true;
+            } else {
+                entries.add(item);
+            }
+        }
+        // A turn with only actions still needs an entry carrying its end.
+        if (messageId != null && (!hasText || !text.isEmpty())) {
+            entries.add(new TimelineEntry.Agent(messageId, text.toString(), end, at));
         }
         return entries;
     }
