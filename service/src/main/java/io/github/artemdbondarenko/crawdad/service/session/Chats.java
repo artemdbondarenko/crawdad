@@ -24,6 +24,7 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -132,20 +133,44 @@ public final class Chats {
         try {
             Instant now = clock.instant();
             List<TimelineEntry> kept = timelines.page(id, null, Integer.MAX_VALUE).entries();
-            Map<Object, TimelineEntry> byKey = new HashMap<>();
-            kept.forEach(entry -> byKey.put(key(entry), entry));
-            boolean ended = false;
-            boolean added = false;
-            for (TimelineEntry entry : Answer.interrupted(timelines.readDraft(id), now)) {
-                TimelineEntry there = byKey.get(key(entry));
-                if (there == null) {
-                    added = true;
-                    appendIfFits(id, entry);
-                } else if (there instanceof TimelineEntry.Agent answer) {
-                    ended = answer.end() != TimelineEntry.End.INTERRUPTED;
+            List<TimelineEntry> draft = Answer.interrupted(timelines.readDraft(id), now);
+            // A full timeline can skip a large entry and keep the next one. Resume after the last match.
+            Map<Object, ArrayDeque<Integer>> positions = new HashMap<>();
+            for (int i = 0; i < draft.size(); i++) {
+                positions.computeIfAbsent(key(draft.get(i)), ignored -> new ArrayDeque<>()).add(i);
+            }
+            int next = 0;
+            TimelineEntry.Agent saved = null;
+            for (TimelineEntry entry : kept) {
+                var matches = positions.get(key(entry));
+                if (matches != null) {
+                    while (!matches.isEmpty() && matches.getFirst() < next) {
+                        matches.removeFirst();
+                    }
+                }
+                if (matches != null && !matches.isEmpty()) {
+                    next = matches.removeFirst() + 1;
+                } else if (entry instanceof TimelineEntry.Agent agent && next < draft.size()
+                        && draft.getLast() instanceof TimelineEntry.Agent last
+                        && agent.messageId().equals(last.messageId()) && agent.text().startsWith(last.text())) {
+                    // The draft may lack the final deltas of an answer that reached disk in full.
+                    next = draft.size();
+                } else {
+                    continue;
+                }
+                if (entry instanceof TimelineEntry.Agent agent) {
+                    saved = agent;
                 }
             }
-            boolean noted = !added && !kept.isEmpty() && kept.getLast() instanceof TimelineEntry.Note note
+            boolean ended = saved != null && saved.end() != TimelineEntry.End.INTERRUPTED;
+            for (int i = next; i < draft.size(); i++) {
+                TimelineEntry entry = draft.get(i);
+                if (ended && entry instanceof TimelineEntry.Agent agent) {
+                    entry = new TimelineEntry.Agent(agent.messageId(), agent.text(), saved.end(), saved.at());
+                }
+                appendIfFits(id, entry);
+            }
+            boolean noted = next == draft.size() && !kept.isEmpty() && kept.getLast() instanceof TimelineEntry.Note note
                     && note.note() == NoteKind.INTERRUPTED;
             if (!ended && !noted) {
                 appendIfFits(id, new TimelineEntry.Note(NoteKind.INTERRUPTED, now));
@@ -169,7 +194,7 @@ public final class Chats {
     /** What tells an entry from the others of its chat, whatever became of it. */
     private static Object key(TimelineEntry entry) {
         return switch (entry) {
-            case TimelineEntry.Agent answer -> List.of("agent", answer.messageId());
+            case TimelineEntry.Agent answer -> List.of("agent", answer.messageId(), answer.text());
             case TimelineEntry.Tool call -> List.of("tool", call.messageId(), call.toolId());
             case TimelineEntry.Approval request -> List.of("approval", request.requestId());
             default -> entry;

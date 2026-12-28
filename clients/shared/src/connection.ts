@@ -140,7 +140,10 @@ export interface RequestItem {
 }
 
 /** What an answer holds besides its text, in the order it arrived. */
-export type AnswerItem = ToolCallItem | RequestItem;
+export type AnswerItem = (ToolCallItem | RequestItem | ModeNotice) & {
+  /** Position in the answer text at first appearance. Absent before any text. */
+  offset?: number;
+};
 
 /**
  * One line of the conversation. An answer holds its tool calls and requests in `items` (`UI-12`,
@@ -214,6 +217,35 @@ export type ModeNotice =
   | { kind: "notice"; notice: "mode_agent" | "mode_reset"; mode: string };
 
 type AgentEntry = Extract<ConversationEntry, { kind: "agent" }>;
+
+function addItem(answer: AgentEntry, item: AnswerItem): void {
+  if (answer.text.length) item.offset = answer.text.length;
+  answer.items.push(item);
+}
+
+type Segment = { kind: "text"; text: string; intermediate: boolean };
+
+/** Text deltas are contiguous until the first appearance of another item (UI-3). */
+export function answerParts(answer: AgentEntry): (AnswerItem | Segment)[] {
+  const parts: (AnswerItem | Segment)[] = [];
+  let start = 0;
+  let last: Segment | undefined;
+  const action = answer.items.findLastIndex((item) => item.kind !== "notice");
+  const segment = (end: number, intermediate: boolean) => {
+    const text = answer.text.slice(start, end);
+    start = end;
+    if (!text.trim()) return;
+    last = { kind: "text", text, intermediate };
+    parts.push(last);
+  };
+  answer.items.forEach((item, index) => {
+    segment(item.offset ?? 0, index <= action);
+    parts.push(item);
+  });
+  segment(answer.text.length, false);
+  if (last && (answer.complete || answer.interrupted)) last.intermediate = false;
+  return parts;
+}
 
 /** The modes of the agent and the one of the chat (`UI-27`, `UI-28`). */
 export interface ChatMode {
@@ -492,8 +524,8 @@ export class ServiceConnection {
         this.question === undefined,
       canStop: this.state === "connected" && this.chat.waitingForAnswer && this.agentCanStop,
     };
-    const [first] = conversation.entries;
-    if (first?.kind === "agent" && this.beginningMissing) first.beginningMissing = true;
+    const partial = this.partialAnswer(conversation.entries);
+    if (partial) partial.beginningMissing = true;
     if (this.question) {
       conversation.trust = {
         ...this.question,
@@ -1238,8 +1270,13 @@ export class ServiceConnection {
     }
     const answering =
       this.chat.summary?.state === "answering" || this.chat.summary?.state === "waiting";
-    this.chat.entries = fromTimeline(page.session_id, this.chat.timeline, this.modes);
-    if (!answering) this.interruptAnswers();
+    // Older pages must not replace the live deltas and choices received since the last snapshot.
+    this.chat.entries =
+      asked === "older"
+        ? fromTimeline(page.session_id, page.entries, this.modes, this.chat.entries)
+        : fromTimeline(page.session_id, this.chat.timeline, this.modes);
+    const partial = this.partialAnswer(this.chat.entries);
+    if (!answering) this.interruptAnswers(partial);
     this.chat.waitingForAnswer = answering || this.chat.unanswered !== undefined;
     // An open request must be in sight, however long the answer is after it.
     const open = this.chat.entries.some(
@@ -1254,9 +1291,10 @@ export class ServiceConnection {
       return;
     }
     this.chat.opening = false;
-    if (this.chat.unanswered !== undefined) this.chat.entries.push(sentEntry(this.chat.unanswered));
+    if (asked !== "older" && this.chat.unanswered !== undefined)
+      this.chat.entries.push(sentEntry(this.chat.unanswered));
     this.findLost();
-    if (this.beginningMissing) this.askForPage(this.chat.before ?? undefined);
+    if (partial) this.askForPage(this.chat.before ?? undefined);
   }
 
   /** Whether the message the connection took with it may be in a page that is not here: its answer may be long. */
@@ -1279,28 +1317,22 @@ export class ServiceConnection {
     this.chat.lost = undefined;
   }
 
-  /**
-   * Whether the timeline that is here may begin in the middle of the text of an answer (`UI-50`). A page does not say
-   * so: the text comes after the tool calls and requests of its answer, so only a text with nothing of the chat
-   * before it may be a part. One too long to be rendered is shown as it is (`MD-15`).
-   */
-  private get beginningMissing(): boolean {
-    const [first] = this.chat.entries;
-    return (
-      this.chat.before !== null &&
-      this.chat.timeline[0]?.entry === "agent" &&
-      first?.kind === "agent" &&
-      !isTooLong(first.text)
-    );
+  /** Leading mode changes may belong to an answer that started on the previous page (UI-50). */
+  private partialAnswer(entries: readonly ConversationEntry[]): AgentEntry | undefined {
+    if (this.chat.before === null) return undefined;
+    const first = entries.find((entry) => !("mode" in entry));
+    return first?.kind === "agent" && !isTooLong(first.text) ? first : undefined;
   }
 
   /** Puts the last page, read anew, under the older entries that are shown already; without a gap only. */
   private lastPage(page: SessionHistoryPage): void {
     const first = page.entries[0];
-    const index = first
-      ? this.chat.timeline.findIndex((entry) => entryKey(entry) === entryKey(first))
-      : -1;
-    if (page.before !== null && index > 0) {
+    // Equal phrases can occur even in a single answer. Only a unique boundary is safe.
+    const key = first && first.entry !== "agent" && entryKey(first);
+    const index = key ? this.chat.timeline.findIndex((entry) => entryKey(entry) === key) : -1;
+    const repeated =
+      index > 0 && this.chat.timeline.findLastIndex((entry) => entryKey(entry) === key) !== index;
+    if (page.before !== null && index > 0 && !repeated) {
       this.chat.timeline = [...this.chat.timeline.slice(0, index), ...page.entries];
       return;
     }
@@ -1345,8 +1377,9 @@ export class ServiceConnection {
   }
 
   /** What has not ended will not: the answer is marked and its requests are closed (`UI-9`). */
-  private interruptAnswers(): void {
+  private interruptAnswers(partial?: AgentEntry): void {
     for (const entry of this.chat.entries) {
+      if (entry === partial) continue;
       if (entry.kind === "agent" && !entry.complete) {
         entry.interrupted = true;
         closeRequests(entry);
@@ -1502,7 +1535,7 @@ export class ServiceConnection {
       (item): item is ToolCallItem => item.kind === "tool" && item.toolId === message.tool_id,
     );
     if (found) Object.assign(found, update);
-    else entry.items.push({ kind: "tool", toolId: message.tool_id, ...update });
+    else addItem(entry, { kind: "tool", toolId: message.tool_id, ...update });
   }
 
   private requested(message: AgentApprovalRequest): void {
@@ -1518,7 +1551,7 @@ export class ServiceConnection {
       state: "open",
     };
     if (message.tool_id !== undefined) item.toolId = message.tool_id;
-    this.agentEntry(message.message_id).items.push(item);
+    addItem(this.agentEntry(message.message_id), item);
   }
 
   /** The request with this id in any answer. */
@@ -1580,16 +1613,28 @@ function fromTimeline(
   sessionId: string,
   timeline: readonly TimelineEntry[],
   modes: readonly Mode[],
+  following: ConversationEntry[] = [],
 ): ConversationEntry[] {
   const entries: ConversationEntry[] = [];
+  // A mode has no message id. Keep it inside the answer when the same answer continues.
+  function answerFor(id: string): AgentEntry {
+    const index = entries.findLastIndex((entry) => !("mode" in entry));
+    const previous = entries[index];
+    if (previous?.kind === "agent" && previous.id === id) {
+      for (const notice of entries.splice(index + 1))
+        if ("mode" in notice) addItem(previous, notice);
+      return previous;
+    }
+    return agentEntryIn(entries, id);
+  }
   for (const part of timeline) {
     switch (part.entry) {
       case "user":
         entries.push(ownerEntry(sessionId, part));
         break;
       case "agent": {
-        const answer = agentEntryIn(entries, part.message_id);
-        // A long answer comes in parts, each with the same end.
+        const answer = answerFor(part.message_id);
+        // Only intervening events separate segments. A page break does not.
         answer.text += part.text;
         answer.complete = part.end === "end" || part.end === "stopped";
         if (part.end === "stopped") answer.stopped = true;
@@ -1597,7 +1642,7 @@ function fromTimeline(
         break;
       }
       case "tool":
-        agentEntryIn(entries, part.message_id).items.push({
+        addItem(answerFor(part.message_id), {
           kind: "tool",
           toolId: part.tool_id,
           toolKind: toolKind(part.kind),
@@ -1618,7 +1663,7 @@ function fromTimeline(
         };
         if (part.tool_id !== undefined) item.toolId = part.tool_id;
         if (chosen) item.chosenOptionId = chosen.id;
-        agentEntryIn(entries, part.message_id).items.push(item);
+        addItem(answerFor(part.message_id), item);
         break;
       }
       case "note":
@@ -1635,6 +1680,39 @@ function fromTimeline(
       }
     }
   }
+  for (const entry of following) {
+    if (entry.kind !== "agent") {
+      entries.push(entry);
+      continue;
+    }
+    const answer = answerFor(entry.id);
+    const offset = answer.text.length;
+    const items = answer.items;
+    // While this page was in flight, a status update could have arrived before its original call.
+    const earlierTools = new Map<string, ToolCallItem>();
+    for (const item of items) {
+      if (item.kind === "tool") earlierTools.set(item.toolId, item);
+    }
+    for (const item of entry.items) {
+      if (item.kind === "tool") {
+        const earlier = earlierTools.get(item.toolId);
+        if (earlier) {
+          earlier.status = item.status;
+          earlier.title = item.title;
+          earlier.toolKind = item.toolKind;
+          continue;
+        }
+      }
+      items.push(offset ? { ...item, offset: offset + (item.offset ?? 0) } : item);
+    }
+    Object.assign(answer, entry, {
+      text: answer.text + entry.text,
+      items,
+      complete: answer.complete || entry.complete,
+    });
+  }
+  const active = entries.findLast((entry) => entry.kind === "agent");
+  if (active?.kind === "agent" && !active.complete && !active.interrupted) answerFor(active.id);
   return entries;
 }
 

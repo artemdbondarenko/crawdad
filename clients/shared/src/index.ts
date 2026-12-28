@@ -55,6 +55,7 @@ export type {
 
 export {
   ServiceConnection,
+  answerParts,
   browserSocket,
   serviceUrl,
   toolKind,
@@ -95,6 +96,7 @@ export {
 export {
   MARKDOWN_VERSIONS,
   parseAnswer,
+  isTooLong,
   webAddress,
   type CodeBlock,
   type MarkdownBlock,

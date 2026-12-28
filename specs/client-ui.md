@@ -239,6 +239,7 @@ Covers: `PAGE-3`.
   | `data-role="full-picture"`, `data-actual` | the window with one picture, a `dialog` | present while the picture is in its actual size |
   | `data-role="picture-buttons"`, `"picture-actual-size"` | the buttons of that window, the one that changes the size | — |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |
+  | `data-intermediate` | a text segment before a call or request (`UI-3`) | present while intermediate |
   | `data-role="tool"`, `data-tool-kind`, `data-status` | the line of a tool call | kind and status of the call |
   | `data-role="tool-status"` | the status in the line of a tool call | — |
   | `data-role="adapter-message"` | a message of the adapter, apart from the line that says so ([`LANG-13`](language.md)) | — |

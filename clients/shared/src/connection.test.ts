@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ServiceConnection,
+  answerParts,
   browserSocket,
   serviceUrl,
   toolKind,
@@ -982,6 +983,27 @@ const OPEN_REQUEST = {
 };
 
 describe("ServiceConnection with tool calls, requests and Stop", () => {
+  it("UI-3: interleaves text and actions without splitting text on a status update", async () => {
+    const { socket, connection } = await connected();
+    socket.receive(start("m2"));
+    socket.receive(delta("m2", "same"));
+    socket.receive(tool("running"));
+    socket.receive(delta("m2", "sa"));
+    socket.receive(tool("done"));
+    socket.receive(delta("m2", "me"));
+    socket.receive(request());
+    socket.receive(delta("m2", "  "));
+    const parts = () => answerParts(answerOf(connection.conversation));
+    expect(parts()).toMatchObject([
+      { kind: "text", text: "same", intermediate: true },
+      { kind: "tool", status: "done" },
+      { kind: "text", text: "same", intermediate: true },
+      { kind: "request" },
+    ]);
+    socket.receive(end("m2"));
+    expect(parts()[2]).toMatchObject({ intermediate: false });
+  });
+
   it("S-MSG-5, UI-12–UI-14: shows the tool call and the request inside the answer, and sends the owner's choice once", async () => {
     const { socket, connection } = await connected();
     connection.send("approve: hello");
@@ -1164,10 +1186,9 @@ describe("ServiceConnection with tool calls, requests and Stop", () => {
     socket.receive(tool("running", "teleport"));
     socket.receive({ ...(request() as object), kind: "teleport" } as ProtocolMessage);
 
-    expect(answerOf(connection.conversation).items.map((item) => item.toolKind)).toEqual([
-      "other",
-      "other",
-    ]);
+    expect(
+      answerOf(connection.conversation).items.map((item) => "toolKind" in item && item.toolKind),
+    ).toEqual(["other", "other"]);
   });
 
   it("MSG-3, UI-15: offers Stop only while an answer is under way and the agent can stop it", async () => {
@@ -1579,6 +1600,26 @@ describe("the timeline of the chat", () => {
     parts.socket.sent.length = 0;
     return parts;
   }
+
+  it("UI-3, UI-33: keeps a notice between two segments after reopening", async () => {
+    const { socket, connection } = await reopened("idle");
+    socket.receive(
+      historyPage([
+        agent("m2", "a", "end"),
+        approval("r1", "allow"),
+        agent("m2", "b", "end"),
+        { entry: "mode", mode_id: "ask", by: "reset", at: AT },
+        agent("m2", "c", "end"),
+      ]),
+    );
+    expect(answerParts(answerOf(connection.conversation))).toMatchObject([
+      { kind: "text", text: "a", intermediate: true },
+      { kind: "request", state: "chosen" },
+      { kind: "text", text: "b", intermediate: false },
+      { kind: "notice", notice: "mode_reset" },
+      { kind: "text", text: "c", intermediate: false },
+    ]);
+  });
 
   it("UI-24: shows the notes of the service and how every answer ended", async () => {
     const { socket, connection } = await reopened("idle");
@@ -2377,6 +2418,84 @@ describe("several chats", () => {
       return parts;
     }
 
+    it("UI-14: applies a live tool update at the original position on an earlier page", async () => {
+      const { socket, connection } = await opening("answering");
+      const call = { message_id: "m1", tool_id: "t", kind: "read", title: "read" };
+      socket.receive(pageOf("s2", [part("after", null)], "c:1"));
+      socket.receive({
+        type: "agent.tool",
+        session_id: "s2",
+        ...call,
+        title: "read file",
+        status: "done",
+      });
+      socket.receive({
+        type: "agent.message.delta",
+        session_id: "s2",
+        message_id: "m1",
+        text: "wards",
+      });
+      socket.receive(
+        pageOf("s2", [
+          user("q"),
+          part("before", null),
+          { entry: "tool", ...call, status: "running" },
+        ]),
+      );
+      const answer = connection.conversation.entries[1];
+      if (answer?.kind !== "agent") throw new Error("missing answer");
+      expect(answerParts(answer)).toMatchObject([
+        { kind: "text", text: "before", intermediate: true },
+        { kind: "tool", toolId: "t", title: "read file", status: "done" },
+        { kind: "text", text: "afterwards", intermediate: false },
+      ]);
+    });
+
+    it("UI-33, UI-50: loads the beginning across leading mode notices", async () => {
+      const { socket, connection } = await opening();
+      const mode = { entry: "mode", mode_id: "ask", by: "reset", at: AT } as const;
+      socket.receive(pageOf("s2", [mode, part("after")], "c:2"));
+      expect(asked(socket)).toEqual([{ type: "session.history", session_id: "s2", before: "c:2" }]);
+      expect(shown(connection)).toEqual(["notice", ["after", true]]);
+      socket.receive(pageOf("s2", [mode], "c:1"));
+      expect(asked(socket).at(-1)).toMatchObject({ before: "c:1" });
+      socket.receive(pageOf("s2", [user("q"), part("before")]));
+      expect(shown(connection)).toEqual(["q", ["beforeafter", false]]);
+      const answer = connection.conversation.entries[1];
+      if (answer?.kind !== "agent") throw new Error("missing answer");
+      expect(answerParts(answer)).toMatchObject([
+        { kind: "text", text: "before" },
+        { kind: "notice" },
+        { kind: "notice" },
+        { kind: "text", text: "after" },
+      ]);
+    });
+
+    it("UI-50: keeps the end from before a page of mode and tool events", async () => {
+      const { socket, connection } = await opening();
+      socket.receive(
+        pageOf(
+          "s2",
+          [
+            { entry: "mode", mode_id: "ask", by: "reset", at: AT },
+            {
+              entry: "tool",
+              message_id: "m1",
+              tool_id: "t",
+              kind: "read",
+              title: "read",
+              status: "done",
+            },
+          ],
+          "c:1",
+        ),
+      );
+      expect(asked(socket)).toHaveLength(1);
+      socket.receive(pageOf("s2", [user("q"), part("before")]));
+      expect(connection.conversation.entries[1]).toMatchObject({ complete: true, text: "before" });
+      expect(connection.conversation.entries[1]).not.toHaveProperty("interrupted");
+    });
+
     it("UI-50: is loaded page by page without the owner, and is whole only then", async () => {
       const { socket, connection } = await opening();
       socket.receive(pageOf("s2", [part("3"), user("next")], "c:3"));
@@ -2409,7 +2528,7 @@ describe("several chats", () => {
       expect(asked(socket)).toHaveLength(2);
     });
 
-    it("UI-50: nothing is asked when the timeline begins there, or a tool call is before the text", async () => {
+    it("UI-50: a tool call may have earlier text in the same answer", async () => {
       const { socket, connection } = await opening();
       socket.receive(pageOf("s2", [part("a")]));
       expect(shown(connection)).toEqual([["a", false]]);
@@ -2426,8 +2545,34 @@ describe("several chats", () => {
         status: "done",
       };
       socket.receive(pageOf("s2", [call, part("a")], "c:1"));
-      expect(shown(connection)).toEqual([["a", false]]);
-      expect(asked(socket)).toEqual([]);
+      expect(shown(connection)).toEqual([["a", true]]);
+      expect(asked(socket)).toHaveLength(1);
+      socket.receive(pageOf("s2", [user("q"), part("before")]));
+      expect(shown(connection)).toEqual(["q", ["beforea", false]]);
+    });
+
+    it("UI-50: the end on the previous page also applies to a trailing action", async () => {
+      const { socket, connection } = await opening();
+      socket.receive(
+        pageOf(
+          "s2",
+          [
+            {
+              entry: "tool",
+              message_id: "m1",
+              tool_id: "t",
+              kind: "read",
+              title: "a",
+              status: "done",
+            },
+          ],
+          "c:1",
+        ),
+      );
+      expect(asked(socket)).toHaveLength(1);
+      socket.receive(pageOf("s2", [user("q"), part("done")]));
+      expect(connection.conversation.entries[1]).toMatchObject({ complete: true, text: "done" });
+      expect(connection.conversation.entries[1]).not.toHaveProperty("interrupted");
     });
 
     it("MD-15, UI-50: a text too long to be rendered is shown at once, and no more is asked", async () => {
@@ -2452,6 +2597,26 @@ describe("several chats", () => {
         text: "3",
       });
       expect(shown(connection)).toEqual([["23", true]]);
+      socket.receive(pageOf("s2", [user("q"), part("1", null)]));
+      expect(shown(connection)).toEqual(["q", ["123", false]]);
+    });
+
+    it("UI-50: a repeated first phrase cannot identify the start of a refreshed page", async () => {
+      const { socket, connection } = await opening();
+      const call: TimelineEntry = {
+        entry: "tool",
+        message_id: "m1",
+        tool_id: "t",
+        kind: "read",
+        title: "read",
+        status: "done",
+      };
+      socket.receive(pageOf("s2", [user("q"), part("same"), call, part("same")]));
+      socket.receive(changed(of("s2", "idle", "sandbox")));
+      socket.receive(pageOf("s2", [part("same")], "c:3"));
+      expect(asked(socket).at(-1)).toMatchObject({ before: "c:3" });
+      socket.receive(pageOf("s2", [user("q"), part("same"), call]));
+      expect(shown(connection)).toEqual(["q", ["samesame", false]]);
     });
 
     it("UI-5, UI-50: starts again after the connection was lost", async () => {

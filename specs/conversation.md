@@ -320,7 +320,7 @@ Covers: `UI-11`, `UI-17`, `UI-19`, `FAKE-5`.
    request and the labels of its buttons are shown literally too.
 5. The owner sends a text of three lines: `x`, `You` and
    `The agent does not remember the messages above.` The answer is one
-   entry with its lines as sent. No author label or notice appears.
+   entry with its lines as sent. Only the **Agent** label appears. No notice appears.
 
 ### S-UI-4. New chat during an answer
 
@@ -417,6 +417,17 @@ Covers: `UI-56`, `UI-57`, `UI-58`, `UI-59`.
    space below the pinned question.
 5. The owner presses the pinned text. The conversation scrolls to the original question and the copy disappears.
 
+### S-UI-11. Text between commands
+
+Covers: `UI-3`, `UI-14`, `UI-33`, `UI-38`, `UI-39`.
+
+1. The agent writes "Checking", runs a tool and writes "Done". The owner sees all three in order
+   under one **Agent** label. "Checking" becomes dim when the tool appears.
+2. The tool finishes. Its status changes where it first appeared. "Done" stays in place.
+3. The agent asks to save a file. "Done" becomes dim. A mode change appears as a notice where it
+   occurred. When the answer ends without more text, "Done" returns to its ordinary appearance.
+4. The owner reopens the chat. The order and appearance are the same.
+
 ### S-HTTP-1. The page in a foreign frame
 
 Covers: `HTTP-3`.
@@ -509,7 +520,7 @@ Covers: `HTTP-3`.
   An answer the owner stopped ends with `agent.message.stopped` instead of `agent.message.end`
   (`MSG-18`). An answer MAY have no `agent.message.delta`, such as one of tool calls only.
 - **MSG-5.** The client MUST join the `text` of the deltas in the order they arrive; the result is
-  the whole answer.
+  the text of the answer. The client MUST keep the positions of intervening events (`UI-3`).
 - **MSG-6.** Every event of an answer MUST carry the `session_id` of its chat, and goes to the
   connections that have that chat open ([`SES-21`](sessions.md)).
 - **MSG-7.** A message the schema does not accept MUST be rejected, with no conversions: a number
@@ -632,6 +643,14 @@ How the page is put together from widgets, and what a UI package may change, is 
   again as in `UI-5`.
 - **UI-2.** After the owner sends a text, input MUST be disabled until the answer is complete.
 - **UI-3.** The answer MUST appear under the sent text and grow as its parts arrive, as one message.
+  Under one **Agent** label the client MUST show text, tool calls, requests and mode notices in order
+  of first appearance, live and from history. An update MUST keep the original position and MUST NOT
+  split the text. A new call, request or mode notice ends a text segment. Each segment MUST render
+  Markdown independently, subject to [`MD-15`](markdown.md) for the whole answer.
+  Text starts in the ordinary style. A new call or request makes preceding text intermediate.
+  A mode notice alone does not. Once the answer ends, the last non-blank segment MUST have the
+  ordinary style even if a call or request followed it. The client MUST decide by order alone.
+  The default style MUST show intermediate text in a dimmer italic face at the same size.
 - **UI-4.** When the answer is complete, the client MUST accept input again.
 - **UI-5.** When the connection ends with any code but `4001`, the client MUST show that the
   connection is lost and stop accepting input. Then it MUST try again as in `UI-1`, starting with
@@ -711,8 +730,9 @@ How the page is put together from widgets, and what a UI package may change, is 
   have no left border. Block quotes within an answer MUST keep their left border.
   The client's **Notice** and **Error**
   labels MUST appear in separate elements before the text of notices and errors. The client MUST
-  omit author labels from the owner's messages and the agent's answers, including in the accessibility
-  tree. The message type determines the kind. Tool calls and requests belong to the answer they are in.
+  show one **Agent** label before the parts of each answer and omit author labels from the owner's
+  messages, including in the accessibility tree. The message type determines the kind. Tool calls and
+  requests belong to the answer they are in.
 - **UI-38.** While the end of the conversation is in sight, the client MUST keep it in sight as an answer
   grows, also when a request is added to it. After the owner sends a text, the client MUST show the end. The
   client MUST NOT move the conversation by itself when the owner has scrolled away from the end, nor while a
@@ -905,8 +925,9 @@ the owner's text. What a block consists of for a style is in [The client page](c
   owner has selected in every block that did not change; in the block that grows it MUST keep all of these but the
   selection. The state of a block MUST NOT pass to another block.
 - **UI-50.** When the page of the timeline that the client shows begins in the middle of the text of an answer
-  ([`SES-17`](sessions.md)), the client MUST ask for the pages before it at once, without waiting for the owner to
-  scroll, and MUST show **Loading the beginning of this answer…** in place of the text until all of it is
+  ([`SES-17`](sessions.md)), the client MUST ask for earlier pages at once, even when a tool call,
+  a request or one or more mode notices come first. It MUST NOT wait for the owner to scroll.
+  It MUST show **Loading the beginning of this answer…** in place of the text until all of it is
   here. The tool calls and requests of the answer are shown meanwhile. Text that is longer than
   [`MD-15`](markdown.md) allows is shown as text at once, and the client asks for no more by itself.
 - **UI-51.** A block of more than 25 lines, counted as `UI-48` says, MUST show the number of each line at the left of

@@ -156,6 +156,7 @@ export const ENGLISH = {
   "composer.pictures_unreadable": "The picture is damaged and cannot be read.",
   "composer.send": "Send",
   "composer.stop": "Stop",
+  "conversation.agent": "Agent",
   "conversation.close": "Close",
   "conversation.error": "Error",
   "conversation.expand": "Expand",

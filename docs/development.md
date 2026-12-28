@@ -44,9 +44,14 @@ The service prints the address to open, `http://127.0.0.1:8460/` by default; ope
 address in a browser. The jar finds its dependencies in `service/target/lib/`, next to it. Stop the
 service with Ctrl+C.
 
-To check the chat with the fake agent, send a short message. The message and reply should start
-with their content. Check that the reply has no vertical line beside it.
-Check that neither has an author label in the browser accessibility tree.
+To check the chat with the fake agent, send a short message. Your text should appear without an
+author label. Check that the reply has one **Agent** label and no vertical line beside it. Check
+the labels in the browser accessibility tree too.
+
+Send `approve: hello` and allow the request. The tool, the request and the result should stay in
+that order when you reopen the chat. With an agent that writes before running a command, check
+that this text dims when the command appears. If the agent finishes without writing anything else,
+the last text should return to its ordinary style.
 
 Options:
 

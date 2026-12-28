@@ -228,7 +228,8 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
 - **MD-14.** Removed: long runs of `*`, `_`, backticks and tildes are read as CommonMark reads them.
 - **MD-15.** An answer whose text is longer than 262,144 bytes in UTF-8 MUST be shown as text whole,
   with no construct recognised in it. While the answer is under way, it is shown so from the part
-  that makes it longer.
+  that makes it longer. The limit applies to the sum of the text segments, even though the client
+  parses each separately ([`UI-3`](conversation.md)).
 
 ### What the client holds
 

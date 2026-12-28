@@ -11,7 +11,7 @@ li[data-kind] {
   padding: calc(var(--cd-space) / 2) var(--cd-space);
 }
 
-/* UI-19: notices and errors keep a visible label. Only quotations within a reply have a quote bar. */
+/* UI-19: answers, notices and errors keep a visible label. Only quotations within a reply have a quote bar. */
 [data-role="kind-label"] {
   display: block;
   width: fit-content;
@@ -105,6 +105,12 @@ li[data-kind="agent"] {
   border-left: none;
 }
 
+div[data-kind="notice"] {
+  margin: var(--cd-space) 0;
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+}
+
+div[data-kind="notice"],
 li[data-kind="notice"] {
   border-left: calc(var(--cd-border-width) * 4) dashed var(--cd-color-notice);
 }
