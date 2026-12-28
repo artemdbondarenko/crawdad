@@ -69,7 +69,7 @@ step: [remote-access.md](remote-access.md).
 
 To check the pinned question, send a long paragraph to the fake agent. Scroll until the question
 leaves the history. Its preview should sit above the scrollable area. Scroll back to the original
-and check that the preview disappears and the history fills the space.
+and check that the preview disappears without moving the top edge of the history or resizing its scrollbar.
 
 ### Agent adapters
 
