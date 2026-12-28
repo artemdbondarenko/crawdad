@@ -76,6 +76,12 @@ include Codex CLI and is not made or endorsed by OpenAI.
 - Sign in to Codex CLI with your own OpenAI API key:
   `printenv OPENAI_API_KEY | codex login --with-api-key`. Crawdad never sees, stores or passes on
   the key; OpenAI bills its use to you.
+- A chat with Codex has two modes. In **Ask before changes**, the mode of a new chat, Codex only reads and
+  asks before anything else. In **Work in the folder** it also changes files and runs commands in the
+  working folder without asking, and writes the caches of build tools (`~/.m2`, `~/.cache`, `~/.npm`,
+  `~/.gradle`). It still asks before a commit, before it uses the network or writes anywhere else, and
+  before it changes `.git`, `.codex`, `.agents` or the files of instructions. The first text after a change
+  of mode waits about a minute, while Codex closes the thread and Crawdad opens it again.
 - Codex works in a sandbox that cannot read `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.codex/auth.json`, nor
   where the clients keep their device keys, and approving a command does not open them. Push over SSH and
   sign commits with GPG yourself, outside the chat.

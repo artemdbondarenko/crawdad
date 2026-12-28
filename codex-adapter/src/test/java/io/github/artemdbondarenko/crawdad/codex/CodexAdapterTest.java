@@ -2,10 +2,12 @@ package io.github.artemdbondarenko.crawdad.codex;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -16,6 +18,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -98,8 +101,12 @@ class CodexAdapterTest {
     }
 
     private static List<AgentEvent> ask(CodexAdapter adapter, String session, String text) {
+        return ask(adapter, session, text, "default");
+    }
+
+    private static List<AgentEvent> ask(CodexAdapter adapter, String session, String text, String mode) {
         List<AgentEvent> events = new ArrayList<>();
-        adapter.sendMessage(session, text, "default", events::add);
+        adapter.sendMessage(session, text, mode, events::add);
         return events;
     }
 
@@ -513,10 +520,103 @@ class CodexAdapterTest {
     }
 
     @Test
-    @Tag("CODEX-20")
+    @Tag("CODEX-22")
+    @Tag("ADAPTER-30")
+    @Tag("ADAPTER-31")
     @Tag("ADAPTER-46")
-    void theAgentHidesThePlacesOfDeviceKeys() throws Exception {
-        assertThat(start("ok").hidesPaths()).isTrue();
+    void theModesAreAskingFirstThenWorkingInTheFolder() throws Exception {
+        List<Mode> modes = start("ok").modes();
+
+        assertThat(Mode.checked(modes)).isEqualTo(modes);
+        assertThat(modes).extracting(Mode::id, Mode::label, Mode::unasked, Mode::decides, Mode::boundedBy, Mode::safe,
+                Mode::hidesPaths).containsExactly(
+                        tuple("ask", "Ask before changes", Set.of(Mode.Unasked.READ_COMMAND), Mode.Decider.OWNER,
+                                Mode.Bound.OS_SANDBOX, true, true),
+                        tuple("folder", "Work in the folder", Set.of(Mode.Unasked.EDIT, Mode.Unasked.READ_COMMAND,
+                                Mode.Unasked.CHANGE_COMMAND, Mode.Unasked.OUTSIDE), Mode.Decider.OWNER,
+                                Mode.Bound.OS_SANDBOX, false, true));
+        assertThat(modes).allSatisfy(mode -> assertThat(mode.description()).contains("Rules and MCP servers you set"
+                + " up in Codex CLI", "only when you trusted the project in Codex CLI", "~/.ssh", "~/.codex/auth.json",
+                "push over SSH and sign with GPG yourself"));
+        assertThat(modes.get(1).description()).contains("~/.m2", "before a commit", "the network", ".git, .codex,"
+                + " .agents, .aws, AGENTS.md", "a git hook outside .git");
+    }
+
+    @Test
+    @Tag("CODEX-20")
+    @Tag("CODEX-21")
+    void aSessionWorksUnderTheProfileOfTheModeOfItsChat() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String folder = adapter.startSession("folder").id();
+        List<AgentEvent> events = new ArrayList<>();
+        adapter.sendMessage(folder, "show-thread", "folder", events::add);
+        String safe = adapter.startSession("ask").id();
+
+        assertThat(AppServer.JSON.readTree(answer(events)).path("config").path("default_permissions").asString())
+                .startsWith("crawdad-folder-");
+        assertThat(profileOf(adapter, safe, "ask", "show-thread")).startsWith("crawdad-default-");
+    }
+
+    @Test
+    @Tag("CODEX-23")
+    @Tag("ADAPTER-36")
+    void aChangeOfModeLetsTheThreadGoAndResumesItUnderTheNewProfile() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession("folder").id();
+        ask(adapter, session, "hello", "folder");
+
+        adapter.dropSessionGrants(session);
+
+        assertThat(profileOf(adapter, session, "ask", "show-resume")).startsWith("crawdad-default-");
+        // The stand-in names each method once, in the order it first got it.
+        assertThat(answer(ask(adapter, session, "show-methods", "ask")).split(",")).endsWith("thread/start",
+                "turn/start", "thread/unsubscribe", "thread/resume");
+    }
+
+    @Test
+    @Tag("CODEX-23")
+    void aThreadCodexDoesNotCloseInTimeFailsTheDropAndTheNextDropTriesAgain() throws Exception {
+        CodexAdapter adapter = start("no-close", new CodexAdapter.Timeouts(Duration.ofSeconds(10),
+                Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofMillis(300)));
+        String session = adapter.startSession("folder").id();
+
+        assertThatThrownBy(() -> adapter.dropSessionGrants(session)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Codex did not close the thread of this session within 0 seconds; the next text tries"
+                        + " again");
+        assertThatThrownBy(() -> adapter.dropSessionGrants(session)).isInstanceOf(IllegalStateException.class);
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-1,thread-1");
+    }
+
+    @Test
+    @Tag("CODEX-23")
+    @Tag("CODEX-18")
+    void aThreadAnotherProgramTookAfterADropMakesTheSessionBusyAndKeepsTrying() throws Exception {
+        CodexAdapter adapter = start("busy-after-close");
+        String session = adapter.startSession("folder").id();
+
+        adapter.dropSessionGrants(session);
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> ask(adapter, session, "hello", "ask")).isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Codex CLI has the thread of this session open elsewhere");
+        }
+    }
+
+    @Test
+    @Tag("CODEX-23")
+    void aSessionWithoutAThreadHasNoGrantsToDrop() throws Exception {
+        CodexAdapter adapter = start("thread-error");
+        String session = adapter.startSession("folder").id();
+
+        adapter.dropSessionGrants(session);
+
+        assertThatThrownBy(() -> adapter.dropSessionGrants("unknown")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** The profile the stand-in was asked for, as {@code show} tells it, when {@code session} sends it in {@code mode}. */
+    private static String profileOf(CodexAdapter adapter, String session, String mode, String show) {
+        return AppServer.JSON.readTree(answer(ask(adapter, session, show, mode))).path("config")
+                .path("default_permissions").asString();
     }
 
     @Test

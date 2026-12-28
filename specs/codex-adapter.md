@@ -344,10 +344,11 @@ Covers: `CODEX-24`, [`TRUST-6`](folder-trust.md), [`TRUST-7`](folder-trust.md).
   the owner; and that the owner's own tools may later run what the agent writes into the folder or the
   caches, such as a git hook outside `.git`.
 - **CODEX-23.** To drop the grants of a session ([`ADAPTER-36`](agent-adapters.md)), the adapter MUST
-  send `thread/unsubscribe`, wait for `thread/closed` of the thread for at most 90 seconds, and resume the
-  thread as `CODEX-17` says with the profile of the mode the chat has now. When the thread does not
-  close in time, or its resumption fails, `dropSessionGrants` MUST throw; when it is busy (`CODEX-18`),
-  the session MUST be reported busy.
+  send `thread/unsubscribe` and wait for `thread/closed` of the thread for at most 90 seconds; when it does
+  not close in time, `dropSessionGrants` MUST throw. Before the next turn of the session it MUST resume the
+  thread as `CODEX-17` says, with the profile of the mode of that text. When that fails, or the thread is
+  busy (`CODEX-18`), the text MUST fail with the reason, the chat keeps its mode, and the next text tries
+  again.
 
 - **CODEX-4.** A session MUST be one thread of Codex, started with `thread/start` with the working
   folder as `cwd`, the permission profiles of `CODEX-20` in `config`, `approvalPolicy` `on-request`,
@@ -559,4 +560,3 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-20`–`CODEX-23` | The adapter gives every thread the safe profile as `default_permissions` whatever the mode of its chat, reports no modes, and cannot drop the grants of a session. | #136 |
