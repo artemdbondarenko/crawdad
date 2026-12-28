@@ -117,7 +117,7 @@ Covers: `PAGE-3`.
   | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
-  | `conversation` | the entries of the conversation with tool calls, requests and blocks of code (`UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
+  | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner ([`PIC-7`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
@@ -228,6 +228,12 @@ Covers: `PAGE-3`.
   | `data-role="voice-status"`, `data-voice-kind` | the line at the field about the recording | `waiting`, `recording`, `warning`, `recognizing`, `check`, `error` |
   | `data-role="dictated"` | the text under the field that is highlighted | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
+  | `data-role="pictures"`, `"picture"` | the pictures of a message of the owner ([`PIC-7`](pictures.md)), the button with one of them | — |
+  | `data-broken` | the button with a picture | present while the picture could not be loaded |
+  | `data-role="picture-failed"` | the text in that button that says so | — |
+  | `data-role="pictures-unseen"` | the line that the agent has not seen the pictures | — |
+  | `data-role="full-picture"`, `data-actual` | the window with one picture, a `dialog` | present while the picture is in its actual size |
+  | `data-role="picture-buttons"`, `"picture-actual-size"` | the buttons of that window, the one that changes the size | — |
   | `data-interrupted`, `data-stopped`, `data-pending` | an answer | present or absent |
   | `data-role="tool"`, `data-tool-kind`, `data-status` | the line of a tool call | kind and status of the call |
   | `data-role="tool-status"` | the status in the line of a tool call | — |

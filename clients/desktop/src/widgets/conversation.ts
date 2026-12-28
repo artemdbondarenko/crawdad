@@ -6,6 +6,7 @@ import {
   type Conversation,
   type ConversationEntry,
   type Mode,
+  type ShownPicture,
   type Texts,
 } from "@crawdad/shared";
 import { detailsPieces, sizeLine, sizeOf, withoutCut } from "../details";
@@ -16,6 +17,7 @@ import { errorWords } from "./error-words";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
+import { PictureWindow, picturesElement } from "./picture-view";
 import { PinnedQuestion, questionIndex } from "./pinned-question";
 import { EndOfScroll, scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
@@ -46,6 +48,7 @@ export class ConversationWidget extends Widget {
   /** Use the snapshot that produced the list, without copying the chat on each scroll. */
   private displayed: Conversation | undefined;
   private pin: PinnedQuestion | undefined;
+  private pictures: PictureWindow | undefined;
   private scrollTarget: EventTarget | undefined;
   private readonly end = new EndOfScroll();
   /** Tells when the room of the conversation changes, such as when the message field grows. */
@@ -93,12 +96,14 @@ export class ConversationWidget extends Widget {
     const history = this.ownerDocument.createElement("div");
     history.dataset["role"] = "history";
     history.append(this.older, this.list);
-    this.append(this.pin.root, history);
+    this.pictures = new PictureWindow(this.ownerDocument, this.texts);
+    this.append(this.pin.root, history, this.pictures.element);
   }
 
   protected override show(conversation: Conversation): void {
     if (this.visit !== undefined && this.visit !== conversation.visit) {
       this.pin?.reset();
+      this.pictures?.close();
       this.arriving = true;
       this.first = undefined;
       this.shown = 0;
@@ -173,6 +178,7 @@ export class ConversationWidget extends Widget {
     this.watched = undefined;
     this.displayed = undefined;
     this.pin?.reset();
+    this.pictures?.close();
   }
 
   private readonly refreshPin = (): void => {
@@ -252,7 +258,11 @@ export class ConversationWidget extends Widget {
     );
     this.entries = entries.map((entry, index) => {
       const known = this.entries[was[index] ?? -1];
-      const view = known?.view ?? new EntryView(this.ownerDocument, this.texts, entry.kind, tools);
+      const view =
+        known?.view ??
+        new EntryView(this.ownerDocument, this.texts, entry.kind, tools, (picture) =>
+          this.pictures?.open(picture),
+        );
       view.update(entry, markdownVersion, choices);
       return { key: keys[index] ?? "", view };
     });
@@ -310,7 +320,9 @@ function firstKey(entries: readonly ConversationEntry[]): string | undefined {
 
 /** Tells an entry from others while its chat is shown; equal entries have equal keys. */
 function entryKey(entry: ConversationEntry): string {
-  return entry.kind === "agent" ? `agent ${entry.id}` : JSON.stringify(entry);
+  if (entry.kind === "agent") return `agent ${entry.id}`;
+  // That the agent has not seen the pictures is told of an entry that is on the page already.
+  return JSON.stringify(entry.kind === "user" ? { ...entry, unseen: undefined } : entry);
 }
 
 /**
@@ -376,12 +388,15 @@ class EntryView {
   /** How the answer ended, as its mark says, and the nodes of the mark. */
   private ending: "interrupted" | "stopped" | undefined;
   private endingNodes: Node[] = [];
+  /** The pictures of the owner, and the line that the agent has not seen them (`PIC-7`). */
+  private pictures: Node[] = [];
 
   constructor(
     private readonly doc: Document,
     private readonly texts: Texts,
     kind: ConversationEntry["kind"],
     tools: CodeTools,
+    private readonly openPicture: (picture: ShownPicture) => void,
   ) {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
@@ -412,11 +427,29 @@ class EntryView {
       this.showEnding(entry.interrupted ? "interrupted" : entry.stopped ? "stopped" : undefined);
       this.element.toggleAttribute("data-pending", !this.ending && !entry.complete);
     }
+    if (entry.kind === "user") this.showPictures(entry);
     place(this.element, [
       ...this.items.map(({ element }) => element),
       ...(loading ? [this.loading] : (this.words ?? this.text.nodes)),
+      ...this.pictures,
       ...this.endingNodes,
     ]);
+  }
+
+  /** The pictures of an entry never change; that the agent has not seen them may come later. */
+  private showPictures({ pictures, unseen }: Extract<ConversationEntry, { kind: "user" }>): void {
+    if (!pictures) return;
+    const { doc, texts } = this;
+    if (this.pictures.length === 0) {
+      this.pictures = [picturesElement(doc, texts, pictures, this.openPicture)];
+    }
+    if (unseen && this.pictures.length === 1) {
+      const line = doc.createElement("p");
+      line.dataset["role"] = "pictures-unseen";
+      line.lang = texts.language;
+      line.textContent = texts.say("picture.unseen", { pictures: pictures.length });
+      this.pictures.push(line);
+    }
   }
 
   private showItems(parts: readonly AnswerItem[], choices: Choices): void {

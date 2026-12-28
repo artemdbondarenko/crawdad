@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ChatRegistry, type ChatList } from "./chats";
+import { ChatRegistry, titleOrder, type ChatList } from "./chats";
 import type { SessionSummary } from "./index";
+import { textsOf } from "./texts/index";
 
 const at = (time: string): string => `2026-12-19T${time}Z`;
 
@@ -34,6 +35,15 @@ describe("ChatRegistry", () => {
     expect(ids(registry)).toEqual(["c", "a", "b"]);
     registry.setSort("title");
     expect(ids(registry)).toEqual(["c", "b", "a"]);
+  });
+
+  it("SES-6, UI-21: a chat without a title is sorted by the word that is shown for it", () => {
+    const registry = new ChatRegistry(titleOrder(textsOf("en")));
+    registry.update(chat("none", "10:00:00", { title: "" }));
+    registry.update(chat("zebra", "10:00:00"));
+    registry.update(chat("apple", "10:00:00"));
+    registry.setSort("title");
+    expect(ids(registry)).toEqual(["apple", "none", "zebra"]);
   });
 
   it("UI-21: compares times whose fractions of a second the service wrote shorter or not at all", () => {

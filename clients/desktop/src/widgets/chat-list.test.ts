@@ -146,6 +146,13 @@ describe("the list of chats", () => {
     expect(time?.textContent).not.toBe("");
   });
 
+  it("SES-6, UI-20: a chat without a title is called Picture", () => {
+    connection.chats.update(chat("a", 1, { title: "" }));
+    expect(titles()).toEqual(["Picture"]);
+    expect(role("chat-title").lang).toBe("en");
+    expect(role("chat-more").getAttribute("aria-label")).toBe("Actions for the chat Picture");
+  });
+
   it("UI-21: sorts as the owner chooses, and the switch puts waiting chats first or not", () => {
     connection.chats.update(chat("b", 1, { state: "waiting" }));
     connection.chats.update(chat("a", 2));
@@ -674,6 +681,14 @@ describe("the menu of a chat", () => {
     expect(field()).toBeNull();
     expect(role("chat-title", own).hidden).toBe(false);
     expect(document.activeElement).toBe(role("chat-choice", own));
+  });
+
+  it("SES-6, UI-61: the field of a chat without a title is empty", () => {
+    connection.chats.update(chat("a", 1, { title: "" }));
+    root.querySelector<HTMLElement>('[aria-label="Actions for the chat Picture"]')?.click();
+    pause();
+    entry("Rename").click();
+    expect(field()?.value).toBe("");
   });
 
   it("UI-61: Esc and an empty field send nothing", () => {

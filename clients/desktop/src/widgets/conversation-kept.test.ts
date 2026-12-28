@@ -356,6 +356,21 @@ describe("what is drawn again", () => {
     expect(before.some((element) => element.isConnected)).toBe(false);
   });
 
+  it("PIC-7, PIC-20: the pictures of the owner stay when the agent turns out not to have seen them", () => {
+    const pictures = [{ address: "/pictures/s1/1", width: 40, height: 30 }];
+    show({ kind: "user", text: "look", pictures });
+    const image = one("img");
+    expect(all("[data-role=pictures-unseen]")).toHaveLength(0);
+
+    show({ kind: "user", text: "look", pictures, unseen: true }, agent("m1", "a"));
+    expect(one("img")).toBe(image);
+    expect(one("[data-role=pictures-unseen]").textContent).toBe(
+      "The agent has not seen this picture",
+    );
+    show({ kind: "user", text: "look", pictures, unseen: true }, agent("m1", "ab"));
+    expect(one("[data-role=pictures-unseen]").isConnected).toBe(true);
+  });
+
   it("MD-21, UI-49: two equal texts of the owner do not share elements", () => {
     show(user("**yes**"), agent("m1", "a"), user("**yes**"));
     expect(all("strong").map((element) => element.textContent)).toEqual(["yes", "yes"]);

@@ -67,6 +67,13 @@ it("UI-57: keeps words, nested lists, links and code, without Markdown controls"
   expect(preview("**raw**", "unknown").label.textContent).toBe("**raw**");
 });
 
+it("PIC-7, UI-57: a message with pictures alone is called Picture", () => {
+  const { label } = preview("");
+  expect(label.textContent).toBe("Picture");
+  expect(label.lang).toBe("en");
+  expect(preview("words").label.lang).toBe("");
+});
+
 it("UI-57: only overflow without the button needs Expand, also after a resize", () => {
   const { expand, resize } = preview("words");
   expect(expand.hidden).toBe(true);

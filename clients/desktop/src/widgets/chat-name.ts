@@ -1,4 +1,4 @@
-import type { ChatList, Conversation } from "@crawdad/shared";
+import { chatTitle, type ChatList, type Conversation } from "@crawdad/shared";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
 
 /**
@@ -9,8 +9,8 @@ export class ChatNameWidget extends Widget {
   private readonly heading = this.ownerDocument.createElement("h2");
   private pairing = true;
   private name = "";
-  /** The name is the title of a chat, whose language nobody knows (`LANG-5`), and not a word of the client. */
-  private titled = false;
+  /** Empty for the title of a chat, whose language nobody knows (`LANG-5`). */
+  private language = "";
 
   protected build({ connection }: WidgetContext): void {
     this.heading.dataset["role"] = "chat-name";
@@ -26,9 +26,10 @@ export class ChatNameWidget extends Widget {
 
   private follow({ chats }: ChatConnection, { current }: ChatList): void {
     // A chat the list does not tell of yet has no name to show, and it is not a new one.
-    this.titled = current !== undefined;
-    this.name =
-      current === undefined ? this.texts.say("chat.new") : (chats.find(current)?.title ?? "");
+    const chat = current === undefined ? undefined : chats.find(current);
+    const title = chat && chatTitle(this.texts, chat.title);
+    this.name = current === undefined ? this.texts.say("chat.new") : (title?.words ?? "");
+    this.language = current === undefined ? this.texts.language : (title?.lang ?? "");
     this.draw();
   }
 
@@ -36,7 +37,7 @@ export class ChatNameWidget extends Widget {
     const { heading } = this;
     const name = this.pairing ? "" : this.name;
     heading.hidden = this.pairing;
-    heading.lang = this.titled ? "" : this.texts.language;
+    heading.lang = this.language;
     if (heading.textContent === name) return;
     // The title is the owner's text, shown as text only (UI-11); the tooltip has what one line cuts off.
     heading.textContent = name;

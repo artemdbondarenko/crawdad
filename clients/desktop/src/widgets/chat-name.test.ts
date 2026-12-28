@@ -136,6 +136,15 @@ describe("the name of the chat", () => {
     expect(heading().textContent).toBe("Fix the build");
   });
 
+  it("SES-6, UI-40: a chat that began with pictures alone is called Picture", () => {
+    connection.chats.update(chat("a", ""));
+    connection.chats.show("a");
+    expect(heading().textContent).toBe("Picture");
+    expect(heading().lang).toBe("en");
+    connection.chats.update(chat("a", "Named"));
+    expect(heading().lang).toBe("");
+  });
+
   it("UI-11, UI-40: the title is text, whatever is in it", () => {
     const title = "<b>Connected</b>\n<img src=x>";
     connection.chats.update(chat("a", title));

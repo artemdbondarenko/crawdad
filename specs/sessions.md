@@ -593,5 +593,4 @@ are those the clients were shown.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `SES-6` | A client shows an empty title as it is, not as **Picture**. | #305 |
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |

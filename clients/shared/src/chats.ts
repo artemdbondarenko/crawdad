@@ -1,5 +1,6 @@
 import type { ServiceError } from "./connection";
 import type { SessionListPage, SessionSummary } from "./generated/protocol";
+import type { Texts } from "./texts/index";
 
 /** How the list of chats is sorted (`UI-21`): by the last turn or the creation, newest first, or by title. */
 export type ChatSort = "last_turn" | "created" | "title";
@@ -34,6 +35,21 @@ export interface ChatFailure {
 
 /** The order of two titles: below zero when `a` comes first. */
 export type CompareTitles = (a: string, b: string) => number;
+
+/**
+ * What a client shows as the title of a chat, and its language. The title is a text of the owner, whose language nobody
+ * knows (`LANG-5`); a chat that began with pictures alone has none, and the client says so in its own (`SES-6`).
+ */
+export function chatTitle(texts: Texts, title: string): { words: string; lang: string } {
+  return title === ""
+    ? { words: texts.say("picture"), lang: texts.language }
+    : { words: title, lang: "" };
+}
+
+/** The order of titles in the language of the page (`LANG-6`), as they are shown. */
+export function titleOrder(texts: Texts): CompareTitles {
+  return (a, b) => texts.compare(chatTitle(texts, a).words, chatTitle(texts, b).words);
+}
 
 const browserOrder: CompareTitles = new Intl.Collator(undefined, { numeric: true }).compare;
 

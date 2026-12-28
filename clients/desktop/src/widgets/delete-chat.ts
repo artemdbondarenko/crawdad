@@ -1,4 +1,4 @@
-import type { SessionSummary, Texts } from "@crawdad/shared";
+import { chatTitle, type SessionSummary, type Texts } from "@crawdad/shared";
 import type { ButtonGuard } from "./guard";
 import { mark, phraseNodes } from "./marks";
 
@@ -28,10 +28,11 @@ export class DeleteQuestion {
     const dialog = doc.createElement("dialog");
     this.element = dialog;
     dialog.dataset["role"] = "chat-delete";
-    dialog.setAttribute("aria-label", texts.say("chats.delete.question", { title: chat.title }));
-    // The title is the owner's text, shown as text only (UI-11), in a language nobody knows (LANG-5).
-    const title = mark(doc, "chat-title", chat.title);
-    title.lang = "";
+    const { words, lang } = chatTitle(texts, chat.title);
+    dialog.setAttribute("aria-label", texts.say("chats.delete.question", { title: words }));
+    // The title is the owner's text, shown as text only (UI-11).
+    const title = mark(doc, "chat-title", words);
+    title.lang = lang;
     const question = doc.createElement("p");
     question.dataset["role"] = "chat-delete-question";
     question.append(
