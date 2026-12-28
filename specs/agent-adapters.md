@@ -322,6 +322,9 @@ Covers: `ADAPTER-35`, [`MSG-9`](conversation.md).
   not exist or is not a directory. It MUST give the folder to the adapter when it creates it
   ([Adapter interface](#adapter-interface)), and MUST NOT create or change it. What the
   adapter may do with the folder before the owner trusts it is in `ADAPTER-40`.
+- **ADAPTER-55.** The service MUST give the adapter, when it creates it, the folder of the control socket
+  ([`FILE-2`](owner-commands.md)) as its runtime directory. An adapter MAY create files and folders there,
+  and MUST NOT touch the control socket or the lock of the service.
 
 ### Sessions, requests and stopping
 
@@ -477,7 +480,9 @@ adapter for it, and the owner trusts it or does not ([Trust in the working folde
 - **ADAPTER-42.** Every item MUST carry a fingerprint, a SHA-256 of its content, that changes whenever what
   the agent reads of it changes. For a file behind a symbolic link it MUST be that of the target, and the
   item MUST say whether the target is inside the repository. A folder behind a link MUST NOT be entered: its item has the
-  fingerprint of the path of the target and is reported as not checked. Only regular files are read.
+  fingerprint of the path of the target and is reported as not checked; an adapter whose agent enters
+  such a folder MUST throw `RepositoryConfigurationException` (`ADAPTER-43`) instead. Only regular files
+  are read.
 - **ADAPTER-43.** An adapter MUST list at most 1,000 items, from files of at most 1 MiB each and 16 MiB
   together, and enter folders at most 16 deep. When the configuration does not fit, or a file of it cannot
   be read, it MUST throw `RepositoryConfigurationException` with one line that names the file or the limit; it MUST
@@ -575,7 +580,7 @@ The adapter interface is the Maven module `adapter-api` (artifact
 |---|---|
 | `AdapterApi.VERSION` | the version of the adapter contract this module belongs to, a `String` `MAJOR.MINOR` ([Contract versions](#contract-versions)); this file describes `1.0` |
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
-| `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default |
+| `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default; `Path runtimeDirectory()`, the runtime directory (`ADAPTER-55`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
 | `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean takesPictures(String sessionId)` answers `ADAPTER-52`, `false` by default; a variant of `sendMessage` takes an `OwnerMessage` instead of the text (`ADAPTER-53`), and by default passes its text on; `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
 | `OwnerMessage`, `Picture` | a message of the owner: its text and its pictures, each with its type and its content (`ADAPTER-53`) |
@@ -650,7 +655,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-54`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-55`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -669,5 +674,6 @@ declares.
 |---|---|---|
 | `ADAPTER-52`–`ADAPTER-54` | The adapter interface knows no pictures. | #305 |
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
+| `ADAPTER-55` | The service gives the adapter no runtime directory. | #136 |
 | `ADAPTER-40`–`ADAPTER-44` in the adapter `codex` | It starts `codex app-server` in the working folder when it is created. It does not list what Codex reads: it reports the working folder as one item that is not checked, so no change of the configuration is noticed. | #136 |
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |

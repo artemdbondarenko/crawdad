@@ -1,6 +1,7 @@
 # ADR-0008: The repository ships an adapter for Codex CLI
 
-- **Status:** Accepted; decision 3 refined by [ADR-0012](0012-session-registry.md), see `CODEX-4`
+- **Status:** Accepted; decision 3 refined by [ADR-0012](0012-session-registry.md), see `CODEX-4`;
+  decision 5 refined by [ADR-0023](0023-codex-approval-modes.md)
 - **Date:** 2026-11-28
 - **Refines:** decision 7 of [ADR-0007](0007-agent-adapter-plugins.md)
 

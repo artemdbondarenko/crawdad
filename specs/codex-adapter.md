@@ -5,28 +5,34 @@ repository that the owner puts into the folder of adapters ([Agent adapters](age
 chooses with `--agent codex`. Why this agent and on what terms is in
 [ADR-0008](../docs/adr/0008-codex-cli-adapter.md); the adapter keeps and resumes the threads of the
 owner's chats as [ADR-0012](../docs/adr/0012-session-registry.md) asks of an adapter that resumes
-sessions.
+sessions. Its modes, its permission profiles and what it lists for the trust in the working folder are in
+[ADR-0023](../docs/adr/0023-codex-approval-modes.md).
 
 Area of this file: `CODEX`.
 
-Codex answers texts and may read the working folder; everything else it asks the owner to approve
-from the client ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). How a text, its answer,
+Codex answers texts and, in the mode of the chat (`CODEX-22`), reads and works in the working folder;
+everything else it asks the owner to approve from the client ([ADR-0009](../docs/adr/0009-approvals-and-tool-events.md)). How a text, its answer,
 tool calls and requests for approval travel between a client and the service is in
 [Conversation with the service](conversation.md); this file says how the adapter turns them into the
 protocol of `codex app-server`.
 
 ## What this protects against
 
-- **Changes the owner did not approve.** Codex works in a sandbox that only reads, with a policy
-  that asks before anything else (`CODEX-4`, `CODEX-5`). Every request of Codex for a command, a
+- **Changes the owner did not approve.** Codex works under the permission profile of the mode of the
+  chat, with a policy that asks before anything else (`CODEX-4`, `CODEX-5`, `CODEX-20`). In the safe
+  mode the profile only reads; in *Work in the folder* it also writes the working folder and the caches of
+  build tools, but not the files Codex reads as its own configuration, `.git`, the network or anything
+  else (`CODEX-22`). Every request of Codex for a command, a
   change of files or more permissions goes to the owner, and the adapter answers it only with the
   owner's choice (`CODEX-8`). Codex can also let an agent of its own decide instead of asking
   (`approvals_reviewer` `auto_review`), and the configuration of a repository the owner trusts can
   turn that on; the adapter sets the owner as the reviewer over it (`CODEX-5`). A request to change
   files shows the change (`CODEX-13`).
-- **An agent that reads the keys of the owner's devices.** Codex works under a permission profile that
-  forbids reading the places where clients on this machine keep their device keys (`CODEX-20`), and the
-  adapter checks that Codex took it (`CODEX-21`). Its sandbox also keeps commands from connecting to
+- **An agent that reads the keys of the owner's devices or the owner's secrets.** Codex works under a
+  permission profile that forbids reading the places where clients on this machine keep their device
+  keys, and `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.codex/auth.json`, in every mode (`CODEX-20`); neither
+  an approval of the owner nor a rule of the owner's Codex opens them. The adapter checks that Codex took
+  the profile of the mode of the chat (`CODEX-21`). Its sandbox also keeps commands from connecting to
   Unix sockets and from seeing other processes, so neither the control socket nor a running browser
   gives the key away. The protection rests on the sandbox of Codex CLI `0.172.0`; a server of tools or a
   hook of Codex runs outside it.
@@ -36,10 +42,20 @@ protocol of `codex app-server`.
 - **Work that goes on after the owner has left.** When the service ends the session of a chat, the
   adapter declines an open request, stops the turn and lets go of the thread (`CODEX-15`).
 - **A thread that comes back on other terms.** Resuming a thread and every turn give Codex the
-  working folder, the sandbox and the approval policy of the current run again, whatever the thread
+  working folder, the profile of the mode and the approval policy of the current run again, whatever the thread
   was started with or changed to outside Crawdad (`CODEX-17`). The adapter resumes only the threads
   the service names from its registry, and resumes nothing in place of a thread that is busy or gone
   (`CODEX-18`).
+- **What the owner allowed before a change of mode.** A change of mode reopens the thread under the
+  profile of the new mode before the next text, which also drops what was allowed for the session
+  (`CODEX-23`). The profiles have names no file can know in advance (`CODEX-20`).
+- **Codex in the working folder before it is trusted.** `codex app-server` runs in an empty folder of
+  its own outside every repository, and the working folder is first named to Codex when a session opens
+  (`CODEX-2`).
+- **A configuration of the repository the owner did not see.** The adapter lists every file Codex reads
+  by itself, every entry of `.codex/config.toml` as an item of its own, and the version of Codex; a
+  change of any of them, or of a file of the repository that a listed command runs, takes the trust away
+  (`CODEX-24`).
 - **Threads that other OS users can read.** Codex writes the threads it keeps under its home folder;
   the adapter starts `codex app-server` so that what it creates is open to the owner only
   (`CODEX-19`).
@@ -57,10 +73,15 @@ protocol of `codex app-server`.
 
 Not protected against:
 
-- **What Codex reads.** Codex reads the working folder ([`ADAPTER-12`](agent-adapters.md)) and the
-  instructions, skills and hooks of the repository there (`CODEX-10`). The service does not yet ask
-  the owner to trust that repository ([ADR-0002](../docs/adr/0002-service-and-thin-clients.md),
-  decision 5): choosing the working folder is that decision for now.
+- **What Codex reads.** Codex reads every file of the owner's OS user but the closed places, in every
+  mode, and the instructions and skills of the repository (`CODEX-10`). It applies the MCP servers, hooks
+  and rules of the repository only when the owner has trusted the project in Codex CLI itself, and then
+  also in Crawdad.
+- **The owner's own configuration of Codex.** Rules and MCP servers the owner set up in Codex CLI act in
+  both modes, outside the limits of the mode; the descriptions of the modes say so.
+- **What the agent leaves for the owner's tools.** In *Work in the folder* the agent may write a git hook
+  outside `.git`, such as in `.husky`, or put into a cache of a build tool what a build of another project
+  runs later. The description of the mode says so.
 - **What Codex sends to OpenAI.** Everything Codex reads may be sent to OpenAI under the owner's own
   agreement with OpenAI.
 - **What Codex keeps of a chat.** A thread of a chat is kept by Codex CLI in the owner's Codex home
@@ -82,7 +103,7 @@ Covers: `CODEX-1`, `CODEX-2`, `CODEX-4`, `CODEX-6`, `ADAPTER-10`, `ADAPTER-12`.
    `codex-adapter-0.1.0.jar` from this repository and copied it into
    `~/.local/share/crawdad/adapters/`.
 2. The owner starts the service with `--agent codex --workdir ~/src/project`.
-3. The service starts one `codex app-server`, and writes an INFO entry that the adapter is `codex`,
+3. The service starts one `codex app-server` in an empty folder of its runtime directory, and writes an INFO entry that the adapter is `codex`,
    from that jar, works in `/home/owner/src/project` and executes configuration found in the
    repository.
 4. A paired client sends *What does this project do?* as the first text of a new chat. The adapter
@@ -100,10 +121,10 @@ sequenceDiagram
     X-->>S: account: apiKey
     Note over C,X: the first text of a new chat
     C->>S: user.message (draft_id)
-    S->>X: thread/start (cwd, read-only, on-request, threadSource)
-    X-->>S: thread.id
+    S->>X: thread/start (cwd, profile of the mode, on-request, threadSource)
+    X-->>S: thread.id, activePermissionProfile
     S-->>C: session.opened
-    S->>X: turn/start (threadId, text, cwd, readOnly, on-request)
+    S->>X: turn/start (threadId, text, cwd, on-request)
     S-->>C: agent.message.start
     X-->>S: item/agentMessage/delta ×n
     S-->>C: agent.message.delta ×n
@@ -203,8 +224,8 @@ Covers: `CODEX-4`, `CODEX-17`, [`ADAPTER-26`](agent-adapters.md), [`SES-9`](sess
    again with `--agent codex --workdir ~/src/project`.
 2. The owner opens the chat and asks *What did I ask you before?*.
 3. The adapter resumes the thread of the chat with `thread/resume`, giving the working folder, the
-   sandbox `read-only` and the policy `on-request` again, and sends the text with `turn/start`, which
-   gives them once more. Codex answers with the context of the chat.
+   profile of the mode of the chat and the policy `on-request` again, and sends the text with
+   `turn/start`, which gives the folder and the policy once more. Codex answers with the context of the chat.
 
 ### S-CODEX-10. A thread open in Codex CLI
 
@@ -218,6 +239,43 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
 4. Had the thread been deleted from Codex's home folder instead, `thread/resume` would be answered
    that no rollout was found; the adapter reports the session as gone, and the service starts a new
    thread with a note that the agent does not remember the messages above.
+
+### S-CODEX-11. Codex works in the folder
+
+Covers: `CODEX-20`, `CODEX-22`, [`SES-28`](sessions.md).
+
+1. The owner trusts the working folder and sets the chat to **Work in the folder**, confirming the
+   warning before a free mode.
+2. The owner asks *Rename the function and run the tests*. Codex changes the files and runs the tests;
+   the tests write into `~/.m2` and the working folder. No request for approval comes.
+3. Codex wants to download a package and to add a line to `AGENTS.md`. Both come to the owner as
+   requests for approval.
+4. Codex tries to read `~/.ssh/id_ed25519`. The command fails, and no request comes.
+
+### S-CODEX-12. A change of mode
+
+Covers: `CODEX-21`, `CODEX-23`, [`SES-29`](sessions.md).
+
+1. The owner allowed a command for the session in **Work in the folder** and sets the chat back to
+   **Ask before changes**.
+2. The owner sends a text. The adapter lets go of the thread, waits until Codex closes it, about a
+   minute, and resumes it under the safe profile; meanwhile the answer has not started. Then the answer
+   runs, and the same command is a request again.
+3. Had the thread not closed within 90 seconds, the text would fail, and the next text would try again.
+   Had Codex CLI held the thread, the chat would be busy and keep its new mode.
+
+### S-CODEX-13. What Codex would read
+
+Covers: `CODEX-24`, [`TRUST-6`](folder-trust.md), [`TRUST-7`](folder-trust.md).
+
+1. The repository has `AGENTS.md`, a skill in `.agents/skills`, and a `.codex/config.toml` with an MCP
+   server that runs `scripts/mcp.sh`, a variable and the key `notify`.
+2. The owner opens the page of trust. It shows, first, the hook of `notify`, the MCP server and the
+   variable, each as an item of its own, then the skill, the instructions, and an item `Codex 0.172.0`.
+3. A later commit changes `scripts/mcp.sh` only. The folder is no longer trusted, and the page shows the
+   MCP server as changed.
+4. A commit replaces `.agents/skills` with a link to a folder elsewhere. The page of trust says that the
+   list cannot be made and names the link; the owner cannot trust the folder until it is gone.
 
 ## Requirements
 
@@ -233,7 +291,11 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
 
 - **CODEX-2.** When the service creates the adapter, the adapter MUST start the `codex` found on the
   `PATH` of the service as `codex app-server`, talking over its standard input and output, in the
-  working folder ([`ADAPTER-12`](agent-adapters.md)). It MUST send `initialize`, then `initialized`,
+  folder `codex` of the runtime directory the service gives ([`ADAPTER-55`](agent-adapters.md)),
+  never in the working folder ([`ADAPTER-40`](agent-adapters.md)). Before it starts the process, it MUST
+  create that folder empty and open to the owner's OS user only, and MUST refuse to start
+  ([`ADAPTER-13`](agent-adapters.md)), naming the folder, when the folder lies inside a repository by
+  the markers of `CODEX-24`. The path of the folder MUST NOT be shown anywhere else. It MUST send `initialize`, then `initialized`,
   then `account/read`. It MUST start one such process for the whole life of the service, and MUST
   stop it when the service stops. The process MUST be started as `CODEX-19` says.
 - **CODEX-3.** The adapter MUST refuse to start ([`ADAPTER-13`](agent-adapters.md)) when no `codex`
@@ -250,28 +312,55 @@ Covers: `CODEX-18`, [`ADAPTER-27`](agent-adapters.md), [`SES-9`](sessions.md).
 
 ### Sessions and texts
 
-- **CODEX-20.** The permission profile of a thread MUST be named `crawdad-default`, extend
-  `:read-only`, and forbid (`deny`) every place the service gives ([`ADAPTER-45`](agent-adapters.md));
-  the adapter MUST report `hides_paths` `true` for itself ([`ADAPTER-46`](agent-adapters.md)). The
-  profile is passed as configuration of the thread, which the configuration of the working folder does
-  not override.
-- **CODEX-21.** When the answer to `thread/start` or `thread/resume` does not name `crawdad-default` as
-  its `activePermissionProfile`, the adapter MUST let go of the thread, and the texts of the session
-  MUST fail ([`MSG-9`](conversation.md)). When `thread/settings/updated` names another profile, or
-  none, during a turn, the adapter MUST stop the answer ([`ADAPTER-47`](agent-adapters.md)).
+- **CODEX-20.** Every thread MUST be given two permission profiles in its `config`, named
+  `crawdad-default-<r>` and `crawdad-folder-<r>`, where `<r>` is a random part of at least 64 bits made
+  anew at every start of the process, and the profile of the mode of its chat as `default_permissions`.
+  Both MUST forbid (`deny`) every place the service gives ([`ADAPTER-45`](agent-adapters.md)) and
+  `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.codex/auth.json`. `crawdad-default-<r>` MUST extend `:read-only`.
+  `crawdad-folder-<r>` MUST extend `:workspace`, set `:slash_tmp` and `:tmpdir` to `read`, set to `read`
+  the files `AGENTS.md`, `AGENTS.override.md` and those of the names of `project_doc_fallback_filenames`
+  in the working folder, and set to `write` `~/.m2`, `~/.cache`, `~/.npm` and `~/.gradle`. The profiles
+  are passed as configuration of the thread, which the configuration of the working folder does not
+  override.
+- **CODEX-21.** When the answer to `thread/start` or `thread/resume` does not name the profile of the
+  mode of its chat as its `activePermissionProfile`, the adapter MUST let go of the thread, and the texts
+  of the session MUST fail ([`MSG-9`](conversation.md)). When `thread/settings/updated` names another
+  profile, or none, during a turn, the adapter MUST stop the answer ([`ADAPTER-47`](agent-adapters.md)).
+  Codex CLI `0.172.0` sends no such notification without the experimental API.
+- **CODEX-22.** The adapter MUST report these modes ([`ADAPTER-30`](agent-adapters.md)), in this order:
+
+  | Id | Label | `unasked` | `decides` | `bounded_by` | `safe` | `hides_paths` | Profile |
+  |---|---|---|---|---|---|---|---|
+  | `ask` | `Ask before changes` | `read_command` | `owner` | `os_sandbox` | `true` | `true` | `crawdad-default-<r>` |
+  | `folder` | `Work in the folder` | `edit`, `read_command`, `change_command`, `outside` | `owner` | `os_sandbox` | `false` | `true` | `crawdad-folder-<r>` |
+
+  The description of both MUST say that rules and MCP servers the owner set up in Codex CLI can run a
+  command outside the limits of the mode; that Codex applies the MCP servers, hooks and rules of the
+  repository only when the owner trusted the project in Codex CLI; that reading outside the working folder
+  is open, and the places of device keys, `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.codex/auth.json` are
+  closed, so that the owner pushes over SSH and signs with GPG outside the agent. The description of
+  `folder` MUST also say that a commit, the network, writing outside the folder but the caches of build
+  tools, and changing `.git`, `.codex`, `.agents`, `.aws` and the files of instructions of the folder ask
+  the owner; and that the owner's own tools may later run what the agent writes into the folder or the
+  caches, such as a git hook outside `.git`.
+- **CODEX-23.** To drop the grants of a session ([`ADAPTER-36`](agent-adapters.md)), the adapter MUST
+  send `thread/unsubscribe`, wait for `thread/closed` of the thread for at most 90 seconds, and resume the
+  thread as `CODEX-17` says with the profile of the mode the chat has now. When the thread does not
+  close in time, or its resumption fails, `dropSessionGrants` MUST throw; when it is busy (`CODEX-18`),
+  the session MUST be reported busy.
 
 - **CODEX-4.** A session MUST be one thread of Codex, started with `thread/start` with the working
-  folder as `cwd`, the permission profile of `CODEX-20` in `config`, `approvalPolicy` `on-request`,
+  folder as `cwd`, the permission profiles of `CODEX-20` in `config`, `approvalPolicy` `on-request`,
   `approvalsReviewer` `user` and `threadSource` `crawdad`, without `sandbox` and without `ephemeral`
   `true`, so that Codex keeps the thread. The
   id of the thread is the external id of the session ([`ADAPTER-23`](agent-adapters.md)).
 - **CODEX-5.** The adapter MUST NOT start or resume a thread, or start a turn, with `approvalPolicy`
-  `never`, with a sandbox other than the profile of `CODEX-20`, or without `approvalsReviewer` `user`. When the
+  `never`, with a sandbox other than a profile of `CODEX-20`, or without `approvalsReviewer` `user`. When the
   answer to `thread/start` or `thread/resume` does not name `user` as its `approvalsReviewer`, as when
   an administrator of Codex CLI requires another, the adapter MUST let go of the thread, and the texts
   of the session MUST fail ([`MSG-9`](conversation.md)).
 - **CODEX-17.** The adapter MUST resume a session with `thread/resume` with the external id as
-  `threadId`, the working folder as `cwd`, the permission profile of `CODEX-20` in `config`,
+  `threadId`, the working folder as `cwd`, the permission profiles of `CODEX-20` in `config`,
   `approvalPolicy` `on-request` and `approvalsReviewer` `user`, without `sandbox`, and MUST send every
   `turn/start`, of a new thread or a resumed one, with the working folder as `cwd`, `approvalPolicy`
   `on-request` and `approvalsReviewer` `user`, without `sandboxPolicy`: Codex CLI `0.172.0` reports no
@@ -385,6 +474,28 @@ link as text, brackets and all ([`MD-8`](markdown.md)). Tables are shown as line
 
 - **CODEX-10.** The adapter MUST report that it executes configuration found in the repository it
   works in ([`ADAPTER-9`](agent-adapters.md)).
+- **CODEX-24.** The adapter MUST list ([`ADAPTER-41`](agent-adapters.md)) what Codex reads in the working
+  folder and in every folder above it up to the root of the project: the nearest folder that holds a
+  marker of the `project_root_markers` of the owner's Codex (`.git` when none is set; a file `.git`
+  counts), or the working folder alone when there is none. The markers and the fallback names of
+  instructions are read with `config/read` without `cwd`. In each folder:
+
+  | Files | Items |
+  |---|---|
+  | `AGENTS.override.md`, else `AGENTS.md`, else the first of the fallback names | one `instructions` |
+  | `.agents/skills/**/SKILL.md`, `.codex/skills/**/SKILL.md` | one `skill` each |
+  | `.codex/config.toml` | one item for each MCP server (`mcp_server`), each variable (`environment`), `notify` (`hook`), and each other key of the top level or table (`settings`) |
+  | `.codex/hooks.json` | one `hook` for each hook |
+  | `.codex/rules/*` | one `rule` for each file |
+  | `.codex/agents/*.toml` | one `settings` for each file |
+
+  The fingerprint of an MCP server or a hook MUST also cover the content of every file inside the
+  repository that its command names. The list MUST also hold one item of the kind `settings` named
+  `Codex <version>`, with the version the running process reports in `initialize`. The adapter MUST throw
+  `RepositoryConfigurationException` ([`ADAPTER-43`](agent-adapters.md)) when one of these paths is a
+  link to a folder, or a link whose target lies outside the repository; when a file is not a regular
+  one; and when the list is not made within 10 seconds. It MUST open files without following a link and
+  without waiting for a writer. A file that cannot be parsed as TOML is listed as one `settings` item.
 
 ## Messages
 
@@ -394,9 +505,9 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Crawdad | `codex app-server` |
 |---|---|
-| the service creates the adapter | `initialize` `{clientInfo}`, `initialized`, `account/read` |
+| the service creates the adapter | in `<runtime directory>/codex`: `initialize` `{clientInfo}` → `userAgent` with the version, `initialized`, `account/read`, `config/read` `{}` → `project_doc_fallback_filenames`, `project_root_markers` |
 | not signed in | `account/read` → `account: null` |
-| a session starts | `thread/start` `{cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` with `config` `{default_permissions: "crawdad-default", permissions: {"crawdad-default": {extends: ":read-only", filesystem: {<place>: "deny", …}}}}` → `thread.id`, the external id, `approvalsReviewer` and `activePermissionProfile` `{id}` |
+| a session starts | `thread/start` `{cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` with `config` `{default_permissions: <profile of the mode>, permissions: {"crawdad-default-<r>": {extends: ":read-only", filesystem: {<place>: "deny", …}}, "crawdad-folder-<r>": {extends: ":workspace", filesystem: {<place>: "deny", ":slash_tmp": "read", ":tmpdir": "read", <file of instructions>: "read", <cache>: "write", …}}}}` → `thread.id`, the external id, `approvalsReviewer` and `activePermissionProfile` `{id}` |
 | a session is resumed | `thread/resume` `{threadId, cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user"}` with the same `config` → `approvalsReviewer` and `activePermissionProfile` `{id}` |
 | the settings of a thread change | `thread/settings/updated` `{threadId, threadSettings: {activePermissionProfile, …}}` (`CODEX-21`) |
 | the session is busy | `thread/resume` → error `thread … already has an active writer` |
@@ -412,6 +523,7 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 | a request for more permissions | `item/permissions/requestApproval` `{threadId, turnId, itemId, cwd, permissions}` → `{permissions, scope}` |
 | the owner stops the answer | `cancel` to an open request, `turn/interrupt` `{threadId, turnId}`; `turn/completed` with the status `interrupted` |
 | the session ends | as a stop, then `thread/unsubscribe` `{threadId}` |
+| the grants of a session are dropped | `thread/unsubscribe` `{threadId}`, `thread/closed` `{threadId}` within 90 s, then as a resumed session (`CODEX-23`) |
 | an older request for approval | `execCommandApproval`, `applyPatchApproval` → `{decision: "denied"}` |
 | any other request of Codex | a JSON-RPC error |
 
@@ -447,3 +559,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `CODEX-2`, `CODEX-20`–`CODEX-24` | The adapter starts `codex app-server` in the working folder, gives every thread one profile `crawdad-default` that forbids only the places of device keys, reports no modes, cannot drop the grants of a session, and lists the working folder as one item. | #136 |

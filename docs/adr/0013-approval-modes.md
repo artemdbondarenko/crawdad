@@ -1,6 +1,6 @@
 # ADR-0013: The owner chooses an approval mode of the agent for each chat
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 1 refined for Codex by [ADR-0023](0023-codex-approval-modes.md)
 - **Date:** 2026-12-18
 - **Refines:** decision 4 of [ADR-0009](0009-approvals-and-tool-events.md), decision 7 of
   [ADR-0012](0012-session-registry.md)
