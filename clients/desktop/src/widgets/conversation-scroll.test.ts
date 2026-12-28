@@ -8,6 +8,7 @@ const yes = (): boolean => true;
 
 /** Plays the connection: the page only listens to it here. */
 class FakeConnection implements ChatConnection {
+  readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   conversation: Conversation = {

@@ -5,6 +5,7 @@ import type {
   ServiceConnection,
   Texts,
 } from "@crawdad/shared";
+import type { PictureTools } from "../pictures/tools";
 import type { Dictation } from "../voice/dictation";
 import type { ButtonGuard } from "./guard";
 
@@ -14,6 +15,7 @@ export type ChatConnection = Pick<
   | "conversation"
   | "subscribe"
   | "send"
+  | "sendWithPictures"
   | "start"
   | "answer"
   | "answerPairing"
@@ -38,6 +40,8 @@ export interface WidgetContext {
   /** Whether the microphone is on, and turning it on and off. */
   readonly dictation: Dictation;
   readonly fetch?: PairFetch | undefined;
+  /** Checks, makes smaller and draws pasted pictures. */
+  readonly pictures: PictureTools;
   /** Holds back buttons that allow, send or stop for a moment (`UI-39`). */
   readonly guard: ButtonGuard;
   /** Loads the page again once the device is paired (`SCREEN-4`). */

@@ -2,6 +2,7 @@ import type { Conversation, Texts } from "@crawdad/shared";
 import { DictatedText } from "../voice/dictated-text";
 import type { Dictation, DictationEnd, DictationState } from "../voice/dictation";
 import { VoiceLine } from "../voice/voice-line";
+import { DraftPictures, pastedFiles } from "./draft-pictures";
 import { declinedElements, questionElements } from "./trust-question";
 import type { ButtonGuard } from "./guard";
 import { iconButton } from "./icons";
@@ -10,7 +11,7 @@ import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from 
 
 /**
  * `composer`: the text field, Send and Stop (`UI-2`, `UI-15`, `UI-18`), the microphone button and the line about the
- * dictation (`VOICE-1`, `VOICE-7`); while the folder is not trusted, the
+ * dictation (`VOICE-1`, `VOICE-7`), the pasted pictures above the field (`PIC-4`); while the folder is not trusted, the
  * question about it above the field (`UI-34`), which is disabled and keeps its text.
  */
 export class ComposerWidget extends Widget {
@@ -21,6 +22,7 @@ export class ComposerWidget extends Widget {
   private readonly voice = this.ownerDocument.createElement("button");
   private readonly dictated = new DictatedText(this.input, () => this.marksChanged());
   private line: VoiceLine | undefined;
+  private pictures: DraftPictures | undefined;
   private dictation: Dictation | undefined;
   /** How the last dictation ended, while the line says it, and the visit it ended in. */
   private end: { readonly how: DictationEnd; readonly visit: number } | undefined;
@@ -39,7 +41,7 @@ export class ComposerWidget extends Widget {
   /** The last text that came back and is in the field again. */
   private returned = 0;
 
-  protected build({ connection, dictation, guard }: WidgetContext): void {
+  protected build({ connection, dictation, guard, pictures: tools }: WidgetContext): void {
     this.connection = connection;
     this.guard = guard;
     this.dictation = dictation;
@@ -79,12 +81,25 @@ export class ComposerWidget extends Widget {
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const text = input.value.trim();
-      // VOICE-11: nothing is sent during a dictation.
-      if (text === "" || dictation.state.phase !== "off" || !connection.send(text)) return;
-      this.empty();
+      this.submit(input.value.trim());
     });
     input.addEventListener("input", () => this.forget());
+
+    const pictures = new DraftPictures(
+      this.ownerDocument,
+      this.texts,
+      tools,
+      () => this.allow(connection.conversation),
+      input,
+    );
+    this.pictures = pictures;
+    // A field that takes no text gets no paste either (PIC-1).
+    input.addEventListener("paste", (event) => {
+      const files = pastedFiles(event.clipboardData);
+      if (!files) return;
+      event.preventDefault();
+      pictures.add(files);
+    });
 
     // UI-18: a plain Enter stays a line break; Ctrl+Enter or Cmd+Enter sends, not while composing.
     input.addEventListener("keydown", (event) => {
@@ -94,12 +109,25 @@ export class ComposerWidget extends Widget {
       form.requestSubmit();
     });
 
-    this.append(this.question, line.element, form);
+    this.append(pictures.element, this.question, line.element, form);
+  }
+
+  private submit(text: string): void {
+    const { connection, dictation, pictures, visit } = this;
+    // VOICE-11: nothing is sent during a dictation.
+    if (!connection || !pictures || dictation?.state.phase !== "off" || pictures.preparing) return;
+    if (pictures.pictures.length === 0) {
+      if (text !== "" && connection.send(text)) this.empty();
+      return;
+    }
+    // The text and the pictures stay in the field until the message is sent (PIC-8).
+    void connection.sendWithPictures(text, pictures.pictures).then((sent) => {
+      if (sent && this.visit === visit) this.empty();
+    });
   }
 
   protected override show(conversation: Conversation): void {
     this.input.disabled = !conversation.canSend;
-    this.allow(conversation);
     this.stop.hidden = !conversation.canStop;
     this.form.hidden = PAIRING_STATES.has(conversation.state);
     // Stop is there without the trust too: an answer under way goes on.
@@ -111,6 +139,7 @@ export class ComposerWidget extends Widget {
       if (!conversation.afterDeleted) {
         this.input.value = "";
         this.dictated.clear();
+        this.pictures?.clear();
       }
       // That the recording was deleted because of this visit is still to be read.
       if (this.end?.visit !== conversation.visit) this.forget();
@@ -121,7 +150,13 @@ export class ComposerWidget extends Widget {
       this.returned = returned.id;
       // What was typed meanwhile stays, after the text that was sent first.
       if (returned.text !== "") this.dictated.prepend(returned.text);
+      if (returned.pictures) this.pictures?.putBack(returned.pictures);
     }
+    if (this.pictures) {
+      this.pictures.setSending(conversation.sendingPictures === true);
+      this.pictures.element.hidden = PAIRING_STATES.has(conversation.state);
+    }
+    this.allow(conversation);
     this.showLine();
     this.showQuestion(conversation);
   }
@@ -129,7 +164,7 @@ export class ComposerWidget extends Widget {
   /** Which of the buttons in the field can be pressed; the one that ends a recording always can (`VOICE-3`). */
   private allow({ canSend }: Conversation): void {
     const off = this.dictation?.state.phase === "off";
-    this.send.disabled = !canSend || !off;
+    this.send.disabled = !canSend || !off || this.pictures?.preparing === true;
     this.voice.disabled = !canSend && off;
   }
 
@@ -186,6 +221,7 @@ export class ComposerWidget extends Widget {
   private empty(): void {
     this.input.value = "";
     this.dictated.clear();
+    this.pictures?.clear();
     this.forget();
   }
 
@@ -236,9 +272,9 @@ const NAMES = {
 /** What the empty field says while it takes no text (`UI-42`). */
 function whyDisabled(
   texts: Texts,
-  { canSend, canStop, entries, state, trust }: Conversation,
+  { canSend, canStop, entries, sendingPictures, state, trust }: Conversation,
 ): string {
-  if (canSend) return "";
+  if (canSend || sendingPictures) return "";
   if (trust !== undefined) return texts.say("composer.answer_question");
   const last = entries.at(-1);
   const answering = last?.kind === "user" || (last?.kind === "agent" && !last.complete);

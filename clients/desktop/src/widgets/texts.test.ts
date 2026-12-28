@@ -27,6 +27,7 @@ function page(
     },
     subscribe: () => () => {},
     start: () => {},
+    sendWithPictures: () => Promise.resolve(true),
     send: yes,
     stop: yes,
     setMode: yes,

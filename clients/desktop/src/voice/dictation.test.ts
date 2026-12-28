@@ -13,6 +13,7 @@ import { Dictation, type DictationState } from "./dictation";
 import { MicrophoneError, type Microphone, type MicrophoneEvents } from "./microphone";
 
 class FakeConnection implements ChatConnection {
+  readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   conversation: Conversation = {

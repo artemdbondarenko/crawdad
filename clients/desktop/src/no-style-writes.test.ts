@@ -21,6 +21,7 @@ function sources(): Array<[string, string]> {
 }
 
 class FakeConnection implements ChatConnection {
+  readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,

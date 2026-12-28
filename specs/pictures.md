@@ -229,4 +229,3 @@ An entry `user` of the [timeline](sessions.md#timeline-entries) with pictures ho
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PIC-1`–`PIC-6`, `PIC-8` | The client ignores a pasted picture. | #305 |

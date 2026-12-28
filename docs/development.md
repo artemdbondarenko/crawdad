@@ -143,7 +143,8 @@ wrong arguments exit with 2 ([specs/owner-commands.md](../specs/owner-commands.m
 
 - Data: `$XDG_DATA_HOME/crawdad/` (by default `~/.local/share/crawdad/`): `devices.json` with the
   paired devices (only a hash of each key), `sessions.json` with the list of chats, `timelines/` with
-  their conversations and a `.draft` for each answer under way, `new-chat-modes.json`,
+  their conversations and a `.draft` for each answer under way, `pictures/` with the pictures of the
+  chats and, in `new/`, those that wait for their message, `new-chat-modes.json`,
   `folder-trust.json`, `tls/` with the service's own root, and `speech/` with the engine and the model
   of voice input.
 - Control socket: `$XDG_RUNTIME_DIR/crawdad/control.sock`, next to the instance lock `crawdad.lock`.

@@ -35,6 +35,7 @@ const FULL: Mode = {
 
 /** Plays the connection and records what the page asks of it. */
 class FakeConnection implements ChatConnection {
+  readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,

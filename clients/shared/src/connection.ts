@@ -1,5 +1,7 @@
 import { ChatRegistry, type CompareTitles } from "./chats";
 import { isTooLong } from "./markdown";
+import { sendPicture, type MessagePicture, type PictureFailure } from "./pictures";
+import { randomId } from "./random-id";
 import type {
   AgentApprovalRequest,
   AgentTool,
@@ -174,7 +176,8 @@ export type ConversationEntry =
 
 /** A picture of a message of the owner: where it is on the service, and its size in pixels (`PIC-7`). */
 export interface ShownPicture {
-  address: string;
+  /** Absent while the message is on its way: the chat has the picture once the service has taken the message. */
+  address?: string;
   width: number;
   height: number;
 }
@@ -193,7 +196,17 @@ export interface ServiceError {
  * What went wrong without an answer of the service: the connection went before the first text of a new chat was
  * answered, or a message could not be read.
  */
-export type ClientProblem = "first_text_lost" | "unreadable_message";
+export type ClientProblem =
+  | "first_text_lost"
+  | "unreadable_message"
+  /** A picture was not taken, so nothing was sent (`PIC-8`). */
+  | `picture_${PictureFailure}`
+  /** The connection went while the pictures were being sent. */
+  | "pictures_interrupted"
+  /** The chat could not take the message any more once its pictures were sent. */
+  | "pictures_too_late"
+  /** The connection went before the answer, and the message is not in the timeline. */
+  | "message_lost";
 
 /** A change of the mode, by its label, and who made it (`UI-33`). */
 export type ModeNotice =
@@ -279,7 +292,9 @@ export interface Conversation {
   /** There while the owner does not trust the folder; no text can be sent then (`UI-34`). */
   trust?: TrustQuestion;
   /** The last text the service gave back, such as when the trust was lost; `id` tells two of them apart. */
-  returned?: { id: number; text: string };
+  returned?: { id: number; text: string; pictures?: readonly MessagePicture[] };
+  /** The pictures of a message are being sent (`PIC-6`); what is in the field stays there until the message is sent. */
+  sendingPictures?: true;
   /** The chat that was shown was deleted, and this empty one is in its place: what was typed stays (`UI-65`). */
   afterDeleted?: true;
   /** The timeline goes on above the first entry; `loadOlder()` brings the next page (`UI-25`). */
@@ -342,6 +357,14 @@ const LIST_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   "chat_not_deleted",
 ]);
 
+/** A message of this client that the service has not taken yet. */
+interface SentMessage {
+  text: string;
+  pictures: readonly MessagePicture[];
+  /** The ids the pictures were sent with, in the same order. */
+  ids: readonly string[];
+}
+
 /** What the client knows of the chat it shows. */
 class ChatView {
   /** Undefined while the chat is empty (`UI-23`). */
@@ -361,8 +384,15 @@ class ChatView {
   before: string | null = null;
   entries: ConversationEntry[] = [];
   waitingForAnswer = false;
-  /** A text of this client that no answer has started for yet. */
-  unanswered: string | undefined;
+  /** A message of this client that no answer has started for yet. */
+  unanswered: SentMessage | undefined;
+  /** Stops the sending of pictures that is under way. */
+  sending: AbortController | undefined;
+  /**
+   * What the connection took with it: a message with pictures, which is in the timeline or comes back to the owner
+   * (`PIC-8`), or the sending of pictures.
+   */
+  lost: SentMessage | "sending" | undefined;
   /** The service may put a note before the next answer, as after the chat was opened again. */
   mayGetNote = false;
   modeId: string | undefined;
@@ -371,7 +401,7 @@ class ChatView {
   /** The mode of the option the owner chose in a request: the answer goes on in it (`SES-33`). */
   chosenModeId: string | undefined;
   /** A change of the mode the service has not confirmed; `refused` once an `error` came instead. */
-  modeRequest: { id: string; refused: boolean } | undefined;
+  modeRequest: { id: string; refused: boolean; code?: ErrorCode | undefined } | undefined;
   returned: Conversation["returned"];
   /** It is in the place of a chat that was deleted. */
   afterDeleted = false;
@@ -457,6 +487,7 @@ export class ServiceConnection {
         this.state === "connected" &&
         !this.chat.opening &&
         !this.chat.waitingForAnswer &&
+        !this.chat.sending &&
         !this.changingMode &&
         this.question === undefined,
       canStop: this.state === "connected" && this.chat.waitingForAnswer && this.agentCanStop,
@@ -470,6 +501,7 @@ export class ServiceConnection {
       };
     }
     if (this.chat.returned) conversation.returned = this.chat.returned;
+    if (this.chat.sending) conversation.sendingPictures = true;
     if (this.chat.afterDeleted) conversation.afterDeleted = true;
     if (this.markdownVersion !== undefined) conversation.markdownVersion = this.markdownVersion;
     if (this.pairingRequest) conversation.pairingRequest = { ...this.pairingRequest };
@@ -574,12 +606,16 @@ export class ServiceConnection {
   newChat(): boolean {
     const other = this.chat.sessionId !== undefined || this.chat.entries.length > 0;
     if (other) this.leaveChat();
-    else this.visit++;
+    else {
+      this.stopSending();
+      this.visit++;
+    }
     this.changed();
     return other;
   }
 
   private leaveChat(): void {
+    this.stopSending();
     const { sessionId, draftId } = this.chat;
     if (sessionId !== undefined && this.state === "connected") this.closeChat(sessionId);
     if (draftId !== undefined) this.leftDrafts.add(draftId);
@@ -615,7 +651,48 @@ export class ServiceConnection {
 
   /** Sends `text` to the agent; false, and nothing sent, when the conversation cannot take it now. */
   send(text: string): boolean {
+    return this.sendMessage({ text, pictures: [], ids: [] });
+  }
+
+  /**
+   * Sends the pictures one after another, then the message with them (`PIC-6`). False when the message was not sent:
+   * the conversation says why, unless the owner has gone to another chat. Nothing is taken from the owner before.
+   */
+  async sendWithPictures(text: string, pictures: readonly MessagePicture[]): Promise<boolean> {
     if (!this.conversation.canSend) return false;
+    const { chat } = this;
+    const sending = new AbortController();
+    chat.sending = sending;
+    this.changed();
+    const ids: string[] = [];
+    let failure: PictureFailure | undefined;
+    for (const { blob } of pictures) {
+      const id = randomId();
+      failure = await sendPicture(id, blob, this.fetchDevice, sending.signal);
+      if (chat.sending !== sending) return false;
+      if (failure) break;
+      ids.push(id);
+    }
+    chat.sending = undefined;
+    if (failure) chat.entries.push({ kind: "error", problem: `picture_${failure}` });
+    else if (this.sendMessage({ text, pictures, ids })) return true;
+    // The question about the folder says by itself why nothing can be sent.
+    else if (!this.question) chat.entries.push({ kind: "error", problem: "pictures_too_late" });
+    this.changed();
+    return false;
+  }
+
+  /** The pictures that are not sent yet stay with the owner. */
+  private stopSending(): boolean {
+    const { sending } = this.chat;
+    this.chat.sending = undefined;
+    sending?.abort();
+    return sending !== undefined;
+  }
+
+  private sendMessage(sent: SentMessage): boolean {
+    if (!this.conversation.canSend) return false;
+    const { text, ids } = sent;
     const { sessionId } = this.chat;
     const modeId = sessionId === undefined ? this.newChatModeId : this.chat.modeId;
     if (modeId === undefined) return false;
@@ -628,10 +705,12 @@ export class ServiceConnection {
     } else {
       message = { type: "user.message", session_id: sessionId, text, mode_id: modeId };
     }
+    const [first, ...others] = ids;
+    if (first !== undefined) message.pictures = [first, ...others];
     this.chat.answerModeId = modeId;
     this.socket?.send(JSON.stringify(message));
-    this.chat.entries.push({ kind: "user", text });
-    this.chat.unanswered = text;
+    this.chat.entries.push(sentEntry(sent));
+    this.chat.unanswered = sent;
     this.chat.waitingForAnswer = true;
     this.changed();
     return true;
@@ -816,9 +895,17 @@ export class ServiceConnection {
     // Its wait is not told to the next connection (MSG-22); one that is over stays to be read.
     if (this.pairingRequest && this.pairingRequest.state !== "closed")
       this.pairingRequest = undefined;
+    const withPictures = this.chat.unanswered?.pictures.length ? this.chat.unanswered : undefined;
+    const interrupted = this.stopSending();
     if (this.chat.draftId !== undefined) {
+      // No chat to look the message up in.
+      if (withPictures) this.takeBackText();
       this.chat.entries.push({ kind: "error", problem: "first_text_lost" });
       this.chat.draftId = undefined;
+    } else if (this.chat.sessionId === undefined) {
+      if (interrupted) this.chat.entries.push({ kind: "error", problem: "pictures_interrupted" });
+    } else if (interrupted || withPictures) {
+      this.chat.lost = withPictures ?? "sending";
     }
     this.leftDrafts.clear();
     this.deletions.clear();
@@ -914,7 +1001,7 @@ export class ServiceConnection {
         this.trustChanged(message.trusted);
         break;
       case "agent.message.start":
-        this.chat.unanswered = undefined;
+        this.messageTaken();
         this.chat.waitingForAnswer = true;
         this.agentEntry(message.message_id);
         break;
@@ -1013,6 +1100,7 @@ export class ServiceConnection {
             this.chat.unconfirmed = false;
             this.chat.opening = false;
             this.chat.pagesAsked = [];
+            this.findLost();
           }
         }
         if (!ofNoChat && this.question && this.takeBackText()) break;
@@ -1022,10 +1110,11 @@ export class ServiceConnection {
         if (this.chat.modeRequest && !this.chat.modeRequest.refused && this.chat.waitingForAnswer) {
           // Taken as the answer to the change of the mode; modeChanged() tells when it was not.
           this.chat.modeRequest.refused = true;
+          this.chat.modeRequest.code = message.code;
           break;
         }
         this.chat.modeRequest = undefined;
-        this.answerFailed();
+        this.answerFailed(message.code);
         break;
       }
       default:
@@ -1060,6 +1149,7 @@ export class ServiceConnection {
   /** An empty chat takes the place of the one that is shown and is not there any more. */
   private leaveDeleted(sessionId: string): void {
     this.opens = this.opens.filter((open) => open.sessionId !== sessionId);
+    this.stopSending();
     this.takeBackText();
     const { returned } = this.chat;
     this.chat = new ChatView();
@@ -1159,10 +1249,34 @@ export class ServiceConnection {
       this.askForPage(page.before);
       return;
     }
+    if (this.lostIsAbove()) {
+      this.askForPage(this.chat.before ?? undefined);
+      return;
+    }
     this.chat.opening = false;
-    if (this.chat.unanswered !== undefined)
-      this.chat.entries.push({ kind: "user", text: this.chat.unanswered });
+    if (this.chat.unanswered !== undefined) this.chat.entries.push(sentEntry(this.chat.unanswered));
+    this.findLost();
     if (this.beginningMissing) this.askForPage(this.chat.before ?? undefined);
+  }
+
+  /** Whether the message the connection took with it may be in a page that is not here: its answer may be long. */
+  private lostIsAbove(): boolean {
+    const { lost, before, timeline } = this.chat;
+    if (typeof lost !== "object" || before === null) return false;
+    return !timeline.some(({ entry }) => entry === "user");
+  }
+
+  /** Tells the owner what became of what the connection took with it, and gives it back when the chat does not have it. */
+  private findLost(): void {
+    const { lost, timeline } = this.chat;
+    if (lost === undefined) return;
+    if (lost === "sending") {
+      this.chat.entries.push({ kind: "error", problem: "pictures_interrupted" });
+    } else if (!timeline.some((entry) => entry.entry === "user" && holds(entry, lost))) {
+      this.giveBack(lost);
+      this.chat.entries.push({ kind: "error", problem: "message_lost" });
+    }
+    this.chat.lost = undefined;
   }
 
   /**
@@ -1210,7 +1324,7 @@ export class ServiceConnection {
       read ||= this.chat.unanswered === undefined || this.chat.mayGetNote;
       this.chat.mayGetNote = false;
       if (!this.chat.waitingForAnswer) this.chat.answerModeId = summary.mode_id;
-      this.chat.unanswered = undefined;
+      this.messageTaken();
       this.chat.waitingForAnswer = true;
     } else if (!answering && this.chat.unanswered === undefined) {
       // Over without a word to this client, such as when it failed for another one.
@@ -1304,13 +1418,36 @@ export class ServiceConnection {
 
   /** The text that the service did not take goes back to the owner (`UI-26`, `UI-34`). */
   private takeBackText(): boolean {
-    const last = this.chat.entries.at(-1);
-    if (this.chat.unanswered === undefined || last?.kind !== "user") return false;
-    this.chat.entries.pop();
-    this.chat.returned = { id: ++this.returnedTexts, text: last.text };
+    const { unanswered, lost } = this.chat;
+    // It is not known what became of it, and there is no timeline any more to see.
+    if (unanswered === undefined && typeof lost === "object") this.giveBack(lost);
+    const at = this.chat.entries.findLastIndex(({ kind }) => kind === "user");
+    if (unanswered === undefined || at < 0) return false;
+    this.chat.entries.splice(at, 1);
+    this.giveBack(unanswered);
     this.chat.unanswered = undefined;
     this.chat.waitingForAnswer = false;
     return true;
+  }
+
+  private giveBack({ text, pictures }: SentMessage): void {
+    this.chat.returned = { id: ++this.returnedTexts, text };
+    if (pictures.length > 0) this.chat.returned.pictures = pictures;
+  }
+
+  /** The service has put the message into the chat, so its pictures are there too (`PIC-13`). */
+  private messageTaken(): void {
+    const { unanswered, sessionId, entries } = this.chat;
+    this.chat.unanswered = undefined;
+    if (!unanswered || unanswered.ids.length === 0 || sessionId === undefined) return;
+    const at = entries.findLastIndex(({ kind }) => kind === "user");
+    const last = entries[at];
+    if (last?.kind !== "user" || !last.pictures) return;
+    const pictures = last.pictures.map((picture, index) => ({
+      ...picture,
+      address: addressOf(sessionId, unanswered.ids[index] ?? ""),
+    }));
+    entries[at] = { ...last, pictures };
   }
 
   private modeChanged(modeId: string): void {
@@ -1320,14 +1457,16 @@ export class ServiceConnection {
       this.chat.chosenModeId = undefined;
     }
     if (this.chat.modeRequest?.id !== modeId) return;
-    const { refused } = this.chat.modeRequest;
+    const { refused, code } = this.chat.modeRequest;
     this.chat.modeRequest = undefined;
     // The service did change the mode, so the error that came before was about the answer.
-    if (refused) this.answerFailed();
+    if (refused) this.answerFailed(code);
   }
 
   /** The answer failed (`MSG-9`): nothing can answer its requests any more. */
-  private answerFailed(): void {
+  private answerFailed(code: ErrorCode | undefined): void {
+    // The agent has not got it, so the owner does not have to paste the pictures again (`PIC-8`).
+    if (this.chat.unanswered?.pictures.length && code !== "agent_failed") this.takeBackText();
     if (this.chat.waitingForAnswer) {
       for (const entry of this.chat.entries) {
         if (entry.kind === "agent" && !entry.complete) closeRequests(entry);
@@ -1408,13 +1547,28 @@ function agentEntryIn(entries: ConversationEntry[], id: string): AgentEntry {
   return created;
 }
 
+function addressOf(sessionId: string, id: string): string {
+  return `/pictures/${sessionId}/${id}`;
+}
+
+/** Whether the entry is of this message; its pictures tell, whose ids nobody else has. */
+function holds({ pictures }: Extract<TimelineEntry, { entry: "user" }>, { ids }: SentMessage) {
+  return pictures?.some(({ id }) => id === ids[0]) ?? false;
+}
+
+/** The entry of a message that is on its way to the service. */
+function sentEntry({ text, pictures }: SentMessage): ConversationEntry {
+  if (pictures.length === 0) return { kind: "user", text };
+  return { kind: "user", text, pictures: pictures.map(({ width, height }) => ({ width, height })) };
+}
+
 function ownerEntry(
   sessionId: string,
   { text, pictures, unseen }: Extract<TimelineEntry, { entry: "user" }>,
 ): ConversationEntry {
   if (!pictures) return { kind: "user", text };
   const shown = pictures.map(({ id, width, height }) => ({
-    address: `/pictures/${sessionId}/${id}`,
+    address: addressOf(sessionId, id),
     width,
     height,
   }));

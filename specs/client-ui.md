@@ -119,7 +119,7 @@ Covers: `PAGE-3`.
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
   | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner ([`PIC-7`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
   | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
-  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
+  | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); above the field, the pasted pictures ([`PIC-4`](pictures.md)) and the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
   What a widget builds inside itself is its own business, except for the hooks it lists.
@@ -225,6 +225,10 @@ Covers: `PAGE-3`.
   | `data-role="chat-listening"` | the microphone in the row of a chat | — |
   | `data-role="voice"`, `data-voice-state` | the microphone button in the message field | `off`, `starting`, `waiting`, `recording`, `recognizing` |
   | `data-role="voice-cancel"` | the button that cancels a recording | — |
+  | `data-role="draft-pictures"` | the pictures of the message that is being written, above the field ([`PIC-4`](pictures.md)) | — |
+  | `data-role="draft-picture"`, `"draft-picture-remove"` | the button with one of them that opens it, the one that takes it out | — |
+  | `data-role="draft-picture-reduced"` | the line that the picture was made smaller ([`PIC-5`](pictures.md)) | — |
+  | `data-role="draft-pictures-line"`, `data-refused` | the line about these pictures | present while it says why one was not taken |
   | `data-role="voice-status"`, `data-voice-kind` | the line at the field about the recording | `waiting`, `recording`, `warning`, `recognizing`, `check`, `error` |
   | `data-role="dictated"` | the text under the field that is highlighted | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
