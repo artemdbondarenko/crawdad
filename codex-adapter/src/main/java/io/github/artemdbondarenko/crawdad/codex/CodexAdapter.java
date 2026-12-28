@@ -4,12 +4,12 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
+import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -30,6 +30,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -85,6 +87,7 @@ final class CodexAdapter implements AgentAdapter {
     /** The files of instructions Codex reads in a folder besides the fallback names of the owner ({@code CODEX-20}). */
     private static final List<String> INSTRUCTIONS = List.of("AGENTS.md", "AGENTS.override.md");
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Pattern USER_AGENT = Pattern.compile("[^/\\s]+/([0-9A-Za-z.+-]+)");
 
     static final String SIGN_IN = "printenv OPENAI_API_KEY | codex login --with-api-key";
 
@@ -192,6 +195,10 @@ final class CodexAdapter implements AgentAdapter {
     private final String folderProfile;
     /** The fallback names of files of instructions the owner's Codex reads, from {@code config/read} at start. */
     private List<String> fallbackNames = List.of();
+    /** The markers of the root of a project the owner's Codex looks for, from {@code config/read} at start. */
+    private List<String> rootMarkers = List.of();
+    /** The version of the running Codex, from {@code initialize} ({@code CODEX-24}). */
+    private String codexVersion = "unknown";
     private AppServer server;
     private Thread stopOnExit;
 
@@ -253,7 +260,8 @@ final class CodexAdapter implements AgentAdapter {
                     .put("version", version());
             ObjectNode initialize = AppServer.JSON.createObjectNode();
             initialize.set("clientInfo", clientInfo);
-            await(server.request("initialize", initialize), timeout, "initialize");
+            JsonNode initialized = await(server.request("initialize", initialize), timeout, "initialize");
+            adapter.codexVersion = codexVersion(initialized.path("userAgent").asString(""));
             server.notify("initialized");
             JsonNode account = await(server.request("account/read", AppServer.JSON.createObjectNode()), timeout,
                     "account/read");
@@ -271,6 +279,14 @@ final class CodexAdapter implements AgentAdapter {
                 }
             });
             adapter.fallbackNames = List.copyOf(names);
+            List<String> markers = new ArrayList<>();
+            config.path("config").path("project_root_markers").forEach(marker -> {
+                String value = marker.asString("");
+                if (!value.isEmpty() && !value.contains("/") && !value.equals(".") && !value.equals("..")) {
+                    markers.add(value);
+                }
+            });
+            adapter.rootMarkers = List.copyOf(markers);
         } catch (AdapterStartException e) {
             server.close();
             throw e;
@@ -296,6 +312,15 @@ final class CodexAdapter implements AgentAdapter {
             Thread.currentThread().interrupt();
             throw new AdapterStartException("Interrupted while Codex CLI started", e);
         }
+    }
+
+    /**
+     * The version in the {@code userAgent} Codex answers {@code initialize} with, such as {@code 0.180.0} in
+     * {@code crawdad/0.180.0 (Ubuntu 26.10.0; x86_64) …}; {@code unknown} when it says none.
+     */
+    static String codexVersion(String userAgent) {
+        Matcher version = USER_AGENT.matcher(userAgent);
+        return version.lookingAt() ? version.group(1) : "unknown";
     }
 
     private static String version() {
@@ -906,14 +931,13 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * A stand-in for the list of {@code ADAPTER-41}: the working folder as one item that is not checked, always the
-     * same. An empty list would tell the owner that Codex reads nothing there.
+     * What Codex reads by itself from the repository of the working folder, and the version of Codex, read anew at
+     * every call ({@code CODEX-24}).
      */
     @Override
-    public List<ConfigurationItem> repositoryConfiguration() {
-        // TODO GH-136: list what Codex reads, with fingerprints that change with it.
-        return List.of(new ConfigurationItem(".", ConfigurationItem.Kind.SETTINGS, null,
-                ConfigurationItem.fingerprintOf("not listed".getBytes(StandardCharsets.UTF_8)), null, false, null));
+    public List<ConfigurationItem> repositoryConfiguration() throws RepositoryConfigurationException {
+        return RepositoryConfiguration.list(workingDirectory, rootMarkers, fallbackNames, codexVersion,
+                RepositoryConfiguration.TIME);
     }
 
     /**

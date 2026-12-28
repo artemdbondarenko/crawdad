@@ -559,4 +559,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-20`–`CODEX-24` | The adapter gives every thread the safe profile as `default_permissions` whatever the mode of its chat, reports no modes, cannot drop the grants of a session, and lists the working folder as one item. | #136 |
+| `CODEX-20`–`CODEX-23` | The adapter gives every thread the safe profile as `default_permissions` whatever the mode of its chat, reports no modes, and cannot drop the grants of a session. | #136 |
