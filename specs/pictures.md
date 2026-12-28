@@ -42,7 +42,7 @@ Not protected against:
 Covers: `PIC-1`, `PIC-2`, `PIC-4`–`PIC-6`, `PIC-9`, `PIC-13`, `PIC-15`, `PIC-19`, `FAKE-13`.
 
 1. A client is connected to the fake agent and shows a chat. The owner types `The button moved` and pastes a
-   screenshot. Its thumbnail appears above the field.
+   screenshot. Its thumbnail appears in the field, above the text.
 2. The owner opens the thumbnail, sees the whole screenshot, closes it and presses **Send**.
 3. The text with the picture under it appears in the chat. The agent answers with the text and the type and size of
    the picture.
@@ -113,9 +113,10 @@ Covers: `PIC-10`, `PIC-12`–`PIC-14`.
   formats it takes. What is in the field MUST stay.
 - **PIC-3.** Before it decodes a picture, the client MUST read its size in pixels from the start of the file, and
   MUST refuse one above the limit for decoding (`PIC-18`) or whose size it cannot read, and say so.
-- **PIC-4.** The pictures of a message that is not sent yet MUST be shown as a row of thumbnails above the field. Each
-  one MUST have a button that takes it out and MUST open to the whole picture, exactly as it will be sent. This MUST
-  work with the mouse, touch and the keyboard, and Esc closes the whole picture.
+- **PIC-4.** The pictures of a message that is not sent yet MUST be shown as thumbnails inside the frame of the
+  message field, above its text, so that the owner sees one message that is still to be sent. Each one MUST have a
+  button that takes it out and MUST open to the whole picture, exactly as it will be sent. This MUST work with the
+  mouse, touch and the keyboard, and Esc closes the whole picture.
 - **PIC-5.** A picture above the limit of the side or of the bytes (`PIC-18`) MUST be made smaller by the client, with
   its proportions kept, and its thumbnail MUST say so, with the new size. Any other picture MUST be sent as the
   bytes that were pasted. The client MUST check a picture it made smaller against what it was made from, and MUST

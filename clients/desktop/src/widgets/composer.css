@@ -1,41 +1,47 @@
 /*
- * The message field with its buttons inside, at the lower right. Like every widget it takes its values from the
+ * The message field: one frame with the pictures of the message, its text and the buttons at the lower right. Like every widget it takes its values from the
  * tokens of base (STYLE-3). Where the field stands on the page is the layout's.
  */
 [data-role="chat"] {
   display: grid;
+  grid-template: auto auto / minmax(0, 1fr);
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-surface);
 }
 
-/* The field and the buttons share one cell, so that neither needs to know where the other is. */
+/* The text and the buttons share one cell, so that neither needs to know where the other is. */
 [data-role="chat"] > * {
+  grid-area: 2 / 1;
+}
+
+/* PIC-4: what is in the frame is sent together, so the frame shows the focus, not the text alone. */
+[data-role="chat"] > [data-role="draft-pictures"] {
   grid-area: 1 / 1;
+}
+
+[data-role="chat"]:has(> textarea:focus-visible) {
+  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+  outline-offset: var(--cd-border-width);
 }
 
 /* It grows with its text between the two numbers of lines, then scrolls. */
 [data-role="chat"] textarea {
   width: 100%;
-  min-height: calc(
-    var(--cd-field-lines-min) * 1lh + var(--cd-space) * 2 + var(--cd-border-width) * 2
-  );
-  max-height: calc(
-    var(--cd-field-lines-max) * 1lh + var(--cd-space) * 2 + var(--cd-border-width) * 2
-  );
+  min-height: calc(var(--cd-field-lines-min) * 1lh + var(--cd-space) * 2);
+  max-height: calc(var(--cd-field-lines-max) * 1lh + var(--cd-space) * 2);
   field-sizing: content;
   resize: none;
   overflow-wrap: anywhere;
-  border: var(--cd-border-width) solid var(--cd-color-border);
-  border-radius: var(--cd-radius);
+  border: 0;
+  outline: none;
   padding: var(--cd-space);
   padding-right: calc(var(--cd-space) * 10);
-  background: var(--cd-color-surface);
+  background: transparent;
   color: var(--cd-color-fg);
 }
 
-[data-role="chat"] textarea:focus-visible {
-  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
-}
-
-[data-role="chat"] button {
+[data-role="chat"] > button {
   display: grid;
   place-items: center;
   align-self: end;
@@ -50,11 +56,11 @@
   color: var(--cd-color-bg);
 }
 
-[data-role="chat"] button:disabled {
+[data-role="chat"] > button:disabled {
   opacity: 0.5;
 }
 
-[data-role="chat"] button svg {
+[data-role="chat"] > button svg {
   width: 1lh;
   height: 1lh;
 }
@@ -126,13 +132,15 @@
   margin-left: auto;
 }
 
-/* PIC-4: the pictures of the message that is being written, in a row above the field. */
+/* PIC-4: the pictures of the message that is being written, above its text. Many of them scroll (UIPKG-9). */
 [data-role="draft-pictures"] > ul {
   display: flex;
   flex-wrap: wrap;
   gap: var(--cd-space);
-  margin: 0 0 var(--cd-space);
-  padding: 0;
+  max-height: 25dvh;
+  overflow-y: auto;
+  margin: 0 0 calc(var(--cd-space) / 2);
+  padding: var(--cd-space) var(--cd-space) 0;
   list-style: none;
 }
 
@@ -142,7 +150,7 @@
 
 [data-role="draft-pictures"] li {
   position: relative;
-  max-width: 9rem;
+  max-width: 7rem;
 }
 
 [data-role="draft-picture"] {
@@ -188,7 +196,7 @@
 }
 
 [data-role="draft-pictures-line"]:not(:empty) {
-  margin-bottom: var(--cd-space);
+  margin: var(--cd-space) var(--cd-space) 0;
 }
 
 [data-role="draft-pictures-line"] span {

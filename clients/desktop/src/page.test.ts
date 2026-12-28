@@ -1228,7 +1228,7 @@ describe("tool calls, requests and Stop", () => {
     expect(rule).toContain("field-sizing: content");
     expect(rule).toMatch(/min-height:[^;]*--cd-field-lines-min/);
     expect(rule).toMatch(/max-height:[^;]*--cd-field-lines-max/);
-    expect(ruleFor('[data-role="chat"] > *')).toContain("grid-area: 1 / 1");
+    expect(ruleFor('[data-role="chat"] > *')).toContain("grid-area: 2 / 1");
   });
 
   it("S-MSG-7, UI-15: marks a stopped answer as Stopped, not as arriving", () => {

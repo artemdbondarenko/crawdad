@@ -11,7 +11,7 @@ interface Draft {
   readonly remove: HTMLButtonElement;
 }
 
-/** The pictures of the message that is being written, above the field (`PIC-4`), and a line about them. */
+/** The pictures of the message that is being written, above its text (`PIC-4`), and a line about them. */
 export class DraftPictures {
   readonly element: HTMLElement;
   private readonly list: HTMLUListElement;

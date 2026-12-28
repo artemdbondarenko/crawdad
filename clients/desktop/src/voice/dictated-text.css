@@ -14,11 +14,8 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border: var(--cd-border-width) solid transparent;
-  border-radius: var(--cd-radius);
   padding: var(--cd-space);
   padding-right: calc(var(--cd-space) * 10);
-  background: var(--cd-color-surface);
   color: transparent;
 }
 
@@ -26,9 +23,4 @@
   border-radius: var(--cd-radius);
   background: var(--cd-color-dictated-bg);
   color: transparent;
-}
-
-/* The field shows what is under it only while there is something. */
-[data-role="chat"]:has(> [data-role="dictated"]:not([hidden])) textarea {
-  background: transparent;
 }

@@ -11,7 +11,7 @@ import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from 
 
 /**
  * `composer`: the text field, Send and Stop (`UI-2`, `UI-15`, `UI-18`), the microphone button and the line about the
- * dictation (`VOICE-1`, `VOICE-7`), the pasted pictures above the field (`PIC-4`); while the folder is not trusted, the
+ * dictation (`VOICE-1`, `VOICE-7`), the pasted pictures above the text in the same frame (`PIC-4`); while the folder is not trusted, the
  * question about it above the field (`UI-34`), which is disabled and keeps its text.
  */
 export class ComposerWidget extends Widget {
@@ -109,7 +109,13 @@ export class ComposerWidget extends Widget {
       form.requestSubmit();
     });
 
-    this.append(pictures.element, this.question, line.element, form);
+    form.prepend(pictures.element);
+    // The free place beside the pictures belongs to the field too.
+    pictures.element.addEventListener("click", ({ target }) => {
+      if (!(target as Element).closest("button, dialog, p")) input.focus({ preventScroll: true });
+    });
+
+    this.append(this.question, line.element, form);
   }
 
   private submit(text: string): void {
@@ -152,10 +158,7 @@ export class ComposerWidget extends Widget {
       if (returned.text !== "") this.dictated.prepend(returned.text);
       if (returned.pictures) this.pictures?.putBack(returned.pictures);
     }
-    if (this.pictures) {
-      this.pictures.setSending(conversation.sendingPictures === true);
-      this.pictures.element.hidden = PAIRING_STATES.has(conversation.state);
-    }
+    this.pictures?.setSending(conversation.sendingPictures === true);
     this.allow(conversation);
     this.showLine();
     this.showQuestion(conversation);

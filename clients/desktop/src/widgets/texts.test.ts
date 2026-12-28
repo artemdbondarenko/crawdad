@@ -70,7 +70,7 @@ describe("the language of the page", () => {
     expect(said(root, "new-chat")).toBe("⟦New chat⟧");
     expect(said(root, "chat-name")).toBe("⟦New chat⟧");
     expect(root.querySelector("textarea")?.getAttribute("aria-label")).toBe("⟦Message⟧");
-    const buttons = [...root.querySelectorAll('[data-role="chat"] button')];
+    const buttons = [...root.querySelectorAll('[data-role="chat"] > button')];
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
       "⟦Dictate⟧",
       "⟦Send⟧",
