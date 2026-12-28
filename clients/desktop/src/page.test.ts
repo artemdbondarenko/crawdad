@@ -742,13 +742,15 @@ describe("the page with the built-in layout", () => {
     ]);
   });
 
-  it("UI-19: gives each kind of entry a border of its own in the style sheet", () => {
-    const borders = ["user", "agent", "notice", "error"].map(
+  it("UI-19: distinguishes quotes from ordinary replies", () => {
+    const borders = ["user", "notice", "error"].map(
       (kind) => ruleFor(`li[data-kind="${kind}"]`).match(/border(-left)?:\s*([^;]+);/)?.[2],
     );
 
     expect(borders.every((border) => border !== undefined)).toBe(true);
-    expect(new Set(borders).size).toBe(4);
+    expect(new Set(borders).size).toBe(3);
+    expect(ruleFor('li[data-kind="agent"]')).toContain("border-left: none");
+    expect(ruleFor('li[data-kind="agent"] blockquote')).toContain("border-left: calc(");
   });
 
   it("S-UI-3 step 5, UI-19: keeps an answer that imitates other entries one Agent entry", () => {

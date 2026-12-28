@@ -149,7 +149,7 @@ The rules are in [Voice input](specs/voice-input.md).
 
 ## Your chats
 
-In the default chat, your messages appear on the right and replies have a border on the left.
+In the default chat, your messages appear on the right. A vertical line marks a quote within a reply.
 Only notices and errors carry a label.
 
 Crawdad keeps every chat with the agent on the computer where its service runs. The list of chats, and

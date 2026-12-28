@@ -37,7 +37,7 @@ about as text (`UI-11`), and says when what it shows was cut (`MSG-16`), so the 
 more than they see. For the same reason the client shows all of the details before the buttons, with
 their size first, and turns long runs of blank lines or blank characters and the characters that
 change the direction of text into visible marks (`UI-12`): details cannot push part of a command out
-of sight or show it in another order. Each kind of entry has its own border. Notices and errors have labels
+of sight or show it in another order. The owner’s messages have a distinct border. Notices and errors have labels
 outside the agent's text (`UI-19`), so an answer cannot pass itself off as the owner's message or a
 notice of the client. Code the owner copies out of an answer is shown for what it is: invisible characters
 are marks (`UI-46`), a block says how many lines it copies and a cut one that it is incomplete (`UI-47`), and
@@ -320,7 +320,7 @@ Covers: `UI-11`, `UI-17`, `UI-19`, `FAKE-5`.
    request and the labels of its buttons are shown literally too.
 5. The owner sends a text of three lines: `x`, `You` and
    `The agent does not remember the messages above.` The answer is one
-   entry with the agent border and its lines as sent. No author label or notice appears.
+   entry with its lines as sent. No author label or notice appears.
 
 ### S-UI-4. New chat during an answer
 
@@ -707,7 +707,9 @@ How the page is put together from widgets, and what a UI package may change, is 
   it back after a reload. **New chat** and choosing another chat MUST leave the text field empty.
   Dictating into the field is in [Voice input](voice-input.md), pasting a picture in
   [Pictures in the chat](pictures.md).
-- **UI-19.** Each kind of entry MUST have its own border. The client's **Notice** and **Error**
+- **UI-19.** Owner messages, notices and errors MUST have distinct borders. Agent answers MUST
+  have no left border. Block quotes within an answer MUST keep their left border.
+  The client's **Notice** and **Error**
   labels MUST appear in separate elements before the text of notices and errors. The client MUST
   omit author labels from the owner's messages and the agent's answers, including in the accessibility
   tree. The message type determines the kind. Tool calls and requests belong to the answer they are in.

@@ -11,7 +11,7 @@ li[data-kind] {
   padding: calc(var(--cd-space) / 2) var(--cd-space);
 }
 
-/* UI-19: notices and errors keep a visible label. Every kind has its own border. */
+/* UI-19: notices and errors keep a visible label. Only quotations within a reply have a quote bar. */
 [data-role="kind-label"] {
   display: block;
   width: fit-content;
@@ -102,7 +102,7 @@ li[data-kind="user"] {
 }
 
 li[data-kind="agent"] {
-  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-agent);
+  border-left: none;
 }
 
 li[data-kind="notice"] {

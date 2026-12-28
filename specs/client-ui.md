@@ -177,7 +177,8 @@ Covers: `PAGE-3`.
   | `--cd-color-accent` | **Send**, **Stop** and focus |
   | `--cd-color-border` | borders of fields and entries |
   | `--cd-color-allow`, `--cd-color-reject` | the two kinds of buttons of a request (`UI-12`) |
-  | `--cd-color-user`, `--cd-color-agent`, `--cd-color-notice`, `--cd-color-error` | borders of the kinds of entries (`UI-19`) |
+  | `--cd-color-user`, `--cd-color-notice`, `--cd-color-error` | borders of owner messages, notices and errors (`UI-19`) |
+  | `--cd-color-agent` | available to custom themes for agent replies |
   | `--cd-color-warning` | borders and signs of what asks the owner to take care: a request, the question about trust, a free mode |
   | `--cd-color-recording` | the signs that the microphone is on ([`VOICE-6`, `VOICE-7`](voice-input.md)) |
   | `--cd-color-dictated-bg` | background of dictated text that the owner has not changed yet ([`VOICE-12`](voice-input.md)) |

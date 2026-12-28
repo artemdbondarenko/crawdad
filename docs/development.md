@@ -45,7 +45,8 @@ address in a browser. The jar finds its dependencies in `service/target/lib/`, n
 service with Ctrl+C.
 
 To check the chat with the fake agent, send a short message. The message and reply should start
-with their content. Check that neither has an author label in the browser accessibility tree.
+with their content. Check that the reply has no vertical line beside it.
+Check that neither has an author label in the browser accessibility tree.
 
 Options:
 
