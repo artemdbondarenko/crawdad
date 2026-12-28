@@ -5,6 +5,8 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
+import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
@@ -15,6 +17,7 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -36,6 +39,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -46,6 +50,8 @@ import tools.jackson.databind.node.ObjectNode;
  * mode the service gives is always the one that means "as before" ({@code ADAPTER-38}).
  */
 final class CodexAdapter implements AgentAdapter {
+
+    private static final System.Logger LOG = System.getLogger(CodexAdapter.class.getName());
 
     /**
      * How long the adapter waits: for an answer to {@code initialize} and {@code account/read} at start
@@ -228,6 +234,15 @@ final class CodexAdapter implements AgentAdapter {
     private final Map<String, CompletableFuture<Void>> closing = new ConcurrentHashMap<>();
     /** Threads whose settings no longer name the profile of {@code CODEX-20}: no turn starts in them. */
     private final Set<String> unconfined = ConcurrentHashMap.newKeySet();
+    /** The model of a thread and its provider, as Codex names them ({@code CODEX-26}). */
+    private record ThreadModel(String model, String provider) {}
+
+    /** The pictures the next text of a session takes along, by session id ({@code CODEX-25}). */
+    private final Map<String, List<Picture>> pictures = new ConcurrentHashMap<>();
+    /** The model each open thread works with, by thread id. */
+    private final Map<String, ThreadModel> threadModels = new ConcurrentHashMap<>();
+    /** Only the models Codex says do not support pictures; any other is taken to support them ({@code CODEX-26}). */
+    private final Set<ThreadModel> modelsWithoutPictures = ConcurrentHashMap.newKeySet();
     private final Path workingDirectory;
     /** The places no profile lets a command read: those of device keys, then the owner's secrets. */
     private final List<Path> denied;
@@ -535,6 +550,14 @@ final class CodexAdapter implements AgentAdapter {
             fileChanges.put(params.path("item").path("id").asString(""),
                     new FileChange(params.path("threadId").asString(""), params.path("item")));
         }
+        if (method.equals("thread/settings/updated")) {
+            JsonNode settings = params.path("threadSettings");
+            String model = settings.path("model").asString("");
+            if (!model.isEmpty()) {
+                threadModels.computeIfPresent(params.path("threadId").asString(""), (id, before) ->
+                        new ThreadModel(model, settings.path("modelProvider").asString(before.provider())));
+            }
+        }
         if (method.equals("thread/settings/updated") && !params.path("threadSettings")
                 .path("activePermissionProfile").path("id").asString("")
                 .equals(threadProfiles.getOrDefault(params.path("threadId").asString(""), defaultProfile))) {
@@ -775,11 +798,13 @@ final class CodexAdapter implements AgentAdapter {
             throws SessionBusyException, SessionGoneException {
         boolean resume = method.equals("thread/resume");
         Optional<String> thread = Optional.empty();
+        ThreadModel model = new ThreadModel("", "");
         String why = resume ? "Codex could not resume the thread of this session"
                 : "Codex could not start a thread for this session";
         try {
             JsonNode opened = server.request(method, params).get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
             thread = Optional.of(opened.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
+            model = new ThreadModel(opened.path("model").asString(""), opened.path("modelProvider").asString(""));
             String reviewer = opened.path("approvalsReviewer").asString("");
             String profile = opened.path("activePermissionProfile").path("id").asString("");
             if (thread.isPresent() && !profile.equals(expected)) {
@@ -812,16 +837,99 @@ final class CodexAdapter implements AgentAdapter {
             noThread.put(sessionId, why);
         } else {
             threadProfiles.put(thread.get(), expected);
+            threadModels.put(thread.get(), model);
+            findModelsWithoutPictures(model.provider(), null);
         }
         sessions.put(sessionId, thread);
         return thread;
     }
 
     /**
-     * Sends {@code text} as a turn and gives the answer to {@code listener} as Codex writes it, until the turn
-     * completes ({@code CODEX-6}).
+     * Asks Codex for its models and remembers those that do not support pictures ({@code CODEX-26}). Nothing waits for the
+     * answer; without one, every model is taken to support them until the next thread is opened.
+     */
+    private void findModelsWithoutPictures(String provider, String cursor) {
+        ObjectNode params = AppServer.JSON.createObjectNode().put("includeHidden", true);
+        if (!provider.isEmpty()) {
+            params.put("modelProvider", provider);
+        }
+        if (cursor != null) {
+            params.put("cursor", cursor);
+        }
+        server.request("model/list", params).orTimeout(timeouts.request().toMillis(), TimeUnit.MILLISECONDS)
+                .whenComplete((page, failure) -> {
+                    if (failure != null) {
+                        if (!(failure instanceof AppServer.EndedException)) {
+                            LOG.log(System.Logger.Level.WARNING, "Codex did not list its models, so pictures are sent to"
+                                    + " any of them: {0}", failure instanceof TimeoutException ? "no answer in time"
+                                    : failure.getMessage());
+                        }
+                        return;
+                    }
+                    page.path("data").forEach(listed -> {
+                        ThreadModel model = new ThreadModel(listed.path("model").asString(""), provider);
+                        if (withoutPictures(listed.path("inputModalities"))) {
+                            modelsWithoutPictures.add(model);
+                        } else {
+                            modelsWithoutPictures.remove(model);
+                        }
+                    });
+                    String next = page.path("nextCursor").asString("");
+                    if (!next.isEmpty() && !next.equals(cursor)) {
+                        findModelsWithoutPictures(provider, next);
+                    }
+                });
+    }
+
+    /** Whether a model says what it accepts and pictures are not among it. */
+    private static boolean withoutPictures(JsonNode modalities) {
+        if (!modalities.isArray()) {
+            return false;
+        }
+        for (JsonNode modality : modalities) {
+            if (modality.asString("").equals("image")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Keeps the pictures for the next text of the session, unless Codex has said that the model of its thread does not
+     * support them ({@code CODEX-25}, {@code CODEX-26}). It waits for nothing.
+     */
+    @Override
+    public PicturesOutcome givePictures(String sessionId, List<Picture> pictures) {
+        Optional<String> thread = sessions.get(sessionId);
+        if (thread == null) {
+            throw new IllegalArgumentException("Unknown session: " + sessionId);
+        }
+        this.pictures.remove(sessionId);
+        if (thread.map(threadModels::get).filter(modelsWithoutPictures::contains).isPresent()) {
+            return PicturesOutcome.NOT_SUPPORTED;
+        }
+        if (!pictures.isEmpty()) {
+            this.pictures.put(sessionId, List.copyOf(pictures));
+        }
+        return PicturesOutcome.TAKEN;
+    }
+
+    /** The input of a turn: the text, unless it is empty, then the pictures in their order ({@code CODEX-25}). */
+    private static void input(ArrayNode input, String text, List<Picture> pictures) {
+        if (!text.isEmpty()) {
+            input.addObject().put("type", "text").put("text", text);
+        }
+        for (Picture picture : pictures) {
+            input.addObject().put("type", "image").put("url", "data:" + picture.type() + ";base64,"
+                    + Base64.getEncoder().encodeToString(picture.content()));
+        }
+    }
+
+    /**
+     * Sends {@code text} as a turn, with the pictures given for it, and gives the answer to {@code listener} as Codex
+     * writes it, until the turn completes ({@code CODEX-6}, {@code CODEX-25}).
      *
-     * @throws IllegalArgumentException if the session is unknown or the text is empty
+     * @throws IllegalArgumentException if the session is unknown or the text is empty and there are no pictures for it
      * @throws IllegalStateException    when Codex fails to answer ({@code CODEX-7}): the turn fails, the process has
      *                                  ended, or the session has no thread
      */
@@ -831,7 +939,8 @@ final class CodexAdapter implements AgentAdapter {
         if (thread == null) {
             throw new IllegalArgumentException("Unknown session: " + sessionId);
         }
-        if (text == null || text.isEmpty()) {
+        List<Picture> taken = Objects.requireNonNullElse(pictures.remove(sessionId), List.of());
+        if (text == null || text.isEmpty() && taken.isEmpty()) {
             throw new IllegalArgumentException("The message is empty");
         }
         if (!server.alive()) {
@@ -860,12 +969,16 @@ final class CodexAdapter implements AgentAdapter {
                     .put("cwd", workingDirectory.toString()).put("approvalPolicy", "on-request")
                     .put("approvalsReviewer", REVIEWER);
             // No sandboxPolicy: Codex would drop the profile of the thread for it (CODEX-17).
-            params.putArray("input").addObject().put("type", "text").put("text", text);
+            input(params.putArray("input"), text, taken);
             String turnId;
             CompletableFuture<JsonNode> accepted = server.request("turn/start", params);
             try {
                 turnId = accepted.get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS).path("turn").path("id").asString("");
             } catch (ExecutionException e) {
+                if (String.valueOf(e.getCause().getMessage()).contains(";base64,")) {
+                    // Without the cause: the service writes it to its log, and it repeats a picture (ADAPTER-54).
+                    throw new IllegalStateException("Codex did not start the turn: it refused a picture");
+                }
                 throw new IllegalStateException("Codex did not start the turn: " + e.getCause().getMessage(),
                         e.getCause());
             } catch (TimeoutException e) {
@@ -1130,9 +1243,11 @@ final class CodexAdapter implements AgentAdapter {
     public void endSession(String sessionId) {
         Optional<String> thread = sessions.remove(sessionId);
         noThread.remove(sessionId);
+        pictures.remove(sessionId);
         if (thread == null || thread.isEmpty()) {
             return;
         }
+        threadModels.remove(thread.get());
         leaving.add(thread.get());
         stopTurn(thread.get());
         // With a turn under way, whoever waits for it does this; the one that removes the thread does it once.

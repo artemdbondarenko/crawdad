@@ -8,6 +8,8 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
+import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -570,7 +572,7 @@ class CodexAdapterTest {
         assertThat(profileOf(adapter, session, "ask", "show-resume")).startsWith("crawdad-default-");
         // The stand-in names each method once, in the order it first got it.
         assertThat(answer(ask(adapter, session, "show-methods", "ask")).split(",")).endsWith("thread/start",
-                "turn/start", "thread/unsubscribe", "thread/resume");
+                "model/list", "turn/start", "thread/unsubscribe", "thread/resume");
     }
 
     @Test
@@ -643,7 +645,8 @@ class CodexAdapterTest {
         String resumed = adapter.resumeSession(first.externalId().orElseThrow(), "default");
 
         assertThat(answer(ask(adapter, resumed, "show-methods")).split(",")).containsExactly("initialize",
-                "account/read", "config/read", "thread/start", "thread/unsubscribe", "thread/resume", "turn/start");
+                "account/read", "config/read", "thread/start", "model/list", "thread/unsubscribe", "thread/resume",
+                "turn/start");
     }
 
     @Test
@@ -1281,5 +1284,129 @@ class CodexAdapterTest {
         assertThatThrownBy(() -> CodexAdapter.start(List.of(notExecutable.toString(), "app-server"), processes, workingDirectory,
                 TIMEOUT)).isInstanceOf(AdapterStartException.class)
                 .hasMessageStartingWith("Codex CLI could not be started as " + notExecutable + " app-server");
+    }
+
+    private static final Picture ONE = new Picture("image/png", new byte[] {1, 2, 3});
+    private static final Picture TWO = new Picture("image/webp", new byte[] {4, 5});
+
+    /** The input of the turn that {@code answer} tells back. */
+    private static String input(List<AgentEvent> events) {
+        return AppServer.JSON.readTree(answer(events)).path("input").toString();
+    }
+
+    /** Gives a picture until the adapter answers {@code NOT_SUPPORTED}: the models come in the background. */
+    private static boolean refusesSoon(CodexAdapter adapter, String session) throws InterruptedException {
+        for (int attempt = 0; attempt < 500; attempt++) {
+            if (adapter.givePictures(session, List.of(ONE)) == PicturesOutcome.NOT_SUPPORTED) {
+                return true;
+            }
+            Thread.sleep(20);
+        }
+        return false;
+    }
+
+    /** {@code S-CODEX-14}. */
+    @Test
+    @Tag("CODEX-25")
+    @Tag("ADAPTER-53")
+    void picturesGoWithTheNextTextOnlyInTheirOrder() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession("default").id();
+
+        assertThat(adapter.givePictures(session, List.of(TWO, ONE))).isEqualTo(PicturesOutcome.TAKEN);
+
+        assertThat(input(ask(adapter, session, "show-turn"))).isEqualTo("[{\"type\":\"text\",\"text\":\"show-turn\"},"
+                + "{\"type\":\"image\",\"url\":\"data:image/webp;base64,BAU=\"},"
+                + "{\"type\":\"image\",\"url\":\"data:image/png;base64,AQID\"}]");
+        assertThat(input(ask(adapter, session, "show-turn")))
+                .isEqualTo("[{\"type\":\"text\",\"text\":\"show-turn\"}]");
+    }
+
+    @Test
+    @Tag("CODEX-25")
+    @Tag("ADAPTER-53")
+    void picturesGoWithoutATextAndAnEmptyMessageDoesNot() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.resumeSession("thread-kept", "default");
+        adapter.givePictures(session, List.of(ONE));
+
+        assertThat(input(ask(adapter, session, "")))
+                .isEqualTo("[{\"type\":\"image\",\"url\":\"data:image/png;base64,AQID\"}]");
+        assertThatThrownBy(() -> ask(adapter, session, "")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @Tag("ADAPTER-52")
+    @Tag("ADAPTER-53")
+    void picturesAreReplacedDroppedAndForgottenWithAFailedText() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession("default").id();
+        adapter.givePictures(session, List.of(ONE));
+        adapter.givePictures(session, List.of(TWO));
+        assertThat(input(ask(adapter, session, "show-turn"))).contains("BAU=").doesNotContain("AQID");
+
+        adapter.givePictures(session, List.of(ONE));
+        adapter.givePictures(session, List.of());
+        assertThat(input(ask(adapter, session, "show-turn"))).doesNotContain("image");
+
+        adapter.givePictures(session, List.of(ONE));
+        assertThatThrownBy(() -> ask(adapter, session, "reject")).isInstanceOf(IllegalStateException.class);
+        assertThat(input(ask(adapter, session, "show-turn"))).doesNotContain("image");
+        assertThatThrownBy(() -> adapter.givePictures("no-such-session", List.of(ONE)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** The service writes the failure of a text to its log. */
+    @Test
+    @Tag("ADAPTER-54")
+    @Tag("CODEX-7")
+    void aRefusalThatRepeatsAPictureIsToldWithoutIt() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String session = adapter.startSession("default").id();
+        adapter.givePictures(session, List.of(ONE));
+
+        assertThatThrownBy(() -> ask(adapter, session, "reject-picture")).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Codex did not start the turn: it refused a picture").hasNoCause();
+    }
+
+    @Test
+    @Tag("CODEX-26")
+    @Tag("ADAPTER-52")
+    void aModelWithoutPicturesGetsNone() throws Exception {
+        CodexAdapter adapter = start("words-only");
+        String session = adapter.startSession("default").id();
+
+        assertThat(refusesSoon(adapter, session)).isTrue();
+
+        assertThat(input(ask(adapter, session, "show-turn"))).doesNotContain("image");
+    }
+
+    @Test
+    @Tag("CODEX-26")
+    void theModelIsThatOfTheThreadAlsoResumedOrChanged() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String resumed = adapter.resumeSession("thread-words", "default");
+        assertThat(refusesSoon(adapter, resumed)).isTrue();
+        String session = adapter.startSession("default").id();
+        assertThat(adapter.givePictures(session, List.of(ONE))).isEqualTo(PicturesOutcome.TAKEN);
+
+        ask(adapter, session, "switch-model");
+
+        assertThat(adapter.givePictures(session, List.of(ONE))).isEqualTo(PicturesOutcome.NOT_SUPPORTED);
+    }
+
+    /** Without the list, a model is taken to support pictures, and nothing waits for it. */
+    @ParameterizedTest
+    @ValueSource(strings = {"no-models", "mute-models"})
+    @Tag("CODEX-26")
+    void withoutAListOfModelsPicturesAreSent(String mode) throws Exception {
+        CodexAdapter adapter = start(mode, SHORT);
+        String session = adapter.startSession("default").id();
+        adapter.givePictures(session, List.of(ONE));
+
+        assertThat(input(ask(adapter, session, "show-turn"))).contains("AQID");
+        // Past the limit for an answer of Codex.
+        Thread.sleep(1200);
+        assertThat(adapter.givePictures(session, List.of(ONE))).isEqualTo(PicturesOutcome.TAKEN);
     }
 }
