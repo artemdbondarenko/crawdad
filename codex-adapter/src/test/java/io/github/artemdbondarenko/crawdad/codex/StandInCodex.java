@@ -19,8 +19,9 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code init-error} (an error for {@code initialize}), {@code silent} (never answers), {@code exit} (ends at once),
  * {@code thread-error} (an error for {@code thread/start}), {@code thread-silent} (no answer to {@code thread/start}),
  * {@code auto-review} and {@code no-reviewer} (a thread whose requests somebody else than the owner decides on, or
- * that does not say who), {@code no-profile} and {@code other-profile} (a thread that works under no permission
- * profile, or under another one than it was asked for). Otherwise a thread works under the profile it was asked for.
+ * that does not say who), {@code no-profile}, {@code other-profile} and {@code old-profile} (a thread that works under no
+ * permission profile, under another one than it was asked for, or under the profile without a random part).
+ * {@code config/read} names {@code CLAUDE.md} and {@code ../outside.md} as fallback names of instructions. Otherwise a thread works under the profile it was asked for.
  * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
  * {@code tick} notification every 20 ms while it reads, and tells every line it reads back as an {@code echo}
  * notification; {@code ask-and-exit} sends a request of the server and ends.
@@ -180,11 +181,20 @@ public final class StandInCodex {
                             result.put("approvalsReviewer", mode.equals("auto-review") ? "auto_review" : "user");
                         }
                         if (!mode.equals("no-profile")) {
-                            result.putObject("activePermissionProfile").put("id", mode.equals("other-profile")
-                                    ? ":workspace" : params.path("config").path("default_permissions").asString(""));
+                            result.putObject("activePermissionProfile").put("id", switch (mode) {
+                                case "other-profile" -> ":workspace";
+                                case "old-profile" -> "crawdad-default";
+                                default -> params.path("config").path("default_permissions").asString("");
+                            });
                         }
                         result(id, result);
                     }
+                }
+                case "config/read" -> {
+                    ObjectNode result = object();
+                    result.putObject("config").putArray("project_doc_fallback_filenames").add("CLAUDE.md")
+                            .add("../outside.md");
+                    result(id, result);
                 }
                 case "thread/resume" -> resume(id, params);
                 case "turn/start" -> turn(id, params);

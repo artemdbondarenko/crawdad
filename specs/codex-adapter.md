@@ -559,4 +559,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-2`, `CODEX-20`–`CODEX-24` | The adapter starts `codex app-server` in the working folder, gives every thread one profile `crawdad-default` that forbids only the places of device keys, reports no modes, cannot drop the grants of a session, and lists the working folder as one item. | #136 |
+| `CODEX-2`, `CODEX-20`–`CODEX-24` | The adapter starts `codex app-server` in the working folder, gives every thread the safe profile as `default_permissions` whatever the mode of its chat, reports no modes, cannot drop the grants of a session, and lists the working folder as one item. | #136 |

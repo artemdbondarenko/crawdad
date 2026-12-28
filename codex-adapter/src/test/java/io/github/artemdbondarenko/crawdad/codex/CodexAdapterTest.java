@@ -56,7 +56,7 @@ class CodexAdapterTest {
     }
 
     private CodexAdapter start(String mode, CodexAdapter.Timeouts timeouts) throws AdapterStartException {
-        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, PLACES, timeouts);
+        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, PLACES, HOME, timeouts);
         started.add(adapter);
         return adapter;
     }
@@ -65,10 +65,32 @@ class CodexAdapterTest {
     private static final List<Path> PLACES = List.of(Path.of("/home/owner/.mozilla/firefox"),
             Path.of("/home/owner/Desktop/Old Firefox Data"));
 
-    /** The configuration of a thread that works under the profile of CODEX-20 with {@link #PLACES}. */
-    private static final String PROFILE_CONFIG = "{\"default_permissions\":\"crawdad-default\",\"permissions\":"
-            + "{\"crawdad-default\":{\"extends\":\":read-only\",\"filesystem\":{\"/home/owner/.mozilla/firefox\":"
-            + "\"deny\",\"/home/owner/Desktop/Old Firefox Data\":\"deny\"}}}}";
+    /** The home folder of the owner the adapter is given. */
+    private static final Path HOME = Path.of("/home/owner");
+
+    /**
+     * The configuration of a thread that works under the profiles of CODEX-20 with {@link #PLACES}, whose names end
+     * in {@code random}, in the safe one.
+     */
+    private String profileConfig(String random) {
+        String denied = "\"/home/owner/.mozilla/firefox\":\"deny\",\"/home/owner/Desktop/Old Firefox Data\":\"deny\","
+                + "\"/home/owner/.ssh\":\"deny\",\"/home/owner/.aws\":\"deny\",\"/home/owner/.gnupg\":\"deny\","
+                + "\"/home/owner/.codex/auth.json\":\"deny\"";
+        return "{\"default_permissions\":\"crawdad-default-" + random + "\",\"permissions\":{"
+                + "\"crawdad-default-" + random + "\":{\"extends\":\":read-only\",\"filesystem\":{" + denied + "}},"
+                + "\"crawdad-folder-" + random + "\":{\"extends\":\":workspace\",\"filesystem\":{" + denied + ","
+                + "\":slash_tmp\":\"read\",\":tmpdir\":\"read\","
+                + "\"" + workingDirectory.resolve("AGENTS.md") + "\":\"read\","
+                + "\"" + workingDirectory.resolve("AGENTS.override.md") + "\":\"read\","
+                + "\"" + workingDirectory.resolve("CLAUDE.md") + "\":\"read\","
+                + "\"/home/owner/.m2\":\"write\",\"/home/owner/.cache\":\"write\",\"/home/owner/.npm\":\"write\","
+                + "\"/home/owner/.gradle\":\"write\"}}}}";
+    }
+
+    /** The random part of the names of the profiles a thread was given. */
+    private static String random(JsonNode thread) {
+        return thread.path("config").path("default_permissions").asString().substring("crawdad-default-".length());
+    }
 
     private static List<AgentEvent> ask(CodexAdapter adapter, String session, String text) {
         List<AgentEvent> events = new ArrayList<>();
@@ -260,7 +282,8 @@ class CodexAdapterTest {
 
         assertThat(thread.path("cwd").asString()).isEqualTo(workingDirectory.toString());
         assertThat(thread.has("sandbox")).isFalse();
-        assertThat(thread.path("config")).isEqualTo(AppServer.JSON.readTree(PROFILE_CONFIG));
+        assertThat(random(thread)).matches("[0-9a-f]{16}");
+        assertThat(thread.path("config")).isEqualTo(AppServer.JSON.readTree(profileConfig(random(thread))));
         assertThat(thread.path("approvalPolicy").asString()).isEqualTo("on-request");
         assertThat(thread.path("approvalsReviewer").asString()).isEqualTo("user");
         assertThat(thread.path("threadSource").asString()).isEqualTo("crawdad");
@@ -362,7 +385,7 @@ class CodexAdapterTest {
         assertThat(resume.path("threadId").asString()).isEqualTo("thread-1");
         assertThat(resume.path("cwd").asString()).isEqualTo(workingDirectory.toString());
         assertThat(resume.has("sandbox")).isFalse();
-        assertThat(resume.path("config")).isEqualTo(AppServer.JSON.readTree(PROFILE_CONFIG));
+        assertThat(resume.path("config")).isEqualTo(AppServer.JSON.readTree(profileConfig(random(resume))));
         assertThat(resume.path("approvalPolicy").asString()).isEqualTo("on-request");
         assertThat(resume.path("approvalsReviewer").asString()).isEqualTo("user");
         JsonNode turn = AppServer.JSON.readTree(answer(ask(adapter, resumed, "show-turn")));
@@ -460,6 +483,31 @@ class CodexAdapterTest {
 
     @Test
     @Tag("CODEX-20")
+    void theProfilesHaveNamesOfTheirOwnInEveryRun() throws Exception {
+        CodexAdapter first = start("ok");
+        CodexAdapter second = start("ok");
+
+        String one = random(AppServer.JSON.readTree(answer(first, "show-thread")));
+        String other = random(AppServer.JSON.readTree(answer(first, "show-thread")));
+        String next = random(AppServer.JSON.readTree(answer(second, "show-thread")));
+
+        assertThat(one).isEqualTo(other);
+        assertThat(next).isNotEqualTo(one);
+    }
+
+    @Test
+    @Tag("CODEX-21")
+    void aThreadUnderTheProfileOfAnotherRunIsNotUsed() throws Exception {
+        CodexAdapter adapter = start("old-profile");
+        String session = adapter.startSession("default").id();
+
+        assertThatThrownBy(() -> ask(adapter, session, "hello"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("Codex does not work under the permission profile");
+    }
+
+    @Test
+    @Tag("CODEX-20")
     @Tag("ADAPTER-46")
     void theAgentHidesThePlacesOfDeviceKeys() throws Exception {
         assertThat(start("ok").hidesPaths()).isTrue();
@@ -489,7 +537,7 @@ class CodexAdapterTest {
         String resumed = adapter.resumeSession(first.externalId().orElseThrow(), "default");
 
         assertThat(answer(ask(adapter, resumed, "show-methods")).split(",")).containsExactly("initialize",
-                "account/read", "thread/start", "thread/unsubscribe", "thread/resume", "turn/start");
+                "account/read", "config/read", "thread/start", "thread/unsubscribe", "thread/resume", "turn/start");
     }
 
     @Test
