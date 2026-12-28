@@ -1168,4 +1168,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `HTTP-1`, `MSG-8` | There are no pictures: `/pictures` is answered with `404`, and a message with `pictures` is rejected. | #305 |
+| `MSG-8` | A message with `pictures` is always answered with `picture_gone`. | #305 |

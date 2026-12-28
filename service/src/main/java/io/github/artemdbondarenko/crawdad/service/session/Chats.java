@@ -313,6 +313,13 @@ public final class Chats {
         with(client, sessionId, chat -> chat.history(client, before));
     }
 
+    /** Whether there is a chat with this id that a client may see ({@code SES-3}). */
+    public boolean isShown(String sessionId) {
+        synchronized (chats) {
+            return chats.get(sessionId) != null;
+        }
+    }
+
     /** Takes a text; {@code shownMode} is the mode the client showed ({@code SES-30}). */
     public void text(ChatClient client, String sessionId, String text, String shownMode) {
         with(client, sessionId, chat -> {
