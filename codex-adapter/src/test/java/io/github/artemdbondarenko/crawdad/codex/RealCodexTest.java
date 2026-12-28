@@ -233,4 +233,40 @@ class RealCodexTest {
             adapter.close();
         }
     }
+
+    @Test
+    @Tag("CODEX-22")
+    @Tag("CODEX-23")
+    void codexWorksInTheFolderWithoutAskingAndAsksAgainAfterTheModeIsBack() throws Exception {
+        // S-CODEX-11 and S-CODEX-12: the owner lets Codex work in the folder, then sets the chat back to asking.
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
+        try {
+            String session = adapter.startSession("folder").id();
+            List<AgentEvent> free = new ArrayList<>();
+            adapter.sendMessage(session, "Create free.txt with the word free.", "folder", event -> {
+                free.add(event);
+                if (event instanceof AgentEvent.ApprovalRequest request) {
+                    adapter.answer(session, request.requestId(), "decline");
+                }
+            });
+
+            assertThat(free).noneMatch(AgentEvent.ApprovalRequest.class::isInstance);
+            assertThat(Files.readString(workingDirectory.resolve("free.txt"))).containsIgnoringCase("free");
+
+            adapter.dropSessionGrants(session);
+            List<AgentEvent> asked = new ArrayList<>();
+            adapter.sendMessage(session, "Create asked.txt with the word asked.", "ask", event -> {
+                asked.add(event);
+                if (event instanceof AgentEvent.ApprovalRequest request) {
+                    adapter.answer(session, request.requestId(), "decline");
+                }
+            });
+
+            assertThat(asked).anyMatch(AgentEvent.ApprovalRequest.class::isInstance);
+            assertThat(asked.getLast()).isInstanceOf(AgentEvent.End.class);
+            assertThat(workingDirectory.resolve("asked.txt")).doesNotExist();
+        } finally {
+            adapter.close();
+        }
+    }
 }

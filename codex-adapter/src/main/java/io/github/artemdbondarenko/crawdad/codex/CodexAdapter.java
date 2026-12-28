@@ -4,6 +4,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
+import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -50,10 +52,45 @@ final class CodexAdapter implements AgentAdapter {
      * ({@code CODEX-3}), for an answer to {@code thread/start}, {@code thread/resume} and {@code turn/start}, and for
      * any notification about a turn under way ({@code CODEX-11}).
      */
-    record Timeouts(Duration start, Duration request, Duration turnSilence) {}
+    record Timeouts(Duration start, Duration request, Duration turnSilence, Duration close) {
+
+        /** With the wait for {@code thread/closed} of a change of mode ({@code CODEX-23}). */
+        Timeouts(Duration start, Duration request, Duration turnSilence) {
+            this(start, request, turnSilence, CLOSE);
+        }
+    }
+
+    /** How long a change of mode waits for Codex to close the thread: it holds an unloaded thread for 60 s. */
+    static final Duration CLOSE = Duration.ofSeconds(90);
 
     static final Timeouts TIMEOUTS = new Timeouts(Duration.ofSeconds(30), Duration.ofSeconds(30),
             Duration.ofMinutes(5));
+
+    /** The ids of the modes ({@code CODEX-22}). */
+    static final String ASK = "ask";
+    static final String FOLDER = "folder";
+
+    /** What both modes say about the limits Codex keeps to in every mode ({@code CODEX-22}). */
+    private static final String EVERY_MODE = " Reading outside the working folder is open, but the places of device keys,"
+            + " ~/.ssh, ~/.aws, ~/.gnupg and ~/.codex/auth.json are closed: push over SSH and sign with GPG yourself."
+            + " Rules and MCP servers you set up in Codex CLI can run a command outside these limits. Codex applies"
+            + " the MCP servers, hooks and rules of the repository only when you trusted the project in Codex CLI.";
+
+    /** The modes, the safe one first ({@code CODEX-22}, {@code ADAPTER-30}). */
+    static final List<Mode> MODES = List.of(
+            new Mode(ASK, "Ask before changes", "Codex reads files and runs commands that only read without asking."
+                    + " It asks you before it changes a file, runs any other command or uses the network."
+                    + EVERY_MODE, EnumSet.of(Mode.Unasked.READ_COMMAND), Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, true,
+                    true),
+            new Mode(FOLDER, "Work in the folder", "Codex changes files and runs commands in the working folder"
+                    + " without asking, and writes the caches of build tools ~/.m2, ~/.cache, ~/.npm and ~/.gradle. It"
+                    + " asks you before a commit, before it uses the network or writes anywhere else, and before it"
+                    + " changes .git, .codex, .agents, .aws, AGENTS.md or another file of instructions of the folder."
+                    + " Your own tools may later run what Codex wrote into the folder or the caches, such as a git"
+                    + " hook outside .git." + EVERY_MODE,
+                    EnumSet.of(Mode.Unasked.EDIT, Mode.Unasked.READ_COMMAND, Mode.Unasked.CHANGE_COMMAND,
+                            Mode.Unasked.OUTSIDE),
+                    Mode.Decider.OWNER, Mode.Bound.OS_SANDBOX, false, true));
 
     /** Where the threads of the adapter come from, for Codex and the owner's other programs ({@code CODEX-4}). */
     static final String THREAD_SOURCE = "crawdad";
@@ -183,6 +220,12 @@ final class CodexAdapter implements AgentAdapter {
 
     /** The turn under way in each thread, by thread id. */
     private final Map<String, BlockingQueue<TurnEvent>> turns = new ConcurrentHashMap<>();
+    /** The profile each open thread was started or resumed under, by thread id ({@code CODEX-21}). */
+    private final Map<String, String> threadProfiles = new ConcurrentHashMap<>();
+    /** Sessions whose thread was let go to drop their grants: it is resumed before their next turn ({@code CODEX-23}). */
+    private final Set<String> released = ConcurrentHashMap.newKeySet();
+    /** What waits for {@code thread/closed}, by thread id ({@code CODEX-23}). */
+    private final Map<String, CompletableFuture<Void>> closing = new ConcurrentHashMap<>();
     /** Threads whose settings no longer name the profile of {@code CODEX-20}: no turn starts in them. */
     private final Set<String> unconfined = ConcurrentHashMap.newKeySet();
     private final Path workingDirectory;
@@ -493,7 +536,8 @@ final class CodexAdapter implements AgentAdapter {
                     new FileChange(params.path("threadId").asString(""), params.path("item")));
         }
         if (method.equals("thread/settings/updated") && !params.path("threadSettings")
-                .path("activePermissionProfile").path("id").asString("").equals(defaultProfile)) {
+                .path("activePermissionProfile").path("id").asString("")
+                .equals(threadProfiles.getOrDefault(params.path("threadId").asString(""), defaultProfile))) {
             // The thread has left the profile that hides the device keys (CODEX-21).
             unconfined.add(params.path("threadId").asString(""));
             BlockingQueue<TurnEvent> under = turns.get(params.path("threadId").asString(""));
@@ -501,6 +545,12 @@ final class CodexAdapter implements AgentAdapter {
                 under.add(new TurnEvent.Unconfined());
             }
             return;
+        }
+        if (method.equals("thread/closed")) {
+            CompletableFuture<Void> closed = closing.get(params.path("threadId").asString(""));
+            if (closed != null) {
+                closed.complete(null);
+            }
         }
         BlockingQueue<TurnEvent> turn = turns.get(params.path("threadId").asString(""));
         if (turn == null) {
@@ -599,7 +649,8 @@ final class CodexAdapter implements AgentAdapter {
         String sessionId = UUID.randomUUID().toString();
         Optional<String> thread;
         try {
-            thread = open(sessionId, "thread/start", settings().put("threadSource", THREAD_SOURCE));
+            String profile = profile(modeId);
+            thread = open(sessionId, "thread/start", settings(profile).put("threadSource", THREAD_SOURCE), profile);
         } catch (SessionBusyException | SessionGoneException e) {
             throw new IllegalStateException("A new thread is never busy or gone", e);
         }
@@ -619,19 +670,91 @@ final class CodexAdapter implements AgentAdapter {
             throw new IllegalArgumentException("No thread to resume");
         }
         String sessionId = UUID.randomUUID().toString();
-        open(sessionId, "thread/resume", settings().put("threadId", externalId));
+        String profile = profile(modeId);
+        open(sessionId, "thread/resume", settings(profile).put("threadId", externalId), profile);
         return sessionId;
+    }
+
+    /** The modes of Codex ({@code CODEX-22}). */
+    @Override
+    public List<Mode> modes() {
+        return MODES;
+    }
+
+    /** The profile of the mode {@code modeId}; any id but that of the folder is the safe one. */
+    private String profile(String modeId) {
+        return FOLDER.equals(modeId) ? folderProfile : defaultProfile;
+    }
+
+    /**
+     * Lets go of the thread of the session and waits until Codex has closed it, so that it forgets what the owner
+     * allowed for the session; the next text resumes it under the profile of its mode ({@code CODEX-23},
+     * {@code ADAPTER-36}).
+     *
+     * @throws IllegalStateException when Codex does not close the thread in time; the next text tries again
+     */
+    @Override
+    public void dropSessionGrants(String sessionId) {
+        Optional<String> thread = sessions.get(sessionId);
+        if (thread == null) {
+            throw new IllegalArgumentException("Unknown session: " + sessionId);
+        }
+        if (thread.isEmpty() || released.contains(sessionId)) {
+            return;
+        }
+        String threadId = thread.get();
+        CompletableFuture<Void> closed = new CompletableFuture<>();
+        closing.put(threadId, closed);
+        try {
+            server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", threadId))
+                    .get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
+            closed.get(timeouts.close().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new IllegalStateException("Codex did not close the thread of this session within "
+                    + timeouts.close().toSeconds() + " seconds; the next text tries again");
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("Codex could not let go of the thread of this session: "
+                    + e.getCause().getMessage(), e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while Codex closed the thread of this session", e);
+        } finally {
+            closing.remove(threadId, closed);
+        }
+        threadProfiles.remove(threadId);
+        released.add(sessionId);
+    }
+
+    /**
+     * Resumes the thread of the session under {@code profile} before a turn, when it was let go or works under the
+     * profile of another mode ({@code CODEX-21}, {@code CODEX-23}).
+     *
+     * @throws IllegalStateException when it cannot: it is busy, gone, or does not work under {@code profile}
+     */
+    private String reopen(String sessionId, String threadId, String profile) {
+        Optional<String> thread;
+        try {
+            thread = open(sessionId, "thread/resume", settings(profile).put("threadId", threadId), profile);
+        } catch (SessionBusyException | SessionGoneException e) {
+            // The session keeps its mode; the next text tries again (CODEX-18).
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+        if (thread.isEmpty()) {
+            throw new IllegalStateException(noThread.getOrDefault(sessionId, "The session has ended"));
+        }
+        released.remove(sessionId);
+        return thread.get();
     }
 
     /**
      * What every thread is started or resumed with, from this run: the permission profiles, not a sandbox, for Codex
-     * takes only one of them, with the safe one as the profile of the thread ({@code CODEX-4}, {@code CODEX-17},
-     * {@code CODEX-20}).
+     * takes only one of them, with {@code profile}, that of the mode of its chat, as the profile of the thread
+     * ({@code CODEX-4}, {@code CODEX-17}, {@code CODEX-20}).
      */
-    private ObjectNode settings() {
+    private ObjectNode settings(String profile) {
         ObjectNode settings = AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString())
                 .put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER);
-        ObjectNode config = settings.putObject("config").put("default_permissions", defaultProfile);
+        ObjectNode config = settings.putObject("config").put("default_permissions", profile);
         ObjectNode profiles = config.putObject("permissions");
         ObjectNode safe = profiles.putObject(defaultProfile).put("extends", ":read-only").putObject("filesystem");
         denied.forEach(place -> safe.put(place.toString(), "deny"));
@@ -644,17 +767,11 @@ final class CodexAdapter implements AgentAdapter {
         return settings;
     }
 
-    /** The agent of this adapter cannot read the places of device keys ({@code CODEX-20}, {@code ADAPTER-46}). */
-    @Override
-    public boolean hidesPaths() {
-        return true;
-    }
-
     /**
      * Starts or resumes a thread for the session with {@code method} and records it; when there is none, records why,
      * so that the texts of the session fail with it.
      */
-    private Optional<String> open(String sessionId, String method, ObjectNode params)
+    private Optional<String> open(String sessionId, String method, ObjectNode params, String expected)
             throws SessionBusyException, SessionGoneException {
         boolean resume = method.equals("thread/resume");
         Optional<String> thread = Optional.empty();
@@ -665,7 +782,7 @@ final class CodexAdapter implements AgentAdapter {
             thread = Optional.of(opened.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
             String reviewer = opened.path("approvalsReviewer").asString("");
             String profile = opened.path("activePermissionProfile").path("id").asString("");
-            if (thread.isPresent() && !profile.equals(defaultProfile)) {
+            if (thread.isPresent() && !profile.equals(expected)) {
                 // Codex works under another sandbox, which may read the device keys (CODEX-21).
                 server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
                 thread = Optional.empty();
@@ -693,6 +810,8 @@ final class CodexAdapter implements AgentAdapter {
         }
         if (thread.isEmpty()) {
             noThread.put(sessionId, why);
+        } else {
+            threadProfiles.put(thread.get(), expected);
         }
         sessions.put(sessionId, thread);
         return thread;
@@ -721,10 +840,12 @@ final class CodexAdapter implements AgentAdapter {
         if (thread.isEmpty()) {
             throw new IllegalStateException(noThread.getOrDefault(sessionId, "The session has ended"));
         }
-        String threadId = thread.get();
-        if (unconfined.contains(threadId)) {
+        if (unconfined.contains(thread.get())) {
             throw new IllegalStateException(UNCONFINED);
         }
+        String profile = profile(modeId);
+        String threadId = released.contains(sessionId) || !profile.equals(threadProfiles.get(thread.get()))
+                ? reopen(sessionId, thread.get(), profile) : thread.get();
         BlockingQueue<TurnEvent> turn = new LinkedBlockingQueue<>();
         if (turns.putIfAbsent(threadId, turn) != null) {
             throw new IllegalStateException("A turn is already under way in this session");

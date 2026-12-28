@@ -21,6 +21,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code auto-review} and {@code no-reviewer} (a thread whose requests somebody else than the owner decides on, or
  * that does not say who), {@code no-profile}, {@code other-profile} and {@code old-profile} (a thread that works under no
  * permission profile, under another one than it was asked for, or under the profile without a random part).
+ * {@code no-close} never says that a thread it was let go of is closed; {@code busy-after-close} says so, and then
+ * answers its resumption as a thread another program writes to.
  * {@code config/read} names {@code CLAUDE.md} and {@code ../outside.md} as fallback names of instructions, and
  * {@code .hg} and {@code ../up} as markers of the root of a project. Otherwise a thread works under the profile it was asked for.
  * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
@@ -85,6 +87,8 @@ public final class StandInCodex {
     private int threads;
     private int serverRequests;
     private final java.util.List<String> unsubscribed = new java.util.ArrayList<>();
+    /** Threads another program has taken after they were let go, in the mode {@code busy-after-close}. */
+    private final java.util.Set<String> busy = new java.util.HashSet<>();
     /** The turn under way never says that it has ended, however often it is interrupted. */
     private boolean deafToStop;
 
@@ -418,6 +422,10 @@ public final class StandInCodex {
     private void resume(JsonNode id, JsonNode params) {
         threadResume = params;
         String thread = params.path("threadId").asString("");
+        if (busy.contains(thread)) {
+            error(id, "thread " + thread + " already has an active writer");
+            return;
+        }
         switch (thread) {
             case "thread-busy" -> error(id, "thread " + thread + " already has an active writer");
             case "thread-gone" -> error(id, "no rollout found for thread id " + thread);
@@ -439,8 +447,17 @@ public final class StandInCodex {
     }
 
     private void unsubscribe(JsonNode id, JsonNode params) {
-        unsubscribed.add(params.path("threadId").asString(""));
+        String thread = params.path("threadId").asString("");
+        unsubscribed.add(thread);
         result(id, object().put("status", "unsubscribed"));
+        if (mode.equals("no-close")) {
+            return;
+        }
+        // Codex unloads a thread nobody is subscribed to, and says so.
+        notification("thread/closed", object().put("threadId", thread));
+        if (mode.equals("busy-after-close")) {
+            busy.add(thread);
+        }
     }
 
     private void tools(String thread, String turnId) throws IOException {
