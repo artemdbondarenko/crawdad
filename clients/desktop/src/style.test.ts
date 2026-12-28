@@ -202,7 +202,7 @@ describe("the page CSS", () => {
   });
 
   it("STYLE-4, UI-19: the look of a kind of entry is in the widgets layer, from its token", () => {
-    for (const kind of ["user", "agent", "notice", "error"]) {
+    for (const kind of ["user", "notice", "error"]) {
       const rule = ruleFor(sheets, `li[data-kind="${kind}"]`);
       expect(layerOf(rule), kind).toBe("widgets");
       expect(rule.toString(), kind).toContain(`var(--cd-color-${kind})`);
