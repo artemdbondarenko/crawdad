@@ -11,9 +11,11 @@ import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +30,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -67,10 +70,21 @@ final class CodexAdapter implements AgentAdapter {
      * says ({@code CODEX-5}). With {@code auto_review} Codex would approve by itself and not ask.
      */
     private static final String REVIEWER = "user";
-    /** The permission profile every thread works under: it forbids the places of device keys ({@code CODEX-20}). */
-    static final String PROFILE = "crawdad-default";
+    /**
+     * The beginnings of the names of the two permission profiles every thread is given ({@code CODEX-20}); the rest
+     * of each name is the random part of this run.
+     */
+    static final String DEFAULT_PROFILE = "crawdad-default-";
+    static final String FOLDER_PROFILE = "crawdad-folder-";
     private static final String UNCONFINED = "Codex does not work under the permission profile that hides the device"
             + " keys; check the configuration and the requirements of Codex CLI";
+    /** The owner's secrets in the home folder, which no profile lets a command read ({@code CODEX-20}). */
+    static final List<String> SECRETS = List.of(".ssh", ".aws", ".gnupg", ".codex/auth.json");
+    /** The caches of build tools in the home folder, which the folder profile lets a command write ({@code CODEX-20}). */
+    static final List<String> CACHES = List.of(".m2", ".cache", ".npm", ".gradle");
+    /** The files of instructions Codex reads in a folder besides the fallback names of the owner ({@code CODEX-20}). */
+    private static final List<String> INSTRUCTIONS = List.of("AGENTS.md", "AGENTS.override.md");
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     static final String SIGN_IN = "printenv OPENAI_API_KEY | codex login --with-api-key";
 
@@ -169,15 +183,32 @@ final class CodexAdapter implements AgentAdapter {
     /** Threads whose settings no longer name the profile of {@code CODEX-20}: no turn starts in them. */
     private final Set<String> unconfined = ConcurrentHashMap.newKeySet();
     private final Path workingDirectory;
-    private final List<Path> protectedPaths;
+    /** The places no profile lets a command read: those of device keys, then the owner's secrets. */
+    private final List<Path> denied;
+    private final Path home;
     private final Timeouts timeouts;
+    /** The names of the two profiles of this run, with a random part no file can know in advance ({@code CODEX-20}). */
+    private final String defaultProfile;
+    private final String folderProfile;
+    /** The fallback names of files of instructions the owner's Codex reads, from {@code config/read} at start. */
+    private List<String> fallbackNames = List.of();
     private AppServer server;
     private Thread stopOnExit;
 
-    private CodexAdapter(Path workingDirectory, List<Path> protectedPaths, Timeouts timeouts) {
+    private CodexAdapter(Path workingDirectory, List<Path> protectedPaths, Path home, Timeouts timeouts) {
         this.workingDirectory = workingDirectory;
-        this.protectedPaths = List.copyOf(protectedPaths);
+        this.home = home;
+        this.denied = Stream.concat(protectedPaths.stream(), SECRETS.stream().map(home::resolve)).toList();
         this.timeouts = timeouts;
+        String random = HexFormat.of().formatHex(bytes(8));
+        this.defaultProfile = DEFAULT_PROFILE + random;
+        this.folderProfile = FOLDER_PROFILE + random;
+    }
+
+    private static byte[] bytes(int count) {
+        byte[] bytes = new byte[count];
+        RANDOM.nextBytes(bytes);
+        return bytes;
     }
 
     /**
@@ -192,11 +223,20 @@ final class CodexAdapter implements AgentAdapter {
         return start(command, workingDirectory, List.of(), timeouts);
     }
 
-    /** As {@link #start(List, Path, Timeouts)}; every thread forbids reading {@code protectedPaths} ({@code CODEX-20}). */
+    /**
+     * As {@link #start(List, Path, Timeouts)}; every thread forbids reading {@code protectedPaths} and the owner's
+     * secrets in the home folder of the service ({@code CODEX-20}).
+     */
     static CodexAdapter start(List<String> command, Path workingDirectory, List<Path> protectedPaths, Timeouts timeouts)
             throws AdapterStartException {
+        return start(command, workingDirectory, protectedPaths, Path.of(System.getProperty("user.home")), timeouts);
+    }
+
+    /** As {@link #start(List, Path, List, Timeouts)}, with {@code home} for the home folder of the owner. */
+    static CodexAdapter start(List<String> command, Path workingDirectory, List<Path> protectedPaths, Path home,
+            Timeouts timeouts) throws AdapterStartException {
         Duration timeout = timeouts.start();
-        CodexAdapter adapter = new CodexAdapter(workingDirectory, protectedPaths, timeouts);
+        CodexAdapter adapter = new CodexAdapter(workingDirectory, protectedPaths, home, timeouts);
         AppServer server;
         try {
             server = AppServer.start(command, workingDirectory, adapter::requested, adapter::notified,
@@ -218,6 +258,17 @@ final class CodexAdapter implements AgentAdapter {
             if (!account.path("account").isObject()) {
                 throw new AdapterStartException("Codex CLI is not signed in; sign in with an API key: " + SIGN_IN);
             }
+            JsonNode config = await(server.request("config/read", AppServer.JSON.createObjectNode()), timeout,
+                    "config/read");
+            List<String> names = new ArrayList<>();
+            config.path("config").path("project_doc_fallback_filenames").forEach(name -> {
+                // A name, not a path: a file of the working folder itself.
+                String value = name.asString("");
+                if (!value.isEmpty() && !value.contains("/") && !value.equals(".") && !value.equals("..")) {
+                    names.add(value);
+                }
+            });
+            adapter.fallbackNames = List.copyOf(names);
         } catch (AdapterStartException e) {
             server.close();
             throw e;
@@ -415,7 +466,7 @@ final class CodexAdapter implements AgentAdapter {
                     new FileChange(params.path("threadId").asString(""), params.path("item")));
         }
         if (method.equals("thread/settings/updated") && !params.path("threadSettings")
-                .path("activePermissionProfile").path("id").asString("").equals(PROFILE)) {
+                .path("activePermissionProfile").path("id").asString("").equals(defaultProfile)) {
             // The thread has left the profile that hides the device keys (CODEX-21).
             unconfined.add(params.path("threadId").asString(""));
             BlockingQueue<TurnEvent> under = turns.get(params.path("threadId").asString(""));
@@ -546,16 +597,23 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * What every thread is started or resumed with, from this run: the permission profile, not a sandbox, for Codex
-     * takes only one of them ({@code CODEX-4}, {@code CODEX-17}, {@code CODEX-20}).
+     * What every thread is started or resumed with, from this run: the permission profiles, not a sandbox, for Codex
+     * takes only one of them, with the safe one as the profile of the thread ({@code CODEX-4}, {@code CODEX-17},
+     * {@code CODEX-20}).
      */
     private ObjectNode settings() {
         ObjectNode settings = AppServer.JSON.createObjectNode().put("cwd", workingDirectory.toString())
                 .put("approvalPolicy", "on-request").put("approvalsReviewer", REVIEWER);
-        ObjectNode config = settings.putObject("config").put("default_permissions", PROFILE);
-        ObjectNode profile = config.putObject("permissions").putObject(PROFILE).put("extends", ":read-only");
-        ObjectNode filesystem = profile.putObject("filesystem");
-        protectedPaths.forEach(place -> filesystem.put(place.toString(), "deny"));
+        ObjectNode config = settings.putObject("config").put("default_permissions", defaultProfile);
+        ObjectNode profiles = config.putObject("permissions");
+        ObjectNode safe = profiles.putObject(defaultProfile).put("extends", ":read-only").putObject("filesystem");
+        denied.forEach(place -> safe.put(place.toString(), "deny"));
+        ObjectNode folder = profiles.putObject(folderProfile).put("extends", ":workspace").putObject("filesystem");
+        denied.forEach(place -> folder.put(place.toString(), "deny"));
+        folder.put(":slash_tmp", "read").put(":tmpdir", "read");
+        Stream.concat(INSTRUCTIONS.stream(), fallbackNames.stream()).distinct()
+                .forEach(name -> folder.put(workingDirectory.resolve(name).toString(), "read"));
+        CACHES.forEach(cache -> folder.put(home.resolve(cache).toString(), "write"));
         return settings;
     }
 
@@ -580,7 +638,7 @@ final class CodexAdapter implements AgentAdapter {
             thread = Optional.of(opened.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
             String reviewer = opened.path("approvalsReviewer").asString("");
             String profile = opened.path("activePermissionProfile").path("id").asString("");
-            if (thread.isPresent() && !profile.equals(PROFILE)) {
+            if (thread.isPresent() && !profile.equals(defaultProfile)) {
                 // Codex works under another sandbox, which may read the device keys (CODEX-21).
                 server.request("thread/unsubscribe", AppServer.JSON.createObjectNode().put("threadId", thread.get()));
                 thread = Optional.empty();

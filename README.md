@@ -76,6 +76,9 @@ include Codex CLI and is not made or endorsed by OpenAI.
 - Sign in to Codex CLI with your own OpenAI API key:
   `printenv OPENAI_API_KEY | codex login --with-api-key`. Crawdad never sees, stores or passes on
   the key; OpenAI bills its use to you.
+- Codex works in a sandbox that cannot read `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.codex/auth.json`, nor
+  where the clients keep their device keys, and approving a command does not open them. Push over SSH and
+  sign commits with GPG yourself, outside the chat.
 
 How to build the adapter and start the service with it: [development](docs/development.md#the-codex-adapter).
 
