@@ -1085,7 +1085,7 @@ the service is being built.
   `deleted`, `gone`, `unsupported`, `busy`, `failed` or `unknown`, deleting the record of that session MUST
   answer so from then on ([`ADAPTER-49`](agent-adapters.md)). Renaming and archiving it are then done for
   `deleted`, not supported for `unsupported`, and fail for the others. The text is answered as `FAKE-1` says.
-- **FAKE-13.** The fake agent MUST accept pictures ([`ADAPTER-52`](agent-adapters.md)). It MUST answer a message with
+- **FAKE-13.** The fake agent MUST take pictures ([`ADAPTER-52`](agent-adapters.md)). It MUST answer a message with
   pictures, whatever its text starts with, with `You said: <text>`, a line break and `Pictures: ` followed by
   `<type> <N> bytes` for each picture in their order, joined by `, `, such as `Pictures: image/png 20480 bytes`.
 

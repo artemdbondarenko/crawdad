@@ -9,7 +9,8 @@ import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
-import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
+import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -69,9 +70,11 @@ import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -2154,7 +2157,7 @@ class ChatsTest {
         String one = laptop.next(SessionOpened.class).sessionId();
         laptop.idle(one);
 
-        OwnerMessage got = agent.messages.getFirst();
+        Got got = agent.messages.getFirst();
         assertThat(got.text()).isEqualTo("The button moved");
         assertThat(got.pictures()).extracting(picture -> picture.type()).containsExactly("image/png", "image/png");
         assertThat(got.pictures().getFirst().content()).isEqualTo(WIDE);
@@ -2196,25 +2199,25 @@ class ChatsTest {
         for (int number = 1; number <= 4; number++) {
             picture("laptop", number, PNG);
         }
-        agent.takesPictures = () -> false;
+        agent.pictures = () -> PicturesOutcome.NOT_SUPPORTED;
         phone.open(one);
 
         laptop.send(withPictures(one, "The button moved", 1, 2));
         assertThat(phone.next(UserPicturesUnseen.class).sessionId()).isEqualTo(one);
         assertThat(laptop.next(UserPicturesUnseen.class).sessionId()).isEqualTo(one);
         laptop.idle(one);
-        agent.takesPictures = () -> {
+        agent.pictures = () -> {
             throw new IllegalStateException("no word");
         };
         laptop.send(withPictures(one, "", 3));
         laptop.idle(one);
 
         assertThat(agent.messages.stream().skip(1)).containsExactly(
-                new OwnerMessage("The button moved\n\n"
+                new Got("The button moved\n\n"
                         + "[The owner attached 2 pictures to this message. You cannot see them.]", List.of()),
-                new OwnerMessage("[The owner attached a picture to this message. You cannot see it.]", List.of()));
+                new Got("[The owner attached a picture to this message. You cannot see it.]", List.of()));
         // An agent that takes pictures later changes nothing about these.
-        agent.takesPictures = () -> true;
+        agent.pictures = () -> PicturesOutcome.TAKEN;
         restart(A);
         laptop = connect("laptop");
         laptop.open(one);
@@ -2321,6 +2324,8 @@ class ChatsTest {
             laptop.send(withPictures(one, "x", 1));
             assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.TEXT_NOT_KEPT);
             assertThat(pictureFile(one, 1)).doesNotExist();
+            // They do not wait for the next text either.
+            assertThat(agent.given).isEmpty();
             Files.delete(timeline);
             Files.move(aside, timeline);
 
@@ -2343,7 +2348,7 @@ class ChatsTest {
     @Test
     @Tag("ADAPTER-53")
     @Tag("LOG-10")
-    void aMessageWhosePictureCannotBeReadFails() throws Exception {
+    void aMessageWhosePictureCannotBeReadIsNotSent() throws Exception {
         Client laptop = connect("laptop");
         picture("laptop", 1, PNG);
         agent.whileStarting = () -> {
@@ -2356,8 +2361,9 @@ class ChatsTest {
 
         laptop.send(withPictures(null, "x", 1));
 
-        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.AGENT_FAILED);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.TEXT_NOT_KEPT);
         assertThat(agent.messages).isEmpty();
+        assertThat(timelines()).isEmpty();
     }
 
     @Test
@@ -2516,6 +2522,9 @@ class ChatsTest {
         }
     }
 
+    /** What the agent got: a text and the pictures given for it. */
+    private record Got(String text, List<Picture> pictures) {}
+
     /** The fake agent, which can also resume sessions, or a {@link #script} in its place. */
     private static final class ResumingAgent implements AgentAdapter {
 
@@ -2538,8 +2547,9 @@ class ChatsTest {
         private volatile Runnable whileStarting = () -> {};
         private volatile Runnable whileEnding = () -> {};
         private volatile Runnable whileSending = () -> {};
-        private volatile Supplier<Boolean> takesPictures = () -> true;
-        private final List<OwnerMessage> messages = new CopyOnWriteArrayList<>();
+        private volatile Supplier<PicturesOutcome> pictures = () -> PicturesOutcome.TAKEN;
+        private final Map<String, List<Picture>> given = new ConcurrentHashMap<>();
+        private final List<Got> messages = new CopyOnWriteArrayList<>();
         private volatile Supplier<DeleteOutcome> deleting = () -> DeleteOutcome.DELETED;
         private volatile Supplier<ChangeOutcome> renaming = () -> ChangeOutcome.DONE;
         private volatile Supplier<ChangeOutcome> moving = () -> ChangeOutcome.DONE;
@@ -2608,29 +2618,31 @@ class ChatsTest {
         }
 
         @Override
+        public PicturesOutcome givePictures(String sessionId, List<Picture> pictures) {
+            if (pictures.isEmpty()) {
+                given.remove(sessionId);
+                return fake.givePictures(sessionId, pictures);
+            }
+            PicturesOutcome outcome = this.pictures.get();
+            if (outcome == PicturesOutcome.TAKEN) {
+                given.put(sessionId, pictures);
+                fake.givePictures(sessionId, pictures);
+            }
+            return outcome;
+        }
+
+        @Override
         public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
-            texts.add(text);
-            if (script != null) {
+            List<Picture> pictures = Objects.requireNonNullElse(given.remove(sessionId), List.of());
+            messages.add(new Got(text, pictures));
+            whileSending.run();
+            if (pictures.isEmpty()) {
+                texts.add(text);
+            }
+            if (pictures.isEmpty() && script != null) {
                 script.accept(listener);
             } else {
                 fake.sendMessage(sessionId, text, modeId, listener);
-            }
-        }
-
-        @Override
-        public boolean takesPictures(String sessionId) {
-            return takesPictures.get();
-        }
-
-        @Override
-        public void sendMessage(String sessionId, OwnerMessage message, String modeId,
-                Consumer<AgentEvent> listener) {
-            messages.add(message);
-            whileSending.run();
-            if (message.pictures().isEmpty()) {
-                sendMessage(sessionId, message.text(), modeId, listener);
-            } else {
-                fake.sendMessage(sessionId, message, modeId, listener);
             }
         }
 

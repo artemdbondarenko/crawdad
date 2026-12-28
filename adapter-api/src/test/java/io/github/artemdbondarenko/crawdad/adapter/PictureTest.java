@@ -3,37 +3,12 @@ package io.github.artemdbondarenko.crawdad.adapter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-class OwnerMessageTest {
+class PictureTest {
 
     private static final Picture PICTURE = new Picture("image/png", new byte[] {1, 2, 3});
-
-    @Test
-    @Tag("ADAPTER-53")
-    void aMessageMayHavePicturesAndNoText() {
-        assertThat(new OwnerMessage("", List.of(PICTURE)).pictures()).containsExactly(PICTURE);
-    }
-
-    @Test
-    @Tag("ADAPTER-53")
-    void aMessageWithNeitherTextNorPicturesIsRefused() {
-        assertThatThrownBy(() -> new OwnerMessage("", List.of())).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    @Tag("ADAPTER-53")
-    void thePicturesOfAMessageDoNotChangeWithTheListTheyCameIn() {
-        List<Picture> list = new ArrayList<>(List.of(PICTURE));
-        OwnerMessage message = new OwnerMessage("look", list);
-
-        list.clear();
-
-        assertThat(message.pictures()).containsExactly(PICTURE);
-    }
 
     @Test
     @Tag("ADAPTER-53")

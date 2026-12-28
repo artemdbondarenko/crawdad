@@ -9,7 +9,8 @@ import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
-import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
+import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.nio.file.Path;
@@ -99,6 +100,7 @@ public final class FakeAgentAdapter implements AgentAdapter {
         private boolean answering;
         private boolean stopped;
         private boolean ended;
+        private List<Picture> pictures = List.of();
 
         Session(String externalId) {
             this.externalId = externalId;
@@ -164,11 +166,22 @@ public final class FakeAgentAdapter implements AgentAdapter {
     @Override
     public void sendMessage(String sessionId, String text, String modeId, Consumer<AgentEvent> listener) {
         Session session = known(sessionId);
-        if (text == null || text.isEmpty()) {
+        List<Picture> pictures;
+        synchronized (session) {
+            pictures = session.pictures;
+            session.pictures = List.of();
+        }
+        if (text == null || text.isEmpty() && pictures.isEmpty()) {
             throw new IllegalArgumentException("The message is empty");
         }
         String messageId = UUID.randomUUID().toString();
         listener.accept(new AgentEvent.Start(messageId));
+        if (!pictures.isEmpty()) {
+            answer(listener, messageId, ANSWER_PREFIX + text + "\nPictures: " + pictures.stream()
+                    .map(picture -> picture.type() + " " + picture.content().length + " bytes")
+                    .collect(Collectors.joining(", ")));
+            return;
+        }
         if (text.startsWith(REFUSE)) {
             String rest = text.substring(REFUSE.length());
             listener.accept(new AgentEvent.ToolCall(messageId, UUID.randomUUID().toString(), ToolKind.EXECUTE, rest,
@@ -195,23 +208,12 @@ public final class FakeAgentAdapter implements AgentAdapter {
 
     /** The fake agent looks at no picture, but says which ones it got ({@code FAKE-13}). */
     @Override
-    public boolean takesPictures(String sessionId) {
-        return true;
-    }
-
-    @Override
-    public void sendMessage(String sessionId, OwnerMessage message, String modeId, Consumer<AgentEvent> listener) {
-        if (message.pictures().isEmpty()) {
-            sendMessage(sessionId, message.text(), modeId, listener);
-            return;
+    public PicturesOutcome givePictures(String sessionId, List<Picture> pictures) {
+        Session session = known(sessionId);
+        synchronized (session) {
+            session.pictures = List.copyOf(pictures);
         }
-        known(sessionId);
-        String pictures = message.pictures().stream()
-                .map(picture -> picture.type() + " " + picture.content().length + " bytes")
-                .collect(Collectors.joining(", "));
-        String messageId = UUID.randomUUID().toString();
-        listener.accept(new AgentEvent.Start(messageId));
-        answer(listener, messageId, ANSWER_PREFIX + message.text() + "\nPictures: " + pictures);
+        return PicturesOutcome.TAKEN;
     }
 
     private Session known(String sessionId) {

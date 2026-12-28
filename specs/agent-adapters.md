@@ -502,12 +502,15 @@ adapter for it, and the owner trusts it or does not ([Trust in the working folde
 
 A message of the owner may hold pictures ([Pictures in the chat](pictures.md)).
 
-- **ADAPTER-52.** The service MUST ask the adapter before every turn with pictures whether the agent accepts them in this
-  session, since it may depend on the model in use. An adapter MUST say so only when its agent will give the pictures
-  to its model. Without an answer of the adapter, it is "no". An adapter MUST answer without waiting for its agent.
-- **ADAPTER-53.** The service MUST pass pictures only to an adapter that accepts them, each as its type and its content. A
-  message with pictures MAY have an empty text. The adapter MUST give the agent all of them, in their order, or fail
-  the message ([`MSG-9`](conversation.md)); it MAY make one smaller when its agent asks for that.
+- **ADAPTER-52.** Before every text with pictures the service MUST give them to the adapter, whatever the agent and its
+  model support, each as its type and its content, in the order of the owner. The adapter MUST answer whether they are
+  taken or not supported, at once, without waiting for its agent; without an answer of the adapter, they are not
+  supported. An adapter that supports pictures MUST take them unless it knows that the model in use does not support
+  them. Pictures given again replace those that wait for a text, and an empty list only drops them.
+- **ADAPTER-53.** Pictures that are taken belong to the next text of the session, which MAY then be empty. The adapter MUST
+  give the agent all of them, in their order, or fail the text ([`MSG-9`](conversation.md)); it MAY make one smaller
+  when its agent asks for that. It MUST forget them once the text is sent or has failed, and when the session ends. The
+  service MUST drop them when it does not send the text.
 - **ADAPTER-54.** An adapter MUST NOT write a picture to a disk or to its log. What the agent keeps in its own record
   of the session is the agent's.
 
@@ -582,8 +585,8 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default; `Path runtimeDirectory()`, the runtime directory (`ADAPTER-55`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `boolean takesPictures(String sessionId)` answers `ADAPTER-52`, `false` by default; a variant of `sendMessage` takes an `OwnerMessage` instead of the text (`ADAPTER-53`), and by default passes its text on; `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
-| `OwnerMessage`, `Picture` | a message of the owner: its text and its pictures, each with its type and its content (`ADAPTER-53`) |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `PicturesOutcome givePictures(String sessionId, List<Picture> pictures)` takes the pictures of the next text (`ADAPTER-52`, `ADAPTER-53`), and answers `NOT_SUPPORTED` by default; `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
+| `Picture`, `PicturesOutcome` | a picture of the owner with its type and its content, and what became of the pictures given: `TAKEN` or `NOT_SUPPORTED` (`ADAPTER-52`) |
 | `ConfigurationItem` | an item: path, kind, name, fingerprint, where a link leads, whether it is checked, and the text of instructions (`ADAPTER-41`, `ADAPTER-42`, `ADAPTER-44`) |
 | `RepositoryConfigurationException` | a checked exception of `repositoryConfiguration`, whose message is one line for the owner (`ADAPTER-43`) |
 | `Mode` | a mode: id, label, description, the properties of [Mode](#mode), whether it is safe (`ADAPTER-30`, `ADAPTER-31`) and whether it hides the places of device keys (`ADAPTER-46`) |
