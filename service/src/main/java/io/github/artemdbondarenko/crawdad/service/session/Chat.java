@@ -4,8 +4,8 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
-import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
 import io.github.artemdbondarenko.crawdad.adapter.Picture;
+import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -415,8 +415,8 @@ final class Chat {
             error(from, ErrorCode.AGENT_MODE_NOT_CHANGED, "The agent could not change its mode; send the text again");
             return false;
         }
-        boolean seen = sent.pictures().size() == 0 || takesPictures();
         List<Attached> pictures;
+        boolean seen;
         Answer current;
         String session;
         String turnMode;
@@ -438,6 +438,13 @@ final class Chat {
             }
             pictures = attached.get();
             try {
+                seen = pictures.isEmpty() || give(pictures);
+            } catch (IOException e) {
+                detach(pictures);
+                notKept(from, e);
+                return false;
+            }
+            try {
                 if (contextLost) {
                     chats.timelines().append(id,
                             new TimelineEntry.Note(NoteKind.CONTEXT_LOST, chats.clock().instant()));
@@ -448,6 +455,9 @@ final class Chat {
                                 picture.header().width(), picture.header().height())).toList(), !seen));
             } catch (IOException e) {
                 detach(pictures);
+                if (!pictures.isEmpty() && seen) {
+                    dropGiven();
+                }
                 unwritten(e);
                 error(from, ErrorCode.TEXT_NOT_KEPT,
                         "The text could not be kept in the chat and was not sent to the agent");
@@ -472,7 +482,8 @@ final class Chat {
             }
         }
         try {
-            adapter.sendMessage(session, forAgent(sent.text(), pictures, seen), turnMode, event -> report(current, event));
+            adapter.sendMessage(session, forAgent(sent.text(), pictures.size(), seen), turnMode,
+                    event -> report(current, event));
         } catch (RuntimeException e) {
             synchronized (this) {
                 if (answer == current) {
@@ -490,17 +501,29 @@ final class Chat {
         return true;
     }
 
-    /** Whether the agent accepts pictures now ({@code ADAPTER-52}); not when the adapter does not say. */
-    private boolean takesPictures() {
-        String session;
-        synchronized (this) {
-            session = live;
+    /**
+     * Gives the adapter the pictures of the message that comes next ({@code PIC-19}) and says whether the agent gets them;
+     * not when the adapter fails.
+     */
+    private boolean give(List<Attached> pictures) throws IOException {
+        List<Picture> contents = new ArrayList<>();
+        for (Attached picture : pictures) {
+            contents.add(new Picture(picture.header().type(), chats.pictures().content(id, picture.id())));
         }
         try {
-            return session != null && adapter.takesPictures(session);
+            return adapter.givePictures(live, contents) == PicturesOutcome.TAKEN;
         } catch (RuntimeException e) {
-            LOG.log(Level.WARNING, "The agent did not say whether it takes pictures in session " + LogText.safe(id), e);
+            LOG.log(Level.WARNING, "The agent did not take the pictures in session " + LogText.safe(id), e);
             return false;
+        }
+    }
+
+    /** Has the adapter forget the pictures of a message that is not sent. */
+    private void dropGiven() {
+        try {
+            adapter.givePictures(live, List.of());
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "The agent did not drop the pictures in session " + LogText.safe(id), e);
         }
     }
 
@@ -513,13 +536,17 @@ final class Chat {
             }
             return attached;
         } catch (IOException e) {
-            // Not its message, which holds the path of a picture (LOG-10).
-            LOG.log(Level.WARNING, "A picture cannot be kept in chat {0}: {1}", LogText.safe(id),
-                    PictureStore.kind(e));
-            error(from, ErrorCode.TEXT_NOT_KEPT,
-                    "The pictures could not be kept in the chat and the message was not sent to the agent");
+            notKept(from, e);
             return Optional.empty();
         }
+    }
+
+    /** Says that the pictures of a message cannot be kept or read, without the message of the failure ({@code LOG-10}). */
+    private void notKept(ChatClient from, IOException e) {
+        // It holds the path of a picture.
+        LOG.log(Level.WARNING, "A picture cannot be kept in chat {0}: {1}", LogText.safe(id), PictureStore.kind(e));
+        error(from, ErrorCode.TEXT_NOT_KEPT,
+                "The pictures could not be kept in the chat and the message was not sent to the agent");
     }
 
     /** Takes the pictures of a message that is not in the timeline out of the chat. */
@@ -535,24 +562,14 @@ final class Chat {
         }
     }
 
-    /** The message as the agent gets it: with its pictures, or with a line about them ({@code PIC-20}). */
-    private OwnerMessage forAgent(String text, List<Attached> pictures, boolean seen) {
-        if (!seen) {
-            String about = pictures.size() == 1
-                    ? "[The owner attached a picture to this message. You cannot see it.]"
-                    : "[The owner attached " + pictures.size() + " pictures to this message. You cannot see them.]";
-            return new OwnerMessage(text.isEmpty() ? about : text + "\n\n" + about, List.of());
+    /** The text as the agent gets it: with a line about the pictures it does not get ({@code PIC-20}). */
+    private static String forAgent(String text, int pictures, boolean seen) {
+        if (seen) {
+            return text;
         }
-        List<Picture> contents = new ArrayList<>();
-        for (Attached picture : pictures) {
-            try {
-                contents.add(new Picture(picture.header().type(), chats.pictures().content(id, picture.id())));
-            } catch (IOException e) {
-                // Without the cause, whose message holds the path of the picture (LOG-10).
-                throw new IllegalStateException("A picture of the message cannot be read: " + PictureStore.kind(e));
-            }
-        }
-        return new OwnerMessage(text, contents);
+        String about = pictures == 1 ? "[The owner attached a picture to this message. You cannot see it.]"
+                : "[The owner attached " + pictures + " pictures to this message. You cannot see them.]";
+        return text.isEmpty() ? about : text + "\n\n" + about;
     }
 
     /**

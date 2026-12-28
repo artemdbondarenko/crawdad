@@ -7,7 +7,8 @@ one, and the owner sees that the agent has not seen it.
 Area of this file: `PIC`.
 
 What an adapter does with pictures is in [Agent adapters](agent-adapters.md), `ADAPTER-52`–`ADAPTER-54`. Why it works
-this way is in [ADR-0022](../docs/adr/0022-pictures-in-the-chat.md).
+this way is in [ADR-0022](../docs/adr/0022-pictures-in-the-chat.md) and
+[ADR-0025](../docs/adr/0025-pictures-are-given-not-asked-about.md).
 
 ## What this protects against
 
@@ -55,15 +56,15 @@ client  → {"type":"user.message","session_id":"3f2b9c1e","text":"The button mo
 service → {"type":"agent.message.start","session_id":"3f2b9c1e","message_id":"m1"}
 ```
 
-### S-PIC-2. An agent that does not accept pictures
+### S-PIC-2. A model that does not support pictures
 
 Covers: `PIC-7`, `PIC-20`, `ADAPTER-52`.
 
-1. The adapter of the chat does not accept pictures. The owner sends `The button moved` with two pictures.
+1. The adapter of the chat knows that its model does not support pictures. The owner sends `The button moved` with two pictures.
 2. Under the pictures the chat says **The agent has not seen these pictures**.
 3. The agent gets the text, an empty line and
    `[The owner attached 2 pictures to this message. You cannot see them.]`. The chat shows only what the owner typed.
-4. After a restart of the service with an adapter that accepts pictures, the chat still says so under these two.
+4. After a restart of the service with an adapter that takes pictures, the chat still says so under these two.
 
 ### S-PIC-3. No space for pictures
 
@@ -197,10 +198,10 @@ Covers: `PIC-10`, `PIC-12`–`PIC-14`.
 
 ### Pictures and the agent
 
-- **PIC-19.** Before a turn with pictures, the service MUST ask the adapter whether the agent accepts pictures in this
-  session ([`ADAPTER-52`](agent-adapters.md)). When it does, the service MUST pass the text and the pictures, in
-  their order, with the type it told from the content. It MUST NOT pass a file name, an id or a path.
-- **PIC-20.** When the agent does not accept pictures, the service MUST pass the text, an empty line and
+- **PIC-19.** Before a text with pictures, the service MUST give them to the adapter
+  ([`ADAPTER-52`](agent-adapters.md)), in their order, with the type it told from the content. It MUST NOT pass a file
+  name, an id or a path. When a picture cannot be read, the message MUST be refused with `text_not_kept`.
+- **PIC-20.** When the adapter answers that pictures are not supported, the service MUST pass the text, an empty line and
   `[The owner attached N pictures to this message. You cannot see them.]`, or
   `[The owner attached a picture to this message. You cannot see it.]` for one; without a text, only that line. It
   MUST mark the entry of the owner as `unseen` and send `user.pictures.unseen` to the connections that have the chat
