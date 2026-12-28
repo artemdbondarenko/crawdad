@@ -38,6 +38,10 @@ class CodexAdapterTest {
     @TempDir
     Path workingDirectory;
 
+    /** The folder Codex runs in, apart from the working folder ({@code CODEX-2}). */
+    @TempDir
+    Path processes;
+
     private final List<CodexAdapter> started = new ArrayList<>();
 
     @AfterEach
@@ -56,7 +60,7 @@ class CodexAdapterTest {
     }
 
     private CodexAdapter start(String mode, CodexAdapter.Timeouts timeouts) throws AdapterStartException {
-        CodexAdapter adapter = CodexAdapter.start(standIn(mode), workingDirectory, PLACES, HOME, timeouts);
+        CodexAdapter adapter = CodexAdapter.start(standIn(mode), processes, workingDirectory, PLACES, HOME, timeouts);
         started.add(adapter);
         return adapter;
     }
@@ -233,7 +237,7 @@ class CodexAdapterTest {
     @Tag("CODEX-16")
     @ValueSource(strings = {"say-fail", "say-die", "say-hang"})
     void whatIsHeldBackIsSentBeforeTheAnswerFails(String how) throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
         String session = adapter.startSession("default").id();
         List<AgentEvent> events = new ArrayList<>();
@@ -326,12 +330,13 @@ class CodexAdapterTest {
     void whatCodexWritesIsOpenToTheOwnerOnly() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        Path file = workingDirectory.resolve(answer(adapter, "write-files"));
+        // The stand-in writes into the folder it runs in, as Codex keeps a thread.
+        Path file = processes.resolve(answer(adapter, "write-files"));
 
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-------");
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file.getParent())))
                 .isEqualTo("rwx------");
-        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(workingDirectory.resolve("kept"))))
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(processes.resolve("kept"))))
                 .isEqualTo("rwx------");
     }
 
@@ -426,7 +431,7 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-11")
     void aResumeWithoutAnAnswerInTimeFailsTheTextsOfTheSession() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
 
         String session = adapter.resumeSession("thread-mute", "default");
@@ -555,10 +560,12 @@ class CodexAdapterTest {
 
     @Test
     @Tag("CODEX-2")
-    void codexRunsInTheWorkingFolder() throws Exception {
+    void codexRunsInItsOwnFolderAndItsThreadsInTheWorkingFolder() throws Exception {
         CodexAdapter adapter = start("ok");
 
-        assertThat(Path.of(answer(adapter, "show-cwd")).toRealPath()).isEqualTo(workingDirectory.toRealPath());
+        assertThat(Path.of(answer(adapter, "show-cwd")).toRealPath()).isEqualTo(processes.toRealPath());
+        assertThat(AppServer.JSON.readTree(answer(adapter, "show-thread")).path("cwd").asString())
+                .isEqualTo(workingDirectory.toString());
     }
 
     @Test
@@ -716,7 +723,7 @@ class CodexAdapterTest {
     @Tag("MSG-19")
     @Tag("ADAPTER-15")
     void aRequestWaitsForTheOwnerLongerThanTheSilenceLimitAndNothingIsSentWithoutAnAnswer() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
         String session = adapter.startSession("default").id();
         List<AgentEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -1024,7 +1031,7 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-11")
     void aTurnCodexGoesSilentOnFailsAndIsInterrupted() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
         String session = adapter.startSession("default").id();
 
@@ -1039,7 +1046,7 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-11")
     void whatCodexSendsLateAboutAFailedTurnIsNotPartOfTheNextAnswer() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
         String session = adapter.startSession("default").id();
         assertThatThrownBy(() -> ask(adapter, session, "hang")).isInstanceOf(IllegalStateException.class);
@@ -1054,7 +1061,7 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-11")
     void aTurnCodexDoesNotAcceptInTimeFails() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
 
         assertThatThrownBy(() -> ask(adapter, adapter.startSession("default").id(), "no-turn"))
@@ -1064,7 +1071,7 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-11")
     void aTurnCodexAcceptsTooLateIsStopped() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, workingDirectory, SHORT);
         started.add(adapter);
         String session = adapter.startSession("default").id();
         assertThatThrownBy(() -> ask(adapter, session, "late-turn")).isInstanceOf(IllegalStateException.class)
@@ -1083,7 +1090,7 @@ class CodexAdapterTest {
     @Test
     @Tag("CODEX-11")
     void aThreadCodexDoesNotStartInTimeFailsTheTextsOfItsSession() throws Exception {
-        CodexAdapter adapter = CodexAdapter.start(standIn("thread-silent"), workingDirectory, SHORT);
+        CodexAdapter adapter = CodexAdapter.start(standIn("thread-silent"), processes, workingDirectory, SHORT);
         started.add(adapter);
         String session = adapter.startSession("default").id();
 
@@ -1145,7 +1152,7 @@ class CodexAdapterTest {
     void codexThatDoesNotAnswerRefusesTheStartAndIsStopped() throws Exception {
         long before = ProcessHandle.current().children().count();
 
-        assertThatThrownBy(() -> CodexAdapter.start(standIn("silent"), workingDirectory,
+        assertThatThrownBy(() -> CodexAdapter.start(standIn("silent"), processes, workingDirectory,
                 new CodexAdapter.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofSeconds(2))))
                 .isInstanceOf(AdapterStartException.class)
                 .hasMessage("Codex CLI did not answer initialize within 2 seconds; check that codex app-server runs");
@@ -1157,7 +1164,7 @@ class CodexAdapterTest {
     void aCommandThatCannotRunRefusesTheStart() throws IOException {
         Path notExecutable = Files.writeString(workingDirectory.resolve("codex"), "");
 
-        assertThatThrownBy(() -> CodexAdapter.start(List.of(notExecutable.toString(), "app-server"), workingDirectory,
+        assertThatThrownBy(() -> CodexAdapter.start(List.of(notExecutable.toString(), "app-server"), processes, workingDirectory,
                 TIMEOUT)).isInstanceOf(AdapterStartException.class)
                 .hasMessageStartingWith("Codex CLI could not be started as " + notExecutable + " app-server");
     }

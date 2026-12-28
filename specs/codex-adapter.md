@@ -294,8 +294,8 @@ Covers: `CODEX-24`, [`TRUST-6`](folder-trust.md), [`TRUST-7`](folder-trust.md).
   folder `codex` of the runtime directory the service gives ([`ADAPTER-55`](agent-adapters.md)),
   never in the working folder ([`ADAPTER-40`](agent-adapters.md)). Before it starts the process, it MUST
   create that folder empty and open to the owner's OS user only, and MUST refuse to start
-  ([`ADAPTER-13`](agent-adapters.md)), naming the folder, when the folder lies inside a repository by
-  the markers of `CODEX-24`. The path of the folder MUST NOT be shown anywhere else. It MUST send `initialize`, then `initialized`,
+  ([`ADAPTER-13`](agent-adapters.md)), naming the folder, when the folder lies inside a repository: it or a
+  folder above it holds `.git`. The markers of the owner's Codex are not known before Codex runs. The path of the folder MUST NOT be shown anywhere else. It MUST send `initialize`, then `initialized`,
   then `account/read`. It MUST start one such process for the whole life of the service, and MUST
   stop it when the service stops. The process MUST be started as `CODEX-19` says.
 - **CODEX-3.** The adapter MUST refuse to start ([`ADAPTER-13`](agent-adapters.md)) when no `codex`
@@ -559,4 +559,4 @@ checked against Codex CLI `0.172.0`; it does not check the version.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-2`, `CODEX-20`–`CODEX-24` | The adapter starts `codex app-server` in the working folder, gives every thread the safe profile as `default_permissions` whatever the mode of its chat, reports no modes, cannot drop the grants of a session, and lists the working folder as one item. | #136 |
+| `CODEX-20`–`CODEX-24` | The adapter gives every thread the safe profile as `default_permissions` whatever the mode of its chat, reports no modes, cannot drop the grants of a session, and lists the working folder as one item. | #136 |

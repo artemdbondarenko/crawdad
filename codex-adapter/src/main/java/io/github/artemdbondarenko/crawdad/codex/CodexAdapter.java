@@ -212,34 +212,36 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * Starts {@code command}, which runs {@code codex app-server}, in {@code workingDirectory}, and checks that Codex
-     * answers and is signed in, each answer within {@code timeouts.start()} ({@code CODEX-2}, {@code CODEX-3}). The
-     * process stops when the service does.
+     * Starts {@code command}, which runs {@code codex app-server}, in {@code processDirectory}, a folder of its own
+     * outside the working folder, for threads in {@code workingDirectory}, and checks that Codex answers and is signed
+     * in, each answer within {@code timeouts.start()} ({@code CODEX-2}, {@code CODEX-3}). The process stops when the
+     * service does.
      *
      * @throws AdapterStartException with a line that says what is wrong and what fixes it
      */
-    static CodexAdapter start(List<String> command, Path workingDirectory, Timeouts timeouts)
+    static CodexAdapter start(List<String> command, Path processDirectory, Path workingDirectory, Timeouts timeouts)
             throws AdapterStartException {
-        return start(command, workingDirectory, List.of(), timeouts);
+        return start(command, processDirectory, workingDirectory, List.of(), timeouts);
     }
 
     /**
-     * As {@link #start(List, Path, Timeouts)}; every thread forbids reading {@code protectedPaths} and the owner's
-     * secrets in the home folder of the service ({@code CODEX-20}).
+     * As {@link #start(List, Path, Path, Timeouts)}; every thread forbids reading {@code protectedPaths} and the
+     * owner's secrets in the home folder of the service ({@code CODEX-20}).
      */
-    static CodexAdapter start(List<String> command, Path workingDirectory, List<Path> protectedPaths, Timeouts timeouts)
-            throws AdapterStartException {
-        return start(command, workingDirectory, protectedPaths, Path.of(System.getProperty("user.home")), timeouts);
+    static CodexAdapter start(List<String> command, Path processDirectory, Path workingDirectory,
+            List<Path> protectedPaths, Timeouts timeouts) throws AdapterStartException {
+        return start(command, processDirectory, workingDirectory, protectedPaths,
+                Path.of(System.getProperty("user.home")), timeouts);
     }
 
-    /** As {@link #start(List, Path, List, Timeouts)}, with {@code home} for the home folder of the owner. */
-    static CodexAdapter start(List<String> command, Path workingDirectory, List<Path> protectedPaths, Path home,
-            Timeouts timeouts) throws AdapterStartException {
+    /** As {@link #start(List, Path, Path, List, Timeouts)}, with {@code home} for the home folder of the owner. */
+    static CodexAdapter start(List<String> command, Path processDirectory, Path workingDirectory,
+            List<Path> protectedPaths, Path home, Timeouts timeouts) throws AdapterStartException {
         Duration timeout = timeouts.start();
         CodexAdapter adapter = new CodexAdapter(workingDirectory, protectedPaths, home, timeouts);
         AppServer server;
         try {
-            server = AppServer.start(command, workingDirectory, adapter::requested, adapter::notified,
+            server = AppServer.start(command, processDirectory, adapter::requested, adapter::notified,
                     adapter::ended);
         } catch (IOException e) {
             throw new AdapterStartException("Codex CLI could not be started as " + String.join(" ", command) + ": "
