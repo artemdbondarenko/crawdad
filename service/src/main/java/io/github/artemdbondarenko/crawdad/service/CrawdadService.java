@@ -169,7 +169,7 @@ public final class CrawdadService {
         UserPrincipal owner = FileSystems.getDefault().getUserPrincipalLookupService()
                 .lookupPrincipalByName(System.getProperty("user.name"));
         AgentAdapters.Chosen agent = AgentAdapters.choose(config.agent(), workingDirectory, data.data(),
-                ProtectedPaths.forThisMachine(data.data()), owner,
+                ProtectedPaths.forThisMachine(data.data()), data.runtime(), owner,
                 warning -> LOG.log(Level.WARNING, warning));
         LOG.log(Level.INFO, "Agent adapter: " + agent.name() + ", " + LogText.safe(agent.source()) + ", works in "
                 + LogText.safe(agent.workingDirectory().toString()) + ", "

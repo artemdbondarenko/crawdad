@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import org.junit.jupiter.api.Tag;
@@ -51,6 +52,14 @@ class AdapterApiTest {
         AdapterContext context = () -> Path.of("/work");
 
         assertThat(context.protectedPaths()).isEmpty();
+    }
+
+    @Test
+    @Tag("ADAPTER-55")
+    void aContextOfATestGivesNoRuntimeDirectory() {
+        AdapterContext context = () -> Path.of("/work");
+
+        assertThatThrownBy(context::runtimeDirectory).isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test
