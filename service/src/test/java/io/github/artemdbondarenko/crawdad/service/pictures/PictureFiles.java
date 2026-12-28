@@ -42,6 +42,13 @@ public final class PictureFiles {
         return join("\u0089PNG\r\n\u001a\n", big(13, 4), "IHDR", big(width, 4), big(height, 4), 8, 6, 0, 0, 0);
     }
 
+    /** Has {@code device} send a picture, as {@code PUT /pictures/<id>} does. */
+    public static void keep(PictureStore pictures, String device, String id, byte[] content) throws Exception {
+        PictureStore.Place place = pictures.reserve(device, id, content.length);
+        pictures.keep(place, PictureHeader.read(content).orElseThrow(), content);
+        pictures.release(place);
+    }
+
     static byte[] segment(int marker, byte[] content) {
         return join(0xff, marker, big(content.length + 2, 2), content);
     }

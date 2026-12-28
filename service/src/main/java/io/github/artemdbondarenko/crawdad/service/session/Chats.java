@@ -12,6 +12,8 @@ import io.github.artemdbondarenko.crawdad.service.log.WarningAggregator;
 import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Held;
 import io.github.artemdbondarenko.crawdad.service.session.NumberedMap.Numbered;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry.Reset;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
@@ -49,6 +51,8 @@ public final class Chats {
     static final String UNTRUSTED =
             "The owner has not trusted the working folder; the text was not sent to the agent";
 
+    static final String PICTURE_GONE = "A picture of the message is not there";
+
     /** How many characters of the first text make the title ({@code SES-6}). */
     private static final int TITLE_LENGTH = 40;
 
@@ -59,6 +63,7 @@ public final class Chats {
     private final boolean canStop;
     private final SessionRegistry registry;
     private final TimelineStore timelines;
+    private final PictureStore pictures;
     private final NewChatMode newChats;
     private final FolderGate folder;
     private final InstantSource clock;
@@ -74,12 +79,14 @@ public final class Chats {
      * ({@code SES-10}), and modes set before {@code lastRevocation} are reset, should an earlier run have failed to
      * ({@code SES-35}). {@code threads} runs each task on a thread of its own.
      */
-    public Chats(AgentAdapter adapter, SessionRegistry registry, TimelineStore timelines, NewChatMode newChats,
-            FolderGate folder, Optional<Instant> lastRevocation, InstantSource clock, Executor threads) {
+    public Chats(AgentAdapter adapter, SessionRegistry registry, TimelineStore timelines, PictureStore pictures,
+            NewChatMode newChats, FolderGate folder, Optional<Instant> lastRevocation, InstantSource clock,
+            Executor threads) {
         this.adapter = adapter;
         this.canStop = adapter.canStop();
         this.registry = registry;
         this.timelines = timelines;
+        this.pictures = pictures;
         this.newChats = newChats;
         this.folder = folder;
         this.clock = clock;
@@ -171,6 +178,10 @@ public final class Chats {
 
     AgentAdapter adapter() {
         return adapter;
+    }
+
+    PictureStore pictures() {
+        return pictures;
     }
 
     /** Whether the agent can stop an answer ({@code MSG-18}). */
@@ -320,11 +331,14 @@ public final class Chats {
         }
     }
 
-    /** Takes a text; {@code shownMode} is the mode the client showed ({@code SES-30}). */
-    public void text(ChatClient client, String sessionId, String text, String shownMode) {
+    /**
+     * Takes a text with the pictures of these ids, if any; {@code shownMode} is the mode the client showed
+     * ({@code SES-30}).
+     */
+    public void text(ChatClient client, String sessionId, String text, List<String> pictureIds, String shownMode) {
         with(client, sessionId, chat -> {
             limits.wrote(client, chat);
-            chat.text(client, text, shownMode);
+            chat.text(client, text, pictureIds, shownMode);
         });
     }
 
@@ -387,10 +401,10 @@ public final class Chats {
     }
 
     /**
-     * Creates a chat for the first text of a new one and answers the text ({@code SES-2}), or answers with an error
-     * and creates none. It may wait for the adapter to list files.
+     * Creates a chat for the first text of a new one, with the pictures of these ids, if any, and answers the text
+     * ({@code SES-2}), or answers with an error and creates none. It may wait for the adapter to list files.
      */
-    public void create(ChatClient client, String draftId, String text, String shownMode) {
+    public void create(ChatClient client, String draftId, String text, List<String> pictureIds, String shownMode) {
         Instant at = clock.instant();
         folder.check();
         if (client.gone() || stopped) {
@@ -411,6 +425,11 @@ public final class Chats {
                     "Too many new chats; try again in a minute"));
             return;
         }
+        Optional<Held> held = pictures.hold(client.device().id(), pictureIds);
+        if (held.isEmpty()) {
+            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.PICTURE_GONE, PICTURE_GONE));
+            return;
+        }
         SessionEntry entry = new SessionEntry(UUID.randomUUID().toString(), newChats.adapter(),
                 newChats.workingDirectory().toString(), null, title(text), at, at, SessionState.ANSWERING,
                 new ChosenMode(modeId, client.device().id(), at));
@@ -418,11 +437,13 @@ public final class Chats {
         synchronized (chats) {
             if (stopped) {
                 // Since the check above; shutDown() may not see this chat.
+                pictures.release(held.get());
                 return;
             }
             try {
                 registry.add(entry);
             } catch (IOException e) {
+                pictures.release(held.get());
                 LOG.log(Level.WARNING, "A new chat cannot be saved: " + LogText.cause(e));
                 client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.CHAT_NOT_CREATED,
                         "The chat could not be created"));
@@ -435,7 +456,7 @@ public final class Chats {
             chat.resetMode();
         }
         LOG.log(Level.INFO, "A chat is created: {0}", entry.sessionId());
-        open(client, chat, () -> chat.begin(client, draftId, text, shownMode, at));
+        open(client, chat, () -> chat.begin(client, draftId, new Chat.Sent(text, held.get()), shownMode, at));
     }
 
     /** The first characters of the text on one line ({@code SES-6}). */

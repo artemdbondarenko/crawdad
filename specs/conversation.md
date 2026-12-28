@@ -1170,4 +1170,3 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-8` | A message with `pictures` is always answered with `picture_gone`. | #305 |

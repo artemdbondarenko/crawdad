@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Attached;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Held;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Opened;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Place;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Refusal;
@@ -85,6 +86,19 @@ class PictureStoreTest {
         store.release(place);
     }
 
+    /** Puts the pictures into the chat as a message that need not wait does. */
+    private Optional<List<Attached>> attach(String device, List<String> ids, String chat) throws IOException {
+        Optional<Held> held = store.hold(device, ids);
+        if (held.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return store.attach(held.get(), chat);
+        } finally {
+            store.release(held.get());
+        }
+    }
+
     private Path fresh(int number) {
         return directory.resolve("new").resolve(id(number));
     }
@@ -105,7 +119,7 @@ class PictureStoreTest {
         keep("laptop", 1);
         keep("laptop", 2);
 
-        assertThat(store.attach("laptop", List.of(id(2), id(1)), CHAT))
+        assertThat(attach("laptop", List.of(id(2), id(1)), CHAT))
                 .contains(List.of(new Attached(id(2), HEADER), new Attached(id(1), HEADER)));
 
         Opened opened = store.read(CHAT, id(1)).orElseThrow();
@@ -125,7 +139,7 @@ class PictureStoreTest {
     void onlyTheOwnerOfTheServiceCanReadTheFiles() throws Exception {
         keep("laptop", 1);
         keep("laptop", 2);
-        store.attach("laptop", List.of(id(1)), CHAT);
+        attach("laptop", List.of(id(1)), CHAT);
 
         for (Path folder : List.of(directory, directory.resolve("new"), directory.resolve(CHAT))) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder))).isEqualTo("rwx------");
@@ -162,12 +176,12 @@ class PictureStoreTest {
     @Tag("PIC-12")
     void aPictureOfAChatIsNotReplacedByAnotherWithItsId() throws Exception {
         keep("laptop", 1);
-        store.attach("laptop", List.of(id(1)), CHAT);
+        attach("laptop", List.of(id(1)), CHAT);
         byte[] another = png(41, 30);
         Place place = store.reserve("phone", id(1), another.length);
         store.keep(place, new PictureHeader("image/png", 41, 30), another);
 
-        assertThat(store.attach("phone", List.of(id(1)), CHAT)).isEmpty();
+        assertThat(attach("phone", List.of(id(1)), CHAT)).isEmpty();
 
         assertThat(inChat(1)).hasBinaryContent(PICTURE);
     }
@@ -179,14 +193,14 @@ class PictureStoreTest {
         keep("phone", 2);
         store.reserve("laptop", id(3), 5);
 
-        assertThat(store.attach("laptop", List.of(id(1), id(2)), CHAT)).isEmpty();
-        assertThat(store.attach("laptop", List.of(id(1), id(1)), CHAT)).isEmpty();
-        assertThat(store.attach("laptop", List.of(id(1), id(3)), CHAT)).isEmpty();
-        assertThat(store.attach("laptop", List.of(id(1), id(4)), CHAT)).isEmpty();
+        assertThat(attach("laptop", List.of(id(1), id(2)), CHAT)).isEmpty();
+        assertThat(attach("laptop", List.of(id(1), id(1)), CHAT)).isEmpty();
+        assertThat(attach("laptop", List.of(id(1), id(3)), CHAT)).isEmpty();
+        assertThat(attach("laptop", List.of(id(1), id(4)), CHAT)).isEmpty();
         assertThat(directory.resolve(CHAT)).doesNotExist();
 
-        assertThat(store.attach("laptop", List.of(id(1)), CHAT)).isPresent();
-        assertThat(store.attach("laptop", List.of(id(1)), OTHER_CHAT)).isEmpty();
+        assertThat(attach("laptop", List.of(id(1)), CHAT)).isPresent();
+        assertThat(attach("laptop", List.of(id(1)), OTHER_CHAT)).isEmpty();
     }
 
     @Test
@@ -212,9 +226,62 @@ class PictureStoreTest {
 
     @Test
     @Tag("PIC-14")
+    void aMessageThatWaitsKeepsItsPicturesPastTheirTerm() throws Exception {
+        keep("laptop", 1);
+        keep("laptop", 2);
+        Held waiting = store.hold("laptop", List.of(id(1))).orElseThrow();
+        // Another message cannot name it now.
+        assertThat(store.hold("laptop", List.of(id(2), id(1)))).isEmpty();
+
+        terms.forEach(Runnable::run);
+
+        assertThat(fresh(1)).exists();
+        assertThat(fresh(2)).doesNotExist();
+        assertThat(store.attach(waiting, CHAT)).isPresent();
+        store.release(waiting);
+        assertThat(store.content(CHAT, id(1))).isEqualTo(PICTURE);
+    }
+
+    @Test
+    @Tag("PIC-14")
+    void aMessageThatIsNotSentLetsGoOfItsPictures() throws Exception {
+        keep("laptop", 1);
+        store.release(store.hold("laptop", List.of(id(1))).orElseThrow());
+        assertThat(fresh(1)).exists();
+
+        Held late = store.hold("laptop", List.of(id(1))).orElseThrow();
+        terms.getFirst().run();
+        store.release(late);
+
+        assertThat(fresh(1)).doesNotExist();
+    }
+
+    @Test
+    @Tag("PIC-14")
+    @Tag("PIC-13")
+    void aMessageOfARevokedDeviceHasNoPicturesLeft() throws Exception {
+        keep("phone", 1);
+        Held waiting = store.hold("phone", List.of(id(1))).orElseThrow();
+
+        store.revoke("laptop"::equals);
+
+        assertThat(store.attach(waiting, CHAT)).isEmpty();
+        store.release(waiting);
+        assertThat(directory.resolve(CHAT)).doesNotExist();
+    }
+
+    @Test
+    void aMessageWithoutPicturesTouchesNoFile() throws Exception {
+        assertThat(attach("laptop", List.of(), CHAT)).contains(List.of());
+
+        assertThat(directory.resolve(CHAT)).doesNotExist();
+    }
+
+    @Test
+    @Tag("PIC-14")
     void theTermOfAPictureInAChatChangesNothing() throws Exception {
         keep("laptop", 1);
-        store.attach("laptop", List.of(id(1)), CHAT);
+        attach("laptop", List.of(id(1)), CHAT);
         // The same id again, with a term of its own.
         keep("laptop", 1);
 
@@ -240,7 +307,7 @@ class PictureStoreTest {
         assertThat(fresh(1)).exists();
 
         terms.getFirst().run();
-        store.attach("phone", List.of(id(3)), CHAT);
+        attach("phone", List.of(id(3)), CHAT);
         keep("laptop", 5);
         assertRefused("phone", 4, 1, Refusal.NO_SPACE);
         store.deleteChat(CHAT);
@@ -255,14 +322,14 @@ class PictureStoreTest {
         keep("phone", 1);
         keep("phone", 2);
         keep("laptop", 3);
-        store.attach("phone", List.of(id(1)), CHAT);
+        attach("phone", List.of(id(1)), CHAT);
 
         store.revoke("laptop"::equals);
 
         assertThat(fresh(2)).doesNotExist();
         assertThat(fresh(3)).exists();
         assertThat(inChat(1)).exists();
-        assertThat(store.attach("phone", List.of(id(2)), CHAT)).isEmpty();
+        assertThat(attach("phone", List.of(id(2)), CHAT)).isEmpty();
     }
 
     @Test
@@ -310,7 +377,7 @@ class PictureStoreTest {
     void picturesOfAMessageThatWasNotWrittenDoNotStay() throws Exception {
         store = open(PICTURE.length, Set.of());
         keep("laptop", 1);
-        store.attach("laptop", List.of(id(1)), CHAT);
+        attach("laptop", List.of(id(1)), CHAT);
 
         store.detach(CHAT, List.of(id(1)));
 
@@ -325,7 +392,7 @@ class PictureStoreTest {
         keep("laptop", 2);
         Files.delete(fresh(2));
 
-        assertThatThrownBy(() -> store.attach("laptop", List.of(id(1), id(2)), CHAT)).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> attach("laptop", List.of(id(1), id(2)), CHAT)).isInstanceOf(IOException.class);
 
         assertThat(directory.resolve(CHAT)).isEmptyDirectory();
     }
@@ -337,8 +404,8 @@ class PictureStoreTest {
         keep("laptop", 1);
         keep("laptop", 2);
         keep("laptop", 3);
-        store.attach("laptop", List.of(id(1)), CHAT);
-        store.attach("laptop", List.of(id(2)), OTHER_CHAT);
+        attach("laptop", List.of(id(1)), CHAT);
+        attach("laptop", List.of(id(2)), OTHER_CHAT);
         Path foreign = Files.createDirectory(directory.resolve("holiday"));
 
         store = open(PICTURE.length * 2L, Set.of(CHAT));
@@ -364,7 +431,7 @@ class PictureStoreTest {
 
         assertThat(store.read(CHAT, id(1))).isEmpty();
         assertThatThrownBy(() -> store.read(OTHER_CHAT, id(1))).isInstanceOf(IOException.class);
-        assertThatThrownBy(() -> store.attach("laptop", List.of(id(2)), CHAT)).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> attach("laptop", List.of(id(2)), CHAT)).isInstanceOf(IOException.class);
         store = open(10_000, Set.of());
 
         assertThat(directory.resolve(CHAT)).doesNotExist();
@@ -398,7 +465,7 @@ class PictureStoreTest {
         terms.getFirst().run();
 
         assertRefused("laptop", 2, 1, Refusal.NO_SPACE);
-        assertThat(store.attach("laptop", List.of(id(1)), CHAT)).isEmpty();
+        assertThat(attach("laptop", List.of(id(1)), CHAT)).isEmpty();
     }
 
     @Test
@@ -418,8 +485,8 @@ class PictureStoreTest {
     void aChatIsNamedOnlyByItsIdAsItIsWritten() throws Exception {
         assertThatThrownBy(() -> store.deleteChat(CHAT.toUpperCase(Locale.ROOT)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> store.attach("laptop", List.of(), "1-1-1-1-1"))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.content("1-1-1-1-1", id(1)))
+                .isInstanceOf(IOException.class);
     }
 
     @Test

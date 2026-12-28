@@ -672,6 +672,5 @@ declares.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `ADAPTER-52`, `ADAPTER-53` | The service neither asks the adapter about pictures nor passes any to it. | #305 |
 | `ADAPTER-26`, `ADAPTER-30`–`ADAPTER-39` in the adapter `codex` | It applies one mode of its own and reports none. | #136 |
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |

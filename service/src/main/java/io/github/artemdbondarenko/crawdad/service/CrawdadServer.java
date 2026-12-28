@@ -240,7 +240,7 @@ public final class CrawdadServer {
         this.folder = new FolderGate(trust, devices::isActive, this::trustChanged);
         this.devices = devices;
         this.connections = connections;
-        this.chats = new Chats(adapter, stores.registry(), stores.timelines(), newChats, folder,
+        this.chats = new Chats(adapter, stores.registry(), stores.timelines(), stores.pictures(), newChats, folder,
                 devices.takeBackBefore(), InstantSource.system(),
                 task -> Thread.ofVirtual().name("crawdad-chat").start(task));
         this.heartbeat = heartbeat;
