@@ -146,7 +146,7 @@ beforeEach(() => {
 afterEach(() => document.body.replaceChildren());
 
 describe("pasting pictures", () => {
-  it("PIC-1, PIC-4: a pasted picture is prepared and shown above the field", async () => {
+  it("PIC-1, PIC-4: a pasted picture is prepared and shown in the field", async () => {
     field().value = "look";
     expect(paste([file("a")]).defaultPrevented).toBe(true);
     await settle();
@@ -208,7 +208,27 @@ describe("pasting pictures", () => {
   });
 });
 
-describe("the pictures above the field", () => {
+describe("the pictures in the field", () => {
+  it("PIC-4: they are in the frame of the field, above the text", async () => {
+    await put(ready(file("a.png")));
+
+    const frame = root.querySelector('[data-role="chat"]') as HTMLElement;
+    const picture = all("draft-picture")[0] as HTMLElement;
+    expect(frame.contains(picture)).toBe(true);
+    const order = picture.compareDocumentPosition(field());
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it("PIC-4: a press beside the pictures goes to the text, one on a picture does not", async () => {
+    await put(ready(file("a.png")));
+    field().blur();
+
+    all("draft-picture")[0]?.click();
+    expect(document.activeElement).not.toBe(field());
+    all("draft-pictures")[0]?.querySelector("ul")?.click();
+    expect(document.activeElement).toBe(field());
+  });
+
   it("PIC-4: each one can be taken out, and the focus stays among them", async () => {
     await put(ready(file("a")), ready(file("b")), ready(file("c")));
     const names = () => all("draft-picture-remove").map((b) => b.getAttribute("aria-label"));

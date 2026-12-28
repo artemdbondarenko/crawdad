@@ -191,9 +191,9 @@ The rules are in [Chats](specs/sessions.md).
 
 ## Pictures
 
-Paste a picture from the clipboard into the message field, such as a screenshot. It waits above the field, where you
-can open it or take it out, and goes with your next message, with or without a text. PNG, JPEG and WebP are taken, up
-to 10 pictures in a message.
+Paste a picture from the clipboard into the message field, such as a screenshot. It waits in the field above the text,
+where you can open it or take it out, and goes with your next message, with or without a text. PNG, JPEG and WebP
+are taken, up to 10 pictures in a message.
 
 - **A picture goes to whoever runs the model of your agent**, like everything you write. Look at it before you send it:
   a screenshot often shows more than you mean.
