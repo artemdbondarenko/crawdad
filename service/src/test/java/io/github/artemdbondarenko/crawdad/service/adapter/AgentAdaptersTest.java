@@ -78,11 +78,25 @@ class AgentAdaptersTest {
         adapterJar("folder.jar", "folder", API, FolderAdapterProvider.class);
         List<Path> places = List.of(Path.of("/home/owner/.mozilla/firefox"), data);
 
-        AgentAdapters.Chosen chosen = AgentAdapters.choose("folder", workingDirectory, data, places, owner,
-                warnings::add);
+        AgentAdapters.Chosen chosen = AgentAdapters.choose("folder", workingDirectory, data, places,
+                temp.resolve("runtime"), owner, warnings::add);
 
         assertThat(chosen.adapter().startSession("places").id()).isEqualTo(places.toString());
         assertThat(choose("folder").adapter().startSession("places").id()).isEqualTo("[]");
+    }
+
+    @Test
+    @Tag("ADAPTER-55")
+    void anAdapterGetsTheRuntimeDirectory() throws Exception {
+        adapterJar("folder.jar", "folder", API, FolderAdapterProvider.class);
+        Path runtime = temp.resolve("runtime");
+
+        AgentAdapters.Chosen chosen = AgentAdapters.choose("folder", workingDirectory, data, List.of(), runtime,
+                owner, warnings::add);
+
+        assertThat(chosen.adapter().startSession("runtime").id()).isEqualTo(runtime.toString());
+        assertThat(choose("folder").adapter().startSession("runtime").id())
+                .isEqualTo(data.resolve("run").toString());
     }
 
     @Test

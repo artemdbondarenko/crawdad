@@ -8,31 +8,39 @@ import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.util.function.Consumer;
 
 /**
- * An adapter that names its working folder as its session, or in the mode {@code places} the places of device keys, so {@link AgentAdaptersTest} can see what it got.
+ * An adapter that names its working folder as its session, in the mode {@code places} the places of device keys, or
+ * in the mode {@code runtime} its runtime directory, so {@link AgentAdaptersTest} can see what it got.
  * Provider and adapter in one class, so the jar needs only this class.
  */
 public final class FolderAdapterProvider implements AgentAdapterProvider, AgentAdapter {
 
     private final String folder;
     private final String places;
+    private final String runtime;
 
     public FolderAdapterProvider() {
-        this("", "");
+        this("", "", "");
     }
 
-    private FolderAdapterProvider(String folder, String places) {
+    private FolderAdapterProvider(String folder, String places, String runtime) {
         this.folder = folder;
         this.places = places;
+        this.runtime = runtime;
     }
 
     @Override
     public AgentAdapter create(AdapterContext context) {
-        return new FolderAdapterProvider(context.workingDirectory().toString(), context.protectedPaths().toString());
+        return new FolderAdapterProvider(context.workingDirectory().toString(), context.protectedPaths().toString(),
+                context.runtimeDirectory().toString());
     }
 
     @Override
     public SessionStart startSession(String modeId) {
-        return SessionStart.withoutExternalId(modeId.equals("places") ? places : folder);
+        return SessionStart.withoutExternalId(switch (modeId) {
+            case "places" -> places;
+            case "runtime" -> runtime;
+            default -> folder;
+        });
     }
 
     @Override
