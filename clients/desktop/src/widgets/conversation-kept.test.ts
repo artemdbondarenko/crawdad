@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ChatRegistry,
+  textsOf,
   type AnswerItem,
   type Conversation,
   type ConversationEntry,
   type Mode,
+  type ToolCallItem,
 } from "@crawdad/shared";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
@@ -68,8 +70,13 @@ const agent = (id: string, text: string, more: Partial<Agent> = {}): Agent => ({
   complete: false,
   ...more,
 });
-const tool = (toolId: string, status: "running" | "done" = "done"): AnswerItem =>
-  ({ kind: "tool", toolId, toolKind: "read", title: `Read ${toolId}`, status }) as AnswerItem;
+const tool = (toolId: string, status: "running" | "done" = "done"): ToolCallItem => ({
+  kind: "tool",
+  toolId,
+  toolKind: "read",
+  title: `Read ${toolId}`,
+  status,
+});
 const request = (requestId: string, more: object = {}): AnswerItem => ({
   kind: "request",
   requestId,
@@ -236,7 +243,9 @@ describe("what stays on the page while an answer grows", () => {
       );
     });
 
-    expect(removed.map((node) => node.textContent)).toEqual(["Read t2 — running"]);
+    expect(
+      removed.filter((node) => node instanceof HTMLElement).map((node) => node.textContent),
+    ).toEqual(["Read t2 — running"]);
     expect(document.activeElement).toBe(button);
     button.click();
     expect(connection.answers).toEqual(["r1 allow"]);
@@ -264,7 +273,7 @@ describe("what stays on the page while an answer grows", () => {
     show(agent("m1", "a"));
     expect(entry.hasAttribute("data-interrupted")).toBe(false);
     expect(entry.hasAttribute("data-pending")).toBe(true);
-    expect(entry.textContent).toBe("Agenta");
+    expect(entry.textContent).toBe("a");
   });
 });
 
@@ -286,9 +295,9 @@ describe("an answer whose beginning is not here", () => {
 
   it("UI-50: the whole text has the end of the answer after it", () => {
     show(agent("m1", "b", { beginningMissing: true, stopped: true, complete: true }));
-    expect(one("li").textContent).toBe(`Agent${LOADING} Stopped`);
+    expect(one("li").textContent).toBe(`${LOADING} Stopped`);
     show(agent("m1", "ab", { stopped: true, complete: true }));
-    expect(one("li").textContent).toBe("Agentab Stopped");
+    expect(one("li").textContent).toBe("ab Stopped");
   });
 });
 
@@ -310,7 +319,7 @@ describe("what is drawn again", () => {
     show(user("**a**"), agent("m1", "**b**"));
     connection.change({ markdownVersion: "2.0" });
     expect(all("strong")).toHaveLength(0);
-    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual(["**a**", "Agent**b**"]);
+    expect(all("li[data-kind]").map((item) => item.textContent)).toEqual(["**a**", "**b**"]);
 
     connection.change({ markdownVersion: "1.0" });
     expect(all("strong").map((element) => element.textContent)).toEqual(["a", "b"]);
@@ -385,7 +394,7 @@ describe("what is drawn again", () => {
 });
 
 describe("S-UI-11: ordered answer segments", () => {
-  it("UI-3, UI-49: keeps each block and a single heading when an action follows", () => {
+  it("UI-3, UI-49: keeps each block without an author label when an action follows", () => {
     const before = "```\nfirst";
     show(agent("m", before));
     const block = one("pre");
@@ -394,8 +403,91 @@ describe("S-UI-11: ordered answer segments", () => {
     expect(one("pre")).toBe(block);
     expect(one("[data-intermediate]").contains(block)).toBe(true);
     expect(one("strong").textContent).toBe("after");
-    expect(one("[data-role=kind-label]").textContent).toBe("Agent");
-    expect(one("li").textContent).toMatch(/first.*Read t.*after/s);
+    expect(all("[data-role=kind-label]")).toHaveLength(0);
+    expect(one("li").textContent).toMatch(/first.*after.*Read t/s);
+  });
+
+  it("UI-14: keeps one disclosure at the end as the current command changes", () => {
+    const first = { ...tool("first"), offset: 1 };
+    const second = { ...tool("second", "running"), offset: 2 };
+    show(agent("m", "abc", { items: [first, second, request("r")] }));
+    const group = one("details") as HTMLDetailsElement;
+    expect(group.open).toBe(false);
+    expect(one("li").lastElementChild).toBe(group);
+    expect(group.contains(one("[data-role=request]"))).toBe(false);
+    const summary = one("summary");
+    const icon = one("summary > svg");
+    expect(summary.firstChild).toBe(icon);
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(summary.textContent).toBe("Reading files");
+    expect(all("details > [data-role=tool]")).toHaveLength(2);
+    expect(summary.hasAttribute("data-running")).toBe(true);
+    summary.click();
+    expect(group.open).toBe(true);
+    const items = [first, { ...tool("second"), offset: 2 }];
+    show(agent("m", "abc", { items, complete: true }));
+    expect(one("summary")).toBe(summary);
+    expect(summary.firstChild).toBe(icon);
+    expect(summary.textContent).toBe("Explored the project in 2 commands");
+    expect(group.open).toBe(true);
+    expect(all("details > [data-role=tool]").map((line) => line.textContent)).toEqual([
+      "Read first — done",
+      "Read second — done",
+    ]);
+    show();
+    show(agent("m", "abc", { items, complete: true }));
+    expect(one("details").hasAttribute("open")).toBe(false);
+    expect(one("summary").textContent).toBe("Explored the project in 2 commands");
+  });
+
+  it.each([
+    ["/bin/bash -lc 'ls -la'", "Listing files", "Listed files"],
+    ["/bin/bash -lc 'git log -5 --stat'", "Checking commit history", "Checked commit history"],
+    ["git status", "Checking changes", "Checked changes"],
+    ["rg hello", "Searching files", "Searched files"],
+    ["cat README.md", "Reading files", "Read files"],
+    ["pnpm test", "Running tests", "Ran tests"],
+    ["ls && other", "Running a command", "Ran a command"],
+  ])("UI-14: describes %s and keeps its title inside the list", (title, active, done) => {
+    const call = { ...tool("t", "running"), toolKind: "execute" as const, title };
+    show(agent("m", "", { items: [call] }));
+    expect(one("summary").textContent).toBe(active);
+    expect(one("details > [data-role=tool]").textContent).toContain(title);
+    show(agent("m", "", { items: [{ ...call, status: "done" }], complete: true }));
+    expect(one("summary").textContent).toBe(done);
+  });
+
+  it("UI-14, LANG-14: describes the current action and the result in Russian", () => {
+    connection = new FakeConnection();
+    mountPage(root, BUILTIN_LAYOUT, { connection, texts: textsOf("ru"), reload: () => {} });
+    list = root.querySelector('[data-role="messages"]') as HTMLElement;
+    const first = { ...tool("one"), toolKind: "execute" as const, title: "/bin/bash -lc 'ls -la'" };
+    const second = {
+      ...tool("two"),
+      toolKind: "execute" as const,
+      title: "/bin/bash -lc 'git log -5 --stat'",
+    };
+    show(agent("m", "a", { items: [{ ...first, status: "running" }] }));
+    expect(one("summary").textContent).toBe("Просматриваю список файлов");
+    show(agent("m", "ab", { items: [first, { ...second, status: "running" }] }));
+    expect(one("summary").textContent).toBe("Изучаю историю коммитов");
+    show(agent("m", "abc", { items: [first, second], complete: true }));
+    expect(one("summary").textContent).toBe("Изучение проекта · 2 команды");
+    expect(one("summary").lang).toBe("ru");
+    expect(all("[data-role=kind-label]")).toHaveLength(0);
+  });
+
+  it("UI-14: follows concurrent calls and stops showing activity on interruption", () => {
+    const first = { ...tool("one", "running"), toolKind: "edit" as const };
+    show(agent("m", "", { items: [first, tool("two", "running")] }));
+    expect(one("summary").textContent).toBe("Reading files");
+    const items = [first, tool("two")];
+    show(agent("m", "", { items }));
+    expect(one("summary").textContent).toBe("Editing files");
+    show(agent("m", "", { items, interrupted: true }));
+    expect(one("summary").hasAttribute("data-running")).toBe(false);
+    expect(one("summary").textContent).toBe("2 commands — unfinished");
+    expect(one('[data-status="unfinished"]').textContent).toBe("Read one — unfinished");
   });
 
   it("UI-3, UI-33: restores the final text when only actions follow", () => {

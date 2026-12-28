@@ -11,7 +11,7 @@ li[data-kind] {
   padding: calc(var(--cd-space) / 2) var(--cd-space);
 }
 
-/* UI-19: answers, notices and errors keep a visible label. Only quotations within a reply have a quote bar. */
+/* UI-19: notices and errors keep a visible label. Only quotations within a reply have a quote bar. */
 [data-role="kind-label"] {
   display: block;
   width: fit-content;
@@ -404,4 +404,37 @@ li[data-kind="error"] {
   height: auto;
   max-width: 100%;
   max-height: 85dvh;
+}
+
+[data-role="commands"] > summary {
+  cursor: pointer;
+  color: var(--cd-color-muted);
+}
+
+[data-role="commands"] > summary > svg {
+  width: 0.875em;
+  height: 0.875em;
+  vertical-align: -0.1em;
+  margin-inline-end: calc(var(--cd-space) / 2);
+}
+
+[data-role="commands"] > [data-role="tool"] {
+  display: block;
+  padding-inline-start: var(--cd-space);
+}
+
+[data-role="commands"] > summary[data-running] {
+  color: var(--cd-color-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-role="commands"] > summary[data-running] {
+    animation: command-pulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes command-pulse {
+  50% {
+    color: var(--cd-color-fg);
+  }
 }

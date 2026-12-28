@@ -359,6 +359,7 @@ describe("the page CSS", () => {
     expect(layerOf(tool)).toBe("widgets");
     expect(tool.toString()).toContain("var(--cd-color-muted)");
     // STYLE-4: one rule of the style has the whole look of these lines.
+    expect(readFileSync(ui("style.css"), "utf8")).not.toContain("[data-intermediate]");
     const styled = ruleFor(sheets, '[data-role="messages"] [data-role="tool"]');
     expect(layerOf(styled)).toBe("theme");
     for (const part of ["color: #839496", "font-family:", "font-style: italic"]) {
