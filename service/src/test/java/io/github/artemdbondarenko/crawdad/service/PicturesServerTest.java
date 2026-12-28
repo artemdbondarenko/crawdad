@@ -82,16 +82,16 @@ class PicturesServerTest {
                 .PUT(BodyPublishers.ofByteArray(PICTURE)).build(), BodyHandlers.ofByteArray());
     }
 
-    /** Creates a chat with a text and returns its id. */
-    private String newChat() throws Exception {
+    /** Creates a chat with the picture alone and returns its id. */
+    private String newChatWithThePicture() throws Exception {
         String authority = server.address().getAuthority();
         ClientUpgradeRequest upgrade = new ClientUpgradeRequest(URI.create("ws://" + authority + "/ws"));
         upgrade.setHeader("Origin", "http://" + authority);
         upgrade.setCookies(List.of(new HttpCookie("crawdad_device_" + server.address().getPort(), laptop.key())));
         Inbox chat = new Inbox();
         chat.session = webSocketClient.connect(chat, upgrade).get(5, TimeUnit.SECONDS);
-        chat.send(UserMessage.ofDraft("draft", "hello", "ask"));
-        chat.answerText();
+        chat.send(new UserMessage(null, "draft", "", "ask", List.of(ID)));
+        assertThat(chat.answerText()).isEqualTo("You said: \nPictures: image/png " + PICTURE.length + " bytes");
         return stores.registry().snapshot().getFirst().sessionId();
     }
 
@@ -100,10 +100,12 @@ class PicturesServerTest {
     @Tag("HTTP-3")
     @Tag("PIC-9")
     @Tag("PIC-15")
+    @Tag("PIC-13")
+    @Tag("PIC-19")
+    @Tag("FAKE-13")
     void aPictureOfAChatIsServedWithTheHeadersOfThePage() throws Exception {
-        String chat = newChat();
         HttpResponse<byte[]> sent = put();
-        stores.pictures().attach(laptop.device().id(), List.of(ID), chat);
+        String chat = newChatWithThePicture();
 
         HttpResponse<byte[]> shown = http.send(request("/pictures/" + chat + "/" + ID).build(),
                 BodyHandlers.ofByteArray());
@@ -136,9 +138,8 @@ class PicturesServerTest {
     @Tag("PIC-14")
     @Tag("PIC-16")
     void aStartKeepsThePicturesOfItsChatsOnly() throws Exception {
-        String chat = newChat();
         put();
-        stores.pictures().attach(laptop.device().id(), List.of(ID), chat);
+        String chat = newChatWithThePicture();
         put();
         server.stop();
 

@@ -4,6 +4,8 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
 import io.github.artemdbondarenko.crawdad.adapter.ChangeOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
+import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
+import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -15,6 +17,9 @@ import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.mode.ChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Attached;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Held;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.End;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
@@ -28,6 +33,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -68,6 +74,9 @@ final class Chat {
             this.words = words;
         }
     }
+
+    /** What the owner sent in one message: a text, pictures, or both. */
+    record Sent(String text, Held pictures) {}
 
     private final Chats chats;
     private final AgentAdapter adapter;
@@ -141,13 +150,13 @@ final class Chat {
     }
 
     /** Opens the new chat for the connection its first text came from and answers the text ({@code SES-2}). */
-    void begin(ChatClient client, String draftId, String text, String shownMode, Instant at) {
+    void begin(ChatClient client, String draftId, Sent sent, String shownMode, Instant at) {
         synchronized (this) {
             viewers.add(client);
             client.send(new ProtocolMessage.SessionOpened(id, draftId, summary()));
             chats.tellAll(new ProtocolMessage.SessionChanged(summary()));
         }
-        turns.execute(() -> converse(client, text, shownMode, at, true));
+        turns.execute(() -> converse(client, sent, shownMode, at, true));
     }
 
     /** Closes the chat for {@code client}, which hears of it no more ({@code SES-22}). It stops nothing. */
@@ -237,9 +246,10 @@ final class Chat {
 
     // Texts and their answers
 
-    /** Takes a text of the owner, to be answered after those before it. */
-    void text(ChatClient from, String text, String shownMode) {
+    /** Takes a text of the owner with the pictures of these ids, to be answered after those before it. */
+    void text(ChatClient from, String text, List<String> pictureIds, String shownMode) {
         Instant at = chats.clock().instant();
+        Optional<Held> held;
         synchronized (this) {
             if (refuseNotOpen(from) || refuseDeleting(from)) {
                 return;
@@ -250,6 +260,11 @@ final class Chat {
                         "The agent has not let go of the answer that was stopped; send the text again in a moment");
                 return;
             }
+            held = chats.pictures().hold(from.device().id(), pictureIds);
+            if (held.isEmpty()) {
+                error(from, ErrorCode.PICTURE_GONE, Chats.PICTURE_GONE);
+                return;
+            }
             inLine++;
         }
         turns.execute(() -> {
@@ -257,12 +272,12 @@ final class Chat {
                 inLine--;
                 turning = true;
             }
-            converse(from, text, shownMode, at, false);
+            converse(from, new Sent(text, held.get()), shownMode, at, false);
         });
     }
 
     /** Answers one text, when the folder is trusted, and looks at the folder again after the answer. */
-    private void converse(ChatClient from, String text, String shownMode, Instant at, boolean folderChecked) {
+    private void converse(ChatClient from, Sent sent, String shownMode, Instant at, boolean folderChecked) {
         boolean refused;
         synchronized (this) {
             turning = true;
@@ -278,10 +293,11 @@ final class Chat {
             if (refuseUntrusted(from) || !raise(from)) {
                 return;
             }
-            if (turn(from, text, shownMode, at)) {
+            if (turn(from, sent, shownMode, at)) {
                 chats.folder().check();
             }
         } finally {
+            chats.pictures().release(sent.pictures());
             synchronized (this) {
                 turning = false;
                 if (live != null) {
@@ -394,11 +410,13 @@ final class Chat {
     }
 
     /** Has the agent answer one text in the mode of the chat; false when the agent did not get the text. */
-    private boolean turn(ChatClient from, String text, String shownMode, Instant at) {
+    private boolean turn(ChatClient from, Sent sent, String shownMode, Instant at) {
         if (!dropGrants()) {
             error(from, ErrorCode.AGENT_MODE_NOT_CHANGED, "The agent could not change its mode; send the text again");
             return false;
         }
+        boolean seen = sent.pictures().size() == 0 || takesPictures();
+        List<Attached> pictures;
         Answer current;
         String session;
         String turnMode;
@@ -414,14 +432,22 @@ final class Chat {
                         "The mode of the chat has changed; check it and send the text again");
                 return false;
             }
+            Optional<List<Attached>> attached = attach(from, sent.pictures());
+            if (attached.isEmpty()) {
+                return false;
+            }
+            pictures = attached.get();
             try {
                 if (contextLost) {
                     chats.timelines().append(id,
                             new TimelineEntry.Note(NoteKind.CONTEXT_LOST, chats.clock().instant()));
                     contextLost = false;
                 }
-                chats.timelines().append(id, new TimelineEntry.User(text, at));
+                chats.timelines().append(id, new TimelineEntry.User(sent.text(), at, pictures.stream()
+                        .map(picture -> new TimelineEntry.Picture(picture.id(), picture.header().type(),
+                                picture.header().width(), picture.header().height())).toList(), !seen));
             } catch (IOException e) {
+                detach(pictures);
                 unwritten(e);
                 error(from, ErrorCode.TEXT_NOT_KEPT,
                         "The text could not be kept in the chat and was not sent to the agent");
@@ -441,9 +467,12 @@ final class Chat {
                         LogText.safe(from.device().name()));
                 tellAgentThePlace();
             }
+            if (!seen) {
+                tellViewers(new ProtocolMessage.UserPicturesUnseen(id));
+            }
         }
         try {
-            adapter.sendMessage(session, text, turnMode, event -> report(current, event));
+            adapter.sendMessage(session, forAgent(sent.text(), pictures, seen), turnMode, event -> report(current, event));
         } catch (RuntimeException e) {
             synchronized (this) {
                 if (answer == current) {
@@ -459,6 +488,71 @@ final class Chat {
             finish(current, End.FAILED, CLOSED, null, SessionState.IDLE);
         }
         return true;
+    }
+
+    /** Whether the agent accepts pictures now ({@code ADAPTER-52}); not when the adapter does not say. */
+    private boolean takesPictures() {
+        String session;
+        synchronized (this) {
+            session = live;
+        }
+        try {
+            return session != null && adapter.takesPictures(session);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "The agent did not say whether it takes pictures in session " + LogText.safe(id), e);
+            return false;
+        }
+    }
+
+    /** Puts the pictures of a message into the chat ({@code PIC-13}); nothing, after an error, when it cannot. */
+    private Optional<List<Attached>> attach(ChatClient from, Held pictures) {
+        try {
+            Optional<List<Attached>> attached = chats.pictures().attach(pictures, id);
+            if (attached.isEmpty()) {
+                error(from, ErrorCode.PICTURE_GONE, Chats.PICTURE_GONE);
+            }
+            return attached;
+        } catch (IOException e) {
+            // Not its message, which holds the path of a picture (LOG-10).
+            LOG.log(Level.WARNING, "A picture cannot be kept in chat {0}: {1}", LogText.safe(id),
+                    PictureStore.kind(e));
+            error(from, ErrorCode.TEXT_NOT_KEPT,
+                    "The pictures could not be kept in the chat and the message was not sent to the agent");
+            return Optional.empty();
+        }
+    }
+
+    /** Takes the pictures of a message that is not in the timeline out of the chat. */
+    private void detach(List<Attached> pictures) {
+        if (pictures.isEmpty()) {
+            return;
+        }
+        try {
+            chats.pictures().detach(id, pictures.stream().map(Attached::id).toList());
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "A picture cannot be deleted from chat {0}: {1}", LogText.safe(id),
+                    PictureStore.kind(e));
+        }
+    }
+
+    /** The message as the agent gets it: with its pictures, or with a line about them ({@code PIC-20}). */
+    private OwnerMessage forAgent(String text, List<Attached> pictures, boolean seen) {
+        if (!seen) {
+            String about = pictures.size() == 1
+                    ? "[The owner attached a picture to this message. You cannot see it.]"
+                    : "[The owner attached " + pictures.size() + " pictures to this message. You cannot see them.]";
+            return new OwnerMessage(text.isEmpty() ? about : text + "\n\n" + about, List.of());
+        }
+        List<Picture> contents = new ArrayList<>();
+        for (Attached picture : pictures) {
+            try {
+                contents.add(new Picture(picture.header().type(), chats.pictures().content(id, picture.id())));
+            } catch (IOException e) {
+                // Without the cause, whose message holds the path of the picture (LOG-10).
+                throw new IllegalStateException("A picture of the message cannot be read: " + PictureStore.kind(e));
+            }
+        }
+        return new OwnerMessage(text, contents);
     }
 
     /**
@@ -1010,7 +1104,7 @@ final class Chat {
         }
     }
 
-    /** Deletes the agent's record, then the timeline, then the entry of the registry ({@code SES-43}). */
+    /** Deletes the agent's record, the pictures, the timeline and the entry of the registry ({@code SES-43}). */
     private void erase() {
         CompletableFuture<Void> end;
         synchronized (this) {
@@ -1069,6 +1163,14 @@ final class Chat {
     }
 
     private void eraseFiles(DeleteOutcome outcome) {
+        try {
+            chats.pictures().deleteChat(id);
+        } catch (IOException e) {
+            // Not its message, which holds the path of a picture (LOG-10).
+            notDeleted(ErrorCode.CHAT_NOT_DELETED, "A file of the chat could not be deleted",
+                    "a picture: " + PictureStore.kind(e));
+            return;
+        }
         try {
             chats.timelines().delete(id);
             chats.registry().remove(id);

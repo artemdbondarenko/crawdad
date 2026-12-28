@@ -11,6 +11,7 @@ import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
@@ -26,6 +27,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.stream.Stream;
 import org.eclipse.jetty.util.thread.Scheduler;
@@ -60,8 +62,8 @@ final class Endpoints {
             Instant then = Instant.parse("2026-12-12T10:00:00Z");
             store.save(Stream.of(existing).map(id -> new SessionEntry(id, newChats.adapter(),
                     newChats.workingDirectory().toString(), null, id, then, then, SessionState.IDLE, null)).toList());
-            return new Chats(adapter, SessionRegistry.open(store), JsonlTimelineStore.in(data), newChats, folder,
-                    Optional.empty(), clock, threads);
+            return new Chats(adapter, SessionRegistry.open(store), JsonlTimelineStore.in(data),
+                    PictureStore.in(data, Set.of(existing)), newChats, folder, Optional.empty(), clock, threads);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.OptionKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.OwnerMessage;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -39,10 +40,13 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummar
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserPicturesUnseen;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureFiles;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
@@ -80,6 +84,8 @@ import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -103,6 +109,7 @@ class ChatsTest {
     private final FolderGate folder = Endpoints.trustedFolder();
     private DataDirectory data;
     private NewChatMode newChats;
+    private PictureStore pictures;
     private Chats chats;
     /** The time for the chats, or null for the real one. */
     private volatile Instant now;
@@ -123,8 +130,11 @@ class ChatsTest {
     private void start(String workdir, Optional<Instant> lastRevocation) throws Exception {
         newChats = new NewChatMode(new ModePolicy(agent.modes(), Path.of(workdir), data.data(), Path.of("/no/home")),
                 NewChatModeStore.inMemory(), "fake", Path.of(workdir), InstantSource.system());
-        chats = new Chats(agent, SessionRegistry.open(JsonSessionStore.in(data)), JsonlTimelineStore.in(data),
-                newChats, folder, lastRevocation, () -> now != null ? now : Instant.now(),
+        SessionRegistry registry = SessionRegistry.open(JsonSessionStore.in(data));
+        pictures = PictureStore.in(data, registry.snapshot().stream().map(SessionEntry::sessionId)
+                .collect(Collectors.toSet()));
+        chats = new Chats(agent, registry, JsonlTimelineStore.in(data), pictures, newChats, folder,
+                lastRevocation, () -> now != null ? now : Instant.now(),
                 task -> threads.add(Thread.ofVirtual().start(task)));
     }
 
@@ -2069,6 +2079,278 @@ class ChatsTest {
     }
 
     /** Each entry in a few words: its kind and what tells it apart. */
+    // Pictures
+
+    private static final byte[] PNG = PictureFiles.png(40, 30);
+    private static final byte[] WIDE = PictureFiles.png(1000, 30);
+
+    private static String pictureId(int number) {
+        return String.format("%032x", number);
+    }
+
+    /** Has the device send a picture, as {@code PUT /pictures/<id>} does. */
+    private void picture(String device, int number, byte[] content) throws Exception {
+        PictureFiles.keep(pictures, device, pictureId(number), content);
+    }
+
+    private static UserMessage withPictures(String sessionId, String text, int... numbers) {
+        List<String> ids = IntStream.of(numbers).mapToObj(ChatsTest::pictureId).toList();
+        return new UserMessage(sessionId, sessionId == null ? "draft" : null, text, "ask", ids);
+    }
+
+    private Path pictureFile(String chat, int number) {
+        return data.data().resolve("pictures").resolve(chat).resolve(pictureId(number));
+    }
+
+    /** {@code S-PIC-1}. */
+    @Test
+    @Tag("PIC-13")
+    @Tag("PIC-16")
+    @Tag("PIC-19")
+    @Tag("ADAPTER-52")
+    @Tag("ADAPTER-53")
+    void anAgentThatTakesPicturesGetsThemInTheirOrder() throws Exception {
+        Client laptop = connect("laptop");
+        picture("laptop", 1, PNG);
+        picture("laptop", 2, WIDE);
+        String[] stored = new String[1];
+        agent.whileSending = () -> stored[0] = timelines();
+
+        laptop.send(withPictures(null, "The button moved", 2, 1));
+        String one = laptop.next(SessionOpened.class).sessionId();
+        laptop.idle(one);
+
+        OwnerMessage got = agent.messages.getFirst();
+        assertThat(got.text()).isEqualTo("The button moved");
+        assertThat(got.pictures()).extracting(picture -> picture.type()).containsExactly("image/png", "image/png");
+        assertThat(got.pictures().getFirst().content()).isEqualTo(WIDE);
+        assertThat(got.pictures().getLast().content()).isEqualTo(PNG);
+        // The entry of the owner was in the timeline before the agent got the message.
+        assertThat(stored[0]).contains("The button moved", pictureId(1), pictureId(2));
+        TimelineEntry.User sent = (TimelineEntry.User) laptop.history(one).getFirst();
+        assertThat(sent.pictures()).containsExactly(
+                new ProtocolMessage.Picture(pictureId(2), "image/png", 1000, 30),
+                new ProtocolMessage.Picture(pictureId(1), "image/png", 40, 30));
+        assertThat(sent.unseen()).isNull();
+        assertThat(laptop.all).noneMatch(UserPicturesUnseen.class::isInstance);
+        assertThat(pictureFile(one, 1)).hasBinaryContent(PNG);
+    }
+
+    private String timelines() {
+        try (Stream<Path> files = Files.walk(data.data())) {
+            return files.filter(file -> file.toString().endsWith(".jsonl")).map(file -> {
+                try {
+                    return Files.readString(file);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }).collect(Collectors.joining());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** {@code S-PIC-2}. */
+    @Test
+    @Tag("PIC-20")
+    @Tag("ADAPTER-52")
+    void anAgentThatTakesNoPicturesIsToldOfThem() throws Exception {
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        for (int number = 1; number <= 4; number++) {
+            picture("laptop", number, PNG);
+        }
+        agent.takesPictures = () -> false;
+        phone.open(one);
+
+        laptop.send(withPictures(one, "The button moved", 1, 2));
+        assertThat(phone.next(UserPicturesUnseen.class).sessionId()).isEqualTo(one);
+        assertThat(laptop.next(UserPicturesUnseen.class).sessionId()).isEqualTo(one);
+        laptop.idle(one);
+        agent.takesPictures = () -> {
+            throw new IllegalStateException("no word");
+        };
+        laptop.send(withPictures(one, "", 3));
+        laptop.idle(one);
+
+        assertThat(agent.messages.stream().skip(1)).containsExactly(
+                new OwnerMessage("The button moved\n\n"
+                        + "[The owner attached 2 pictures to this message. You cannot see them.]", List.of()),
+                new OwnerMessage("[The owner attached a picture to this message. You cannot see it.]", List.of()));
+        // An agent that takes pictures later changes nothing about these.
+        agent.takesPictures = () -> true;
+        restart(A);
+        laptop = connect("laptop");
+        laptop.open(one);
+        laptop.send(withPictures(one, "seen", 4));
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.PICTURE_GONE);
+        List<TimelineEntry.User> sent = laptop.history(one).stream().filter(TimelineEntry.User.class::isInstance)
+                .map(TimelineEntry.User.class::cast).toList();
+        assertThat(sent).extracting(TimelineEntry.User::text).containsExactly("hello", "The button moved", "");
+        assertThat(sent).extracting(TimelineEntry.User::unseen).containsExactly(null, true, true);
+    }
+
+    /** {@code S-PIC-6}. */
+    @Test
+    @Tag("PIC-13")
+    void aMessageWithAPictureThatIsNotThereStartsNothing() throws Exception {
+        Client laptop = connect("laptop");
+        picture("phone", 1, PNG);
+        picture("laptop", 2, PNG);
+        for (UserMessage message : List.of(withPictures(null, "x", 1), withPictures(null, "x", 2, 3))) {
+            laptop.send(message);
+            assertThat(laptop.next(ProtocolMessage.Error.class)).returns(ErrorCode.PICTURE_GONE,
+                    ProtocolMessage.Error::code).returns("draft", ProtocolMessage.Error::draftId);
+        }
+        assertThat(laptop.list()).isEmpty();
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+
+        laptop.send(withPictures(one, "x", 2, 1));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class)).returns(ErrorCode.PICTURE_GONE,
+                ProtocolMessage.Error::code).returns(one, ProtocolMessage.Error::sessionId);
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+        // The picture that was there still is.
+        laptop.send(withPictures(one, "y", 2));
+        laptop.idle(one);
+        assertThat(agent.messages.getLast().pictures()).hasSize(1);
+        // It belongs to that message now.
+        laptop.send(withPictures(one, "z", 2));
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.PICTURE_GONE);
+    }
+
+    @Test
+    @Tag("PIC-13")
+    void thePicturesOfAMessageThatIsRefusedAreLetGo() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        picture("laptop", 1, PNG);
+
+        laptop.send(new UserMessage(one, null, "x", "another", List.of(pictureId(1))));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_MODE_CHANGED);
+        // Nobody holds it any more, so another message may name it, and it goes when its term is over.
+        await(() -> pictures.hold("laptop", List.of(pictureId(1))).isPresent());
+        assertThat(pictureFile(one, 1)).doesNotExist();
+    }
+
+    /** {@code S-PIC-4}. */
+    @Test
+    @Tag("SES-6")
+    void aChatThatBeginsWithAPictureAloneHasAnEmptyTitle() throws Exception {
+        Client laptop = connect("laptop");
+        picture("laptop", 1, PNG);
+
+        laptop.send(withPictures(null, "", 1));
+        String one = laptop.next(SessionOpened.class).sessionId();
+        laptop.idle(one);
+
+        assertThat(laptop.list()).extracting(SessionSummary::title).containsExactly("");
+        laptop.send(new SessionRename(one, "The button"));
+        assertThat(laptop.next(SessionChanged.class).summary().title()).isEqualTo("The button");
+    }
+
+    @Test
+    @Tag("PIC-13")
+    @Tag("LOG-10")
+    void picturesThatCannotBeKeptWithTheirMessageDoNotStay() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("hello");
+        laptop.idle(one);
+        picture("laptop", 1, PNG);
+        picture("laptop", 2, PNG);
+        List<String> logged = new CopyOnWriteArrayList<>();
+        Handler collect = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                logged.add(new SimpleFormatter().format(record));
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger log = Logger.getLogger("io.github.artemdbondarenko.crawdad");
+        log.addHandler(collect);
+        try {
+            // The timeline takes no entry.
+            Path timeline = data.data().resolve("timelines").resolve(one + ".jsonl");
+            Path aside = timeline.resolveSibling("aside");
+            Files.move(timeline, aside);
+            Files.createDirectory(timeline);
+            laptop.send(withPictures(one, "x", 1));
+            assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.TEXT_NOT_KEPT);
+            assertThat(pictureFile(one, 1)).doesNotExist();
+            Files.delete(timeline);
+            Files.move(aside, timeline);
+
+            // The folder of the chat takes no picture.
+            Path folder = pictureFile(one, 1).getParent();
+            Files.deleteIfExists(folder);
+            Files.createFile(folder);
+            laptop.send(withPictures(one, "x", 2));
+            assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.TEXT_NOT_KEPT);
+        } finally {
+            log.removeHandler(collect);
+        }
+
+        assertThat(agent.messages).hasSize(1);
+        assertThat(kinds(laptop.history(one))).containsExactly("User hello", "Agent You said: hello end");
+        assertThat(logged).anyMatch(line -> line.contains("A picture cannot be kept in chat " + one))
+                .noneMatch(line -> line.contains(pictureId(1)) || line.contains(pictureId(2)));
+    }
+
+    @Test
+    @Tag("ADAPTER-53")
+    @Tag("LOG-10")
+    void aMessageWhosePictureCannotBeReadFails() throws Exception {
+        Client laptop = connect("laptop");
+        picture("laptop", 1, PNG);
+        agent.whileStarting = () -> {
+            try {
+                Files.writeString(data.data().resolve("pictures/new").resolve(pictureId(1)), "no picture");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+
+        laptop.send(withPictures(null, "x", 1));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.AGENT_FAILED);
+        assertThat(agent.messages).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-43")
+    @Tag("PIC-16")
+    void thePicturesOfAChatAreDeletedBeforeItsTimeline() throws Exception {
+        agent.resumes = true;
+        Client laptop = connect("laptop");
+        picture("laptop", 1, PNG);
+        laptop.send(withPictures(null, "x", 1));
+        String one = laptop.next(SessionOpened.class).sessionId();
+        laptop.idle(one);
+        // A folder that is not empty cannot be deleted as a file.
+        Path stubborn = Files.createDirectories(pictureFile(one, 2).resolve("inside"));
+
+        laptop.delete(one);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_NOT_DELETED);
+        assertThat(kinds(laptop.history(one))).startsWith("User x");
+        Files.delete(stubborn);
+        Files.delete(stubborn.getParent());
+        laptop.delete(one);
+
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(one);
+        assertThat(pictureFile(one, 1).getParent()).doesNotExist();
+        assertThat(agent.steps).filteredOn(step -> step.startsWith("delete")).hasSize(2);
+    }
+
     private static List<String> kinds(List<TimelineEntry> entries) {
         return entries.stream().map(entry -> switch (entry) {
             case TimelineEntry.User user -> "User " + user.text();
@@ -2221,6 +2503,9 @@ class ChatsTest {
         private volatile Consumer<Consumer<AgentEvent>> script;
         private volatile Runnable whileStarting = () -> {};
         private volatile Runnable whileEnding = () -> {};
+        private volatile Runnable whileSending = () -> {};
+        private volatile Supplier<Boolean> takesPictures = () -> true;
+        private final List<OwnerMessage> messages = new CopyOnWriteArrayList<>();
         private volatile Supplier<DeleteOutcome> deleting = () -> DeleteOutcome.DELETED;
         private volatile Supplier<ChangeOutcome> renaming = () -> ChangeOutcome.DONE;
         private volatile Supplier<ChangeOutcome> moving = () -> ChangeOutcome.DONE;
@@ -2295,6 +2580,23 @@ class ChatsTest {
                 script.accept(listener);
             } else {
                 fake.sendMessage(sessionId, text, modeId, listener);
+            }
+        }
+
+        @Override
+        public boolean takesPictures(String sessionId) {
+            return takesPictures.get();
+        }
+
+        @Override
+        public void sendMessage(String sessionId, OwnerMessage message, String modeId,
+                Consumer<AgentEvent> listener) {
+            messages.add(message);
+            whileSending.run();
+            if (message.pictures().isEmpty()) {
+                sendMessage(sessionId, message.text(), modeId, listener);
+            } else {
+                fake.sendMessage(sessionId, message, modeId, listener);
             }
         }
 

@@ -172,15 +172,11 @@ final class ClientConnection implements ChatClient {
             case ProtocolMessage.SessionClose close -> work.accept(() -> chats.close(this, close.sessionId()));
             case ProtocolMessage.SessionHistory history ->
                     work.accept(() -> chats.history(this, history.sessionId(), history.before()));
-            // The service keeps no pictures yet, so none a message names is there (PIC-13).
-            case ProtocolMessage.UserMessage user when !user.pictures().isEmpty() ->
-                    send(new ProtocolMessage.Error(user.sessionId(), user.draftId(), ErrorCode.PICTURE_GONE,
-                            "A picture of the message is not there"));
             case ProtocolMessage.UserMessage user -> work.accept(() -> {
                 if (user.draftId() != null) {
-                    chats.create(this, user.draftId(), user.text(), user.modeId());
+                    chats.create(this, user.draftId(), user.text(), user.pictures(), user.modeId());
                 } else {
-                    chats.text(this, user.sessionId(), user.text(), user.modeId());
+                    chats.text(this, user.sessionId(), user.text(), user.pictures(), user.modeId());
                 }
             });
             case ProtocolMessage.SessionModeSet set ->

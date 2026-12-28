@@ -3,9 +3,11 @@ package io.github.artemdbondarenko.crawdad.service.pictures;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -16,7 +18,6 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -108,11 +109,29 @@ public final class PictureStore {
         private PictureHeader header;
         /** The device was revoked while it was sending. */
         private boolean dropped;
+        /** A message that names the picture waits for its turn. */
+        private boolean held;
+        /** The term is over; the picture stays only while it is held. */
+        private boolean expired;
 
         private Place(String device, String id, long bytes) {
             this.device = device;
             this.id = id;
             this.bytes = bytes;
+        }
+    }
+
+    /** The pictures of a message that waits for its turn: their term does not delete them ({@code PIC-14}). */
+    public static final class Held {
+
+        private final List<Place> places;
+
+        private Held(List<Place> places) {
+            this.places = List.copyOf(places);
+        }
+
+        public int size() {
+            return places.size();
         }
     }
 
@@ -244,7 +263,8 @@ public final class PictureStore {
     }
 
     private synchronized void expire(Place place) {
-        if (places.get(place.id) == place) {
+        place.expired = true;
+        if (places.get(place.id) == place && !place.held) {
             drop(place);
         }
     }
@@ -277,24 +297,50 @@ public final class PictureStore {
     }
 
     /**
-     * Puts the pictures into the chat, in the order of {@code ids}. Returns nothing, and changes nothing, unless each
-     * one is without a message, was sent by {@code device} and is named once ({@code PIC-13}). When a file cannot be
-     * moved, none of them is in the chat.
+     * Takes the pictures for a message, in the order of {@code ids}. Returns nothing, and changes nothing, unless each
+     * one is without a message, was sent by {@code device} and is named once ({@code PIC-13}). They must be given back
+     * with {@link #release(Held)}, whatever comes of the message.
      */
-    public synchronized Optional<List<Attached>> attach(String device, List<String> ids, String sessionId)
-            throws IOException {
-        Path chat = folderOf(sessionId);
-        List<Attached> attached = new ArrayList<>();
+    public synchronized Optional<Held> hold(String device, List<String> ids) {
+        List<Place> named = new ArrayList<>();
         for (String id : ids) {
             Place place = places.get(id);
-            if (place == null || place.header == null || !place.device.equals(device)
-                    || Files.exists(chat.resolve(id), LinkOption.NOFOLLOW_LINKS)) {
+            if (place == null || place.header == null || place.held || !place.device.equals(device)
+                    || named.contains(place)) {
                 return Optional.empty();
             }
-            attached.add(new Attached(id, place.header));
+            named.add(place);
         }
-        if (new HashSet<>(ids).size() != ids.size()) {
-            return Optional.empty();
+        named.forEach(place -> place.held = true);
+        return Optional.of(new Held(named));
+    }
+
+    /** Lets go of the pictures that did not get into a chat, and deletes those whose term is over meanwhile. */
+    public synchronized void release(Held pictures) {
+        for (Place place : pictures.places) {
+            if (places.get(place.id) == place) {
+                place.held = false;
+                if (place.expired) {
+                    drop(place);
+                }
+            }
+        }
+    }
+
+    /**
+     * Puts the pictures into the chat. Returns nothing, and changes nothing, when one of them is not there any more,
+     * since its device was revoked, or the chat has one with its id. When a file cannot be moved, none of them is in
+     * the chat.
+     */
+    public synchronized Optional<List<Attached>> attach(Held pictures, String sessionId) throws IOException {
+        if (pictures.places.isEmpty()) {
+            return Optional.of(List.of());
+        }
+        Path chat = folderOf(sessionId);
+        for (Place place : pictures.places) {
+            if (places.get(place.id) != place || Files.exists(chat.resolve(place.id), LinkOption.NOFOLLOW_LINKS)) {
+                return Optional.empty();
+            }
         }
         if (Files.isSymbolicLink(chat)) {
             throw new FileAlreadyExistsException("The folder of the chat is a link");
@@ -302,10 +348,10 @@ public final class PictureStore {
         DataDirectory.createPrivateDirectory(chat);
         List<String> moved = new ArrayList<>();
         try {
-            for (String id : ids) {
-                Files.move(fresh.resolve(id), chat.resolve(id));
-                places.remove(id);
-                moved.add(id);
+            for (Place place : pictures.places) {
+                Files.move(fresh.resolve(place.id), chat.resolve(place.id));
+                places.remove(place.id);
+                moved.add(place.id);
             }
             DataDirectory.sync(chat);
             DataDirectory.sync(directory);
@@ -317,7 +363,7 @@ public final class PictureStore {
             }
             throw e;
         }
-        return Optional.of(attached);
+        return Optional.of(pictures.places.stream().map(place -> new Attached(place.id, place.header)).toList());
     }
 
     /** Deletes pictures that {@link #attach} put into the chat and whose message was not written. */
@@ -360,6 +406,14 @@ public final class PictureStore {
         } catch (IOException e) {
             content.close();
             throw e;
+        }
+    }
+
+    /** The whole content of a picture of the chat. */
+    public byte[] content(String sessionId, String id) throws IOException {
+        Opened picture = read(sessionId, id).orElseThrow(() -> new NoSuchFileException("A picture of the chat"));
+        try (InputStream content = Channels.newInputStream(picture.content())) {
+            return content.readAllBytes();
         }
     }
 
@@ -409,7 +463,7 @@ public final class PictureStore {
     }
 
     /** The kind of a failure for the log: its message holds the path of the file ({@code LOG-10}). */
-    static String kind(Exception failure) {
+    public static String kind(Exception failure) {
         return failure.getClass().getSimpleName();
     }
 }

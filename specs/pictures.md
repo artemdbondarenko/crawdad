@@ -230,5 +230,3 @@ An entry `user` of the [timeline](sessions.md#timeline-entries) with pictures ho
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `PIC-1`–`PIC-8` | The client ignores a pasted picture and shows none. | #305 |
-| `PIC-13`, `PIC-14`, `PIC-19`, `PIC-20` | Every message that names a picture is answered with `picture_gone`, so a picture never gets into a chat and is deleted when its term is over. | #305 |
-| `PIC-16` | Deleting a chat does not delete its pictures; there are none yet. | #305 |

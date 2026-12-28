@@ -190,7 +190,7 @@ class PicturesHandlerTest {
         Answer sent = put(ID, PICTURE);
         assertThat(sent.status()).isEqualTo(204);
         assertThat(sent.head()).contains("cache-control: no-store");
-        store.attach(laptopId, List.of(ID), CHAT);
+        store.attach(store.hold(laptopId, List.of(ID)).orElseThrow(), CHAT);
 
         Answer shown = get("/pictures/" + CHAT + "/" + ID);
 
@@ -206,7 +206,7 @@ class PicturesHandlerTest {
         byte[] large = Arrays.copyOf(PICTURE, 9_000);
         large[8_999] = 42;
         put(ID, large);
-        store.attach(laptopId, List.of(ID), CHAT);
+        store.attach(store.hold(laptopId, List.of(ID)).orElseThrow(), CHAT);
 
         assertThat(get("/pictures/" + CHAT + "/" + ID).body()).isEqualTo(large);
     }
@@ -219,7 +219,7 @@ class PicturesHandlerTest {
                 CHAT + "/..%2fnew%2f" + ID)) {
             assertThat(get("/pictures/" + path).status()).as(path).isIn(400, 404);
         }
-        store.attach(laptopId, List.of(ID), HIDDEN_CHAT);
+        store.attach(store.hold(laptopId, List.of(ID)).orElseThrow(), HIDDEN_CHAT);
 
         assertThat(get("/pictures/" + HIDDEN_CHAT + "/" + ID).status()).isEqualTo(404);
     }
