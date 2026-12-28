@@ -28,6 +28,24 @@ class RealCodexTest {
     @TempDir
     Path workingDirectory;
 
+    /** The runtime directory of the service, where Codex gets its own folder ({@code CODEX-2}). */
+    @TempDir
+    Path runtime;
+
+    private AdapterContext context() {
+        return new AdapterContext() {
+            @Override
+            public Path workingDirectory() {
+                return workingDirectory;
+            }
+
+            @Override
+            public Path runtimeDirectory() {
+                return runtime;
+            }
+        };
+    }
+
     static boolean codexIsThere() {
         return "1".equals(System.getenv("CRAWDAD_REAL_CODEX")) && CodexAdapterProvider.find(System.getenv("PATH")).isPresent();
     }
@@ -36,7 +54,7 @@ class RealCodexTest {
     @Tag("CODEX-2")
     @Tag("CODEX-6")
     void codexAnswersAQuestion() throws Exception {
-        CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
         try {
             List<AgentEvent> events = new ArrayList<>();
             adapter.sendMessage(adapter.startSession("default").id(), "Reply with the single word pong.", "default", events::add);
@@ -58,7 +76,7 @@ class RealCodexTest {
     void aThreadResumedByAnotherCodexKeepsItsContextAndItsFilesPrivate() throws Exception {
         // S-CODEX-9: one app-server, then a new one, as after a restart of the service.
         String externalId;
-        CodexAdapter before = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        CodexAdapter before = CodexAdapterProvider.create(context(), System.getenv("PATH"));
         try {
             SessionStart start = before.startSession("default");
             externalId = start.externalId().orElseThrow();
@@ -68,7 +86,7 @@ class RealCodexTest {
             before.close();
         }
 
-        CodexAdapter after = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        CodexAdapter after = CodexAdapterProvider.create(context(), System.getenv("PATH"));
         try {
             String session = after.resumeSession(externalId, "default");
 
@@ -93,7 +111,7 @@ class RealCodexTest {
     @Tag("CODEX-17")
     void aThreadLetGoIsResumedAtOnceByTheSameCodex() throws Exception {
         // The owner goes to another chat and comes back: the service lets the thread go and wants it again (SES-15).
-        CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
         try {
             SessionStart start = adapter.startSession("default");
             String externalId = start.externalId().orElseThrow();
@@ -115,7 +133,7 @@ class RealCodexTest {
     @Tag("CODEX-15")
     void aSessionEndedDuringATurnIsGoneOnWithAtOnce() throws Exception {
         // S-CODEX-8 and back: the owner closes the last tab while Codex asks, and opens the page again.
-        CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
         try {
             SessionStart start = adapter.startSession("default");
             List<AgentEvent> events = new ArrayList<>();
@@ -161,6 +179,11 @@ class RealCodexTest {
             public List<Path> protectedPaths() {
                 return List.of(place);
             }
+
+            @Override
+            public Path runtimeDirectory() {
+                return runtime;
+            }
         };
         CodexAdapter adapter = CodexAdapterProvider.create(context, System.getenv("PATH"));
         try {
@@ -189,7 +212,7 @@ class RealCodexTest {
     @Tag("CODEX-14")
     void theOwnerAllowsCodexToChangeAFile() throws Exception {
         // S-CODEX-2: in a read-only sandbox Codex has to ask; the owner allows once.
-        CodexAdapter adapter = CodexAdapterProvider.create(() -> workingDirectory, System.getenv("PATH"));
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
         try {
             String session = adapter.startSession("default").id();
             List<AgentEvent> events = new ArrayList<>();

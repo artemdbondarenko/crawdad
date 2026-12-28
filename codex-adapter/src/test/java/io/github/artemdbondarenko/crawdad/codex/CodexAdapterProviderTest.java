@@ -26,7 +26,17 @@ class CodexAdapterProviderTest {
     @TempDir
     Path temp;
 
-    private final AdapterContext context = () -> temp;
+    private final AdapterContext context = new AdapterContext() {
+        @Override
+        public Path workingDirectory() {
+            return temp;
+        }
+
+        @Override
+        public Path runtimeDirectory() {
+            return temp.resolve("run");
+        }
+    };
 
     /** An executable {@code codex} in {@code folder} that runs {@link StandInCodex}. */
     private static Path codexIn(Path folder) throws IOException {
@@ -82,6 +92,53 @@ class CodexAdapterProviderTest {
         } finally {
             adapter.close();
         }
+    }
+
+    @Test
+    @Tag("CODEX-2")
+    void codexRunsInAnEmptyFolderOfTheRuntimeDirectoryOpenToTheOwnerOnly() throws Exception {
+        Path codex = codexIn(temp.resolve("bin"));
+        Path folder = Files.createDirectories(temp.resolve("run/codex/kept"));
+        Files.writeString(folder.resolve("left"), "from an earlier run");
+        CodexAdapter adapter = CodexAdapterProvider.create(context, codex.getParent().toString());
+        try {
+            List<AgentEvent> events = new ArrayList<>();
+            adapter.sendMessage(adapter.startSession("default").id(), "show-cwd", "default", events::add);
+
+            assertThat(events).filteredOn(AgentEvent.Delta.class::isInstance).map(AgentEvent.Delta.class::cast)
+                    .map(AgentEvent.Delta::text).containsExactly(temp.resolve("run/codex").toRealPath().toString());
+            assertThat(temp.resolve("run/codex")).isEmptyDirectory();
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(temp.resolve("run/codex"))))
+                    .isEqualTo("rwx------");
+        } finally {
+            adapter.close();
+        }
+    }
+
+    @Test
+    @Tag("CODEX-2")
+    @Tag("ADAPTER-13")
+    void aRuntimeDirectoryInsideARepositoryRefusesTheStart() throws Exception {
+        Files.createDirectories(temp.resolve("repository/.git"));
+        Path runtime = Files.createDirectories(temp.resolve("repository/run"));
+
+        assertThatThrownBy(() -> CodexAdapterProvider.processDirectory(runtime))
+                .isInstanceOf(AdapterStartException.class)
+                .hasMessage("Codex CLI would start in " + runtime.resolve("codex") + ", which lies inside the"
+                        + " repository " + temp.resolve("repository")
+                        + "; set XDG_RUNTIME_DIR to a folder outside every repository");
+        assertThat(runtime.resolve("codex")).doesNotExist();
+    }
+
+    @Test
+    @Tag("CODEX-2")
+    void aLinkLeftInTheFolderOfCodexIsRemovedNotFollowed() throws Exception {
+        Path kept = Files.writeString(Files.createDirectories(temp.resolve("elsewhere")).resolve("kept"), "kept");
+        Path folder = Files.createDirectories(temp.resolve("run/codex"));
+        Files.createSymbolicLink(folder.resolve("link"), kept.getParent());
+
+        assertThat(CodexAdapterProvider.processDirectory(temp.resolve("run"))).isEmptyDirectory();
+        assertThat(kept).hasContent("kept");
     }
 
     @Test
