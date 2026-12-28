@@ -21,7 +21,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code auto-review} and {@code no-reviewer} (a thread whose requests somebody else than the owner decides on, or
  * that does not say who), {@code no-profile}, {@code other-profile} and {@code old-profile} (a thread that works under no
  * permission profile, under another one than it was asked for, or under the profile without a random part).
- * {@code config/read} names {@code CLAUDE.md} and {@code ../outside.md} as fallback names of instructions. Otherwise a thread works under the profile it was asked for.
+ * {@code config/read} names {@code CLAUDE.md} and {@code ../outside.md} as fallback names of instructions, and
+ * {@code .hg} and {@code ../up} as markers of the root of a project. Otherwise a thread works under the profile it was asked for.
  * Two modes are for {@link AppServerTest} alone: {@code ask-first} sends a request of the server at once, then a
  * {@code tick} notification every 20 ms while it reads, and tells every line it reads back as an {@code echo}
  * notification; {@code ask-and-exit} sends a request of the server and ends.
@@ -192,8 +193,9 @@ public final class StandInCodex {
                 }
                 case "config/read" -> {
                     ObjectNode result = object();
-                    result.putObject("config").putArray("project_doc_fallback_filenames").add("CLAUDE.md")
-                            .add("../outside.md");
+                    ObjectNode config = result.putObject("config");
+                    config.putArray("project_doc_fallback_filenames").add("CLAUDE.md").add("../outside.md");
+                    config.putArray("project_root_markers").add(".hg").add("../up");
                     result(id, result);
                 }
                 case "thread/resume" -> resume(id, params);

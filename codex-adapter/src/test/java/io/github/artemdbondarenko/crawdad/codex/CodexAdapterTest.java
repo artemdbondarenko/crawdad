@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.artemdbondarenko.crawdad.adapter.AdapterStartException;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
+import io.github.artemdbondarenko.crawdad.adapter.ConfigurationItem;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
@@ -1114,15 +1115,28 @@ class CodexAdapterTest {
     }
 
     @Test
-    @Tag("ADAPTER-42")
-    void itSaysThatWhatCodexReadsIsNotChecked() throws Exception {
-        CodexAdapter adapter = start("ok");
+    @Tag("CODEX-24")
+    void itListsWhatCodexReadsWithTheVersionOfCodexAndTheMarkersOfTheOwner() throws Exception {
+        // The stand-in says it is version 0.0.0 and names .hg as the marker of a root and CLAUDE.md as a fallback.
+        Files.createDirectory(workingDirectory.resolve(".hg"));
+        Files.writeString(workingDirectory.resolve("CLAUDE.md"), "Be brief.");
+        Path inner = Files.createDirectories(workingDirectory.resolve("module"));
+        CodexAdapter adapter = CodexAdapter.start(standIn("ok"), processes, inner, PLACES, HOME, TIMEOUT);
+        started.add(adapter);
 
-        assertThat(adapter.repositoryConfiguration()).singleElement().satisfies(item -> {
-            assertThat(item.path()).isEqualTo(".");
-            assertThat(item.checked()).isFalse();
-        });
-        assertThat(adapter.repositoryConfiguration()).isEqualTo(adapter.repositoryConfiguration());
+        assertThat(adapter.repositoryConfiguration()).extracting(ConfigurationItem::path, ConfigurationItem::kind,
+                ConfigurationItem::name).containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("../CLAUDE.md", ConfigurationItem.Kind.INSTRUCTIONS, null),
+                        org.assertj.core.groups.Tuple.tuple(".", ConfigurationItem.Kind.SETTINGS, "Codex 0.0.0"));
+    }
+
+    @ParameterizedTest
+    @Tag("CODEX-24")
+    @CsvSource(delimiter = '|', value = {
+            "crawdad/0.180.0 (Ubuntu 26.10.0; x86_64) VTE/8401 (crawdad; 0.1.0)|0.180.0",
+            "stand-in/0.0.0|0.0.0", "codex|unknown", "|unknown"})
+    void theVersionOfCodexIsTheOneOfItsUserAgent(String userAgent, String version) {
+        assertThat(CodexAdapter.codexVersion(userAgent == null ? "" : userAgent)).isEqualTo(version);
     }
 
     @Test

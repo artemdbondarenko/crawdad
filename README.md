@@ -79,6 +79,9 @@ include Codex CLI and is not made or endorsed by OpenAI.
 - Codex works in a sandbox that cannot read `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.codex/auth.json`, nor
   where the clients keep their device keys, and approving a command does not open them. Push over SSH and
   sign commits with GPG yourself, outside the chat.
+- Before a chat starts, Crawdad shows what Codex would read from the working folder and the folders above it
+  up to the root of the repository, each entry of `.codex/config.toml` on its own line, and the version of
+  Codex. After Codex is updated, trust the folder again; Crawdad sees the new version when it starts.
 
 How to build the adapter and start the service with it: [development](docs/development.md#the-codex-adapter).
 
