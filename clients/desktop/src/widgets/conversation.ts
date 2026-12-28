@@ -180,28 +180,26 @@ export class ConversationWidget extends Widget {
     const pin = this.pin;
     const conversation = this.displayed;
     if (!pin || !scroller || !conversation) return;
-    const currentQuestion = () => {
-      const top =
-        scroller === this.ownerDocument.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-      return questionIndex(this.list.children, top, top + scroller.clientHeight);
-    };
+    // Compare against the full space, including any row already reserved. Scrolling past
+    // a question must never resize the history or move its scrollbar thumb.
+    const reserve = !this.list.hidden && scroller.scrollHeight > this.clientHeight;
+    pin.root.toggleAttribute("data-reserved", reserve);
     if (this.list.hidden) {
       pin.reset();
       return;
     }
-    const index = currentQuestion();
+    const top =
+      scroller === this.ownerDocument.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+    const index = reserve
+      ? questionIndex(this.list.children, top, top + scroller.clientHeight)
+      : undefined;
     const source = index === undefined ? undefined : conversation.entries[index];
     const target = index === undefined ? undefined : this.list.children[index];
     if (!target || source?.kind !== "user") {
       pin.bar.hidden = true;
       return;
     }
-    const height = scroller.clientHeight;
     pin.show(target, source.text, conversation.markdownVersion);
-    // A tall notice before the answer can leave too little room for both the preview and the answer.
-    if (scroller.clientHeight < height && currentQuestion() !== index) {
-      pin.bar.hidden = true;
-    }
   };
 
   /** UI-38: less room for the conversation does not put its end out of sight, unless a request is open. */

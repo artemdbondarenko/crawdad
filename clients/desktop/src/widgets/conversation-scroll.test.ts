@@ -99,6 +99,12 @@ function mount(): void {
   };
   Object.defineProperty(main, "scrollHeight", { get: height });
   Object.defineProperty(main, "clientHeight", { get: () => room });
+  Object.defineProperty(main.parentElement, "clientHeight", {
+    get: () =>
+      room +
+      (main.parentElement?.querySelector<HTMLElement>('[data-role="question-anchor"]')
+        ?.offsetHeight ?? 0),
+  });
   Object.defineProperty(main, "scrollTop", {
     get: () => Math.min(top, height() - room),
     set: (value: number) => {
@@ -288,7 +294,7 @@ describe("pinned question", () => {
   const bar = () =>
     main.parentElement?.querySelector('[data-role="pinned-question"]') as HTMLElement;
   function geometry() {
-    const edge = () => (bar().hidden ? 20 : 70);
+    const edge = () => (bar().parentElement?.hasAttribute("data-reserved") ? 70 : 20);
     main.getBoundingClientRect = () => new DOMRect(0, edge(), 400, room);
     bar().getBoundingClientRect = () => new DOMRect(0, 20, 400, 50);
     for (const [i, entry] of main.querySelectorAll("li[data-kind]").entries()) {
@@ -348,7 +354,22 @@ describe("pinned question", () => {
     expect(bar().hidden).toBe(false);
     scroll(99);
     expect(bar().hidden).toBe(true);
-    expect(main.getBoundingClientRect().top).toBe(20);
+    expect(main.getBoundingClientRect().top).toBe(70);
+  });
+
+  it("UI-56: the reserved row does not make a short conversation scroll", () => {
+    show(1000, user("hi"), agent("hello"));
+    const row = bar().parentElement as HTMLElement;
+    expect(row.hasAttribute("data-reserved")).toBe(true);
+    Object.defineProperty(row, "offsetHeight", {
+      get: () => (row.hasAttribute("data-reserved") ? 70 : 0),
+    });
+    room = 950;
+    scroll(0);
+    expect(row.hasAttribute("data-reserved")).toBe(false);
+    room = 1020;
+    scroll(0);
+    expect(row.hasAttribute("data-reserved")).toBe(false);
   });
   it("UI-56: history loading and reconnecting re-evaluate the preview without a scroll event", () => {
     show(500, agent("reply"));

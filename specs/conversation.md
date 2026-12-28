@@ -914,7 +914,9 @@ the owner's text. What a block consists of for a style is in [The client page](c
 
 - **UI-56.** When the owner's message is entirely above the conversation and its answer is still in view,
   the client MUST show the question on the right in a separate row above the scrolling history.
-  The row MUST take no space when the question is absent.
+  When the history exceeds the full height of the conversation, the client MUST reserve the same
+  two-line height whether the preview is absent, short or long. If the history fits, the row MUST
+  take no space.
   This applies in either direction of scrolling and while the answer grows. The client MUST remove the copy
   when any of the original is visible, the answer leaves the view or the owner switches chats. If the
   question has not loaded yet, the client MUST wait for normal history loading without asking for extra pages.

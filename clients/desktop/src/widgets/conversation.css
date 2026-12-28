@@ -255,6 +255,13 @@ li[data-kind="error"] {
   flex: none;
 }
 
+/* Both one-line and two-line questions use the same space, even between answers. */
+[data-role="question-anchor"][data-reserved] {
+  height: calc(2lh + 4 * var(--cd-space));
+  display: flex;
+  align-items: center;
+}
+
 [data-role="history"] {
   flex: auto;
   overflow-y: auto;
