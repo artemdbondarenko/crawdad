@@ -154,6 +154,62 @@
     "many": "Показать весь код: {lines} строк"
   },
   "code.show_less": "Свернуть",
+  "commands.activity_changes": "Проверяю изменения",
+  "commands.activity_delete": "Удаляю файлы",
+  "commands.activity_edit": "Редактирую файлы",
+  "commands.activity_execute": "Выполняю команду",
+  "commands.activity_fetch": "Загружаю данные",
+  "commands.activity_history": "Изучаю историю коммитов",
+  "commands.activity_list": "Просматриваю список файлов",
+  "commands.activity_move": "Перемещаю файлы",
+  "commands.activity_other": "Работаю",
+  "commands.activity_read": "Читаю файлы",
+  "commands.activity_search": "Ищу в файлах",
+  "commands.activity_test": "Запускаю тесты",
+  "commands.activity_think": "Обдумываю ответ",
+  "commands.completed_changes": "Изменения проверены",
+  "commands.completed_delete": "Файлы удалены",
+  "commands.completed_edit": "Файлы изменены",
+  "commands.completed_execute": "Команда выполнена",
+  "commands.completed_fetch": "Данные получены",
+  "commands.completed_history": "История коммитов просмотрена",
+  "commands.completed_list": "Список файлов получен",
+  "commands.completed_move": "Файлы перемещены",
+  "commands.completed_other": "Работа завершена",
+  "commands.completed_read": "Файлы прочитаны",
+  "commands.completed_search": "Поиск завершён",
+  "commands.completed_test": "Тесты завершены",
+  "commands.completed_think": "Ответ обдуман",
+  "commands.declined": {
+    "by": "count",
+    "one": "{count} команда — есть отклонённые",
+    "few": "{count} команды — есть отклонённые",
+    "many": "{count} команд — есть отклонённые"
+  },
+  "commands.done": {
+    "by": "count",
+    "one": "Выполнена {count} команда",
+    "few": "Выполнены {count} команды",
+    "many": "Выполнено {count} команд"
+  },
+  "commands.failed": {
+    "by": "count",
+    "one": "{count} команда — есть ошибки",
+    "few": "{count} команды — есть ошибки",
+    "many": "{count} команд — есть ошибки"
+  },
+  "commands.inspected": {
+    "by": "count",
+    "one": "Изучение проекта · {count} команда",
+    "few": "Изучение проекта · {count} команды",
+    "many": "Изучение проекта · {count} команд"
+  },
+  "commands.unfinished": {
+    "by": "count",
+    "one": "{count} команда — не завершено",
+    "few": "{count} команды — не завершено",
+    "many": "{count} команд — не завершено"
+  },
   "composer.answer_question": "Сначала ответьте на вопрос выше",
   "composer.answering": "Агент отвечает…",
   "composer.message": "Сообщение",
@@ -170,7 +226,6 @@
   "composer.pictures_unreadable": "Картинка повреждена, её нельзя прочитать.",
   "composer.send": "Отправить",
   "composer.stop": "Остановить",
-  "conversation.agent": "Агент",
   "conversation.close": "Закрыть",
   "conversation.error": "Ошибка",
   "conversation.expand": "Развернуть",
@@ -475,6 +530,7 @@
   "tool.done": "готово",
   "tool.failed": "не удалось",
   "tool.running": "выполняется",
+  "tool.unfinished": "не завершено",
   "trust.again": {
     "of": "Try again",
     "text": "Попробовать ещё раз"

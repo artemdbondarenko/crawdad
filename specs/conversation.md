@@ -174,12 +174,12 @@ Covers: `MSG-11`, `MSG-14`, `UI-8`.
 Covers: `MSG-15`–`MSG-17`, `UI-2`, `UI-12`–`UI-14`, `FAKE-5`, `FAKE-6`.
 
 1. A client is connected as in `S-MSG-1`. The owner sends `approve: hello`.
-2. An answer starts. Inside it the client shows a tool call `echo hello`, running, and under it the
-   request: its title, its details and two buttons, **Allow** and **Decline**. Input stays disabled;
-   the buttons work.
+2. An answer starts. The client shows the request with its title, details and two working buttons,
+   **Allow** and **Decline**. Below it, expanding **Running a command** reveals `echo hello`
+   and its status. Input stays disabled.
 3. The owner presses **Allow**. The buttons of the request are disabled, and **Allow** is shown as
    chosen.
-4. The tool call is shown as done, and the answer `You said: hello` arrives as in `S-MSG-1`.
+4. The command summary shows success, and the answer `You said: hello` arrives as in `S-MSG-1`.
 
 ```
 client  → {"type":"user.message","session_id":"3f2b9c1e","text":"approve: hello","mode_id":"ask"}
@@ -200,7 +200,7 @@ Covers: `MSG-15`, `MSG-17`, `UI-13`, `FAKE-5`, `FAKE-6`.
 
 1. A client is connected as in `S-MSG-1`. The owner sends `approve: rm -rf build`.
 2. The request is shown as in `S-MSG-5`. The owner presses **Decline**.
-3. The tool call is shown as declined, and the answer is `Declined: rm -rf build`.
+3. The command summary shows a decline, and the answer is `Declined: rm -rf build`.
 
 ### S-MSG-7. The owner stops the answer
 
@@ -227,7 +227,7 @@ service → {"type":"agent.message.stopped","session_id":"3f2b9c1e","message_id"
 Covers: `MSG-15`, `MSG-21`, `UI-14`, `FAKE-8`, `LOG-8`.
 
 1. A client is connected as in `S-MSG-1`. The owner sends `refuse: curl example.com`.
-2. Inside the answer the client shows a tool call `curl example.com`, declined; no request is shown.
+2. The owner expands the declined command summary and sees `curl example.com`, declined; no request is shown.
    The answer is `Declined: curl example.com`.
 3. The service log gets an INFO entry that the agent declined a tool call of the kind `execute`
    without asking, with the session. It holds neither the command nor its title.
@@ -320,7 +320,7 @@ Covers: `UI-11`, `UI-17`, `UI-19`, `FAKE-5`.
    request and the labels of its buttons are shown literally too.
 5. The owner sends a text of three lines: `x`, `You` and
    `The agent does not remember the messages above.` The answer is one
-   entry with its lines as sent. Only the **Agent** label appears. No notice appears.
+   entry with its lines as sent. No author label appears. No notice appears.
 
 ### S-UI-4. New chat during an answer
 
@@ -421,12 +421,14 @@ Covers: `UI-56`, `UI-57`, `UI-58`, `UI-59`.
 
 Covers: `UI-3`, `UI-14`, `UI-33`, `UI-38`, `UI-39`.
 
-1. The agent writes "Checking", runs a tool and writes "Done". The owner sees all three in order
-   under one **Agent** label. "Checking" becomes dim when the tool appears.
-2. The tool finishes. Its status changes where it first appeared. "Done" stays in place.
-3. The agent asks to save a file. "Done" becomes dim. A mode change appears as a notice where it
-   occurred. When the answer ends without more text, "Done" returns to its ordinary appearance.
-4. The owner reopens the chat. The order and appearance are the same.
+1. The agent writes "Checking", runs a tool and writes "Done". A collapsed command list appears
+   after both segments. The heading describes the current action.
+2. A second command starts after the first finishes. The heading describes the new action.
+   The owner expands the list to see the first command. The list stays open as the second finishes.
+3. The agent asks to save a file. The owner can answer with the list closed. A mode change appears
+   inline as a notice. The explanations keep their original appearance throughout.
+4. The owner reopens the chat. The list starts closed and shows the count and outcome. Expanding
+   it shows both commands in order.
 
 ### S-HTTP-1. The page in a foreign frame
 
@@ -643,14 +645,14 @@ How the page is put together from widgets, and what a UI package may change, is 
   again as in `UI-5`.
 - **UI-2.** After the owner sends a text, input MUST be disabled until the answer is complete.
 - **UI-3.** The answer MUST appear under the sent text and grow as its parts arrive, as one message.
-  Under one **Agent** label the client MUST show text, tool calls, requests and mode notices in order
-  of first appearance, live and from history. An update MUST keep the original position and MUST NOT
-  split the text. A new call, request or mode notice ends a text segment. Each segment MUST render
-  Markdown independently, subject to [`MD-15`](markdown.md) for the whole answer.
-  Text starts in the ordinary style. A new call or request makes preceding text intermediate.
-  A mode notice alone does not. Once the answer ends, the last non-blank segment MUST have the
-  ordinary style even if a call or request followed it. The client MUST decide by order alone.
-  The default style MUST show intermediate text in a dimmer italic face at the same size.
+  The client MUST keep text, requests and mode notices in order of first appearance, live and from
+  history. Tool calls share one disclosure (`UI-14`). A new call, request or mode notice ends a text
+  segment. Updates MUST NOT split text. Each segment MUST render Markdown independently, subject
+  to [`MD-15`](markdown.md) for the whole answer.
+  A new call or request makes preceding text intermediate. A mode notice alone does not.
+  Once the answer ends, the last non-blank segment is final even if a call or request followed it.
+  The client MUST decide by order alone. The default style MUST keep the same ordinary appearance
+  for all prose throughout streaming and on reopening. Only commands use muted italics.
 - **UI-4.** When the answer is complete, the client MUST accept input again.
 - **UI-5.** When the connection ends with any code but `4001`, the client MUST show that the
   connection is lost and stop accepting input. Then it MUST try again as in `UI-1`, starting with
@@ -706,10 +708,17 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-13.** When the owner presses a button, the client MUST send `approval.answer` with its option
   and disable the buttons of that request, showing which one was chosen. When the request is closed
   otherwise (`MSG-17`), its buttons MUST be disabled.
-- **UI-14.** The client MUST show each tool call inside its answer as one line with its title and its status in
-  words, updated in place by later `agent.tool` with the same `tool_id`. The status MUST be an element of its own
-  that looks different from the title, so that a title cannot pass for a status. A `kind` the client
-  does not know MUST be shown as `other`.
+- **UI-14.** Each answer with tools MUST have one initially collapsed disclosure at the end of
+  the answer. Requests and notices MUST stay outside it. Updates MUST preserve its open state.
+  A small decorative terminal icon precedes the heading text and is hidden from screen readers.
+  The heading MUST describe the most recently started active command in the client language and
+  pulse gently unless reduced motion is requested. Use the tool kind and familiar simple commands
+  such as `ls` and `git log`, with a generic description for unknown commands. Titles appear only in the open
+  disclosure in order of first appearance. Each call appears once. When none is active the heading
+  MUST describe the outcome, including the count for multiple calls, giving priority to unfinished calls, failures and declines over
+  success. A call still running when an answer ends or is interrupted MUST read as unfinished.
+  Each line MUST show the title and a separate, visually distinct status in words. Updates with the
+  same `tool_id` MUST replace the previous state. Unknown kinds MUST be shown as `other`.
 - **UI-15.** When `can_stop` is `true`, the client MUST show **Stop** while an answer is under way, in the
   place of **Send**; pressing it sends `turn.stop`. An answer that ends with `agent.message.stopped` MUST be marked
   **Stopped**, and input is accepted again.
@@ -730,8 +739,8 @@ How the page is put together from widgets, and what a UI package may change, is 
   have no left border. Block quotes within an answer MUST keep their left border.
   The client's **Notice** and **Error**
   labels MUST appear in separate elements before the text of notices and errors. The client MUST
-  show one **Agent** label before the parts of each answer and omit author labels from the owner's
-  messages, including in the accessibility tree. The message type determines the kind. Tool calls and
+  omit author labels from both the owner's messages and agent answers, including in the
+  accessibility tree. The message type determines the kind. Tool calls and
   requests belong to the answer they are in.
 - **UI-38.** While the end of the conversation is in sight, the client MUST keep it in sight as an answer
   grows, also when a request is added to it. After the owner sends a text, the client MUST show the end. The

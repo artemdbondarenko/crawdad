@@ -10,12 +10,15 @@ import {
   type Mode,
   type ShownPicture,
   type Texts,
+  type ToolCallItem,
+  type ToolKind,
 } from "@crawdad/shared";
 import { detailsPieces, sizeLine, sizeOf, withoutCut } from "../details";
 import { browserTools, type CodeTools, type TextEnd } from "../code-block";
 import { ShownBlocks } from "../markdown";
 import { align, place, same, setText } from "../place";
 import { errorWords } from "./error-words";
+import { pictureOf } from "./icons";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
@@ -375,6 +378,92 @@ interface ShownItem {
   readonly element: HTMLElement;
 }
 
+interface CommandLine {
+  readonly call: ToolCallItem;
+  readonly element: HTMLElement;
+}
+
+type Activity = ToolKind | "list" | "history" | "changes" | "test";
+
+/** Only describe simple, familiar commands. The original title always stays in the list. */
+function activity({ toolKind, title }: ToolCallItem): Activity {
+  if (toolKind !== "execute") return toolKind;
+  const command = /^(?:\/bin\/)?(?:ba|z)?sh -l?c (['"])(.*)\1$/u.exec(title)?.[2] ?? title;
+  if (/[;&|\n`$<>]/u.test(command)) return "execute";
+  const [program, action] = command.trim().split(/\s+/u, 2);
+  switch (program) {
+    case "ls":
+      return "list";
+    case "git":
+      if (action === "log") return "history";
+      if (action === "diff" || action === "status") return "changes";
+      break;
+    case "cat":
+    case "head":
+    case "tail":
+      return "read";
+    case "rg":
+    case "grep":
+    case "find":
+      return "search";
+    case "npm":
+    case "pnpm":
+    case "cargo":
+    case "mvn":
+    case "./mvnw":
+      if (action === "test") return "test";
+  }
+  return "execute";
+}
+
+/** Keep the native disclosure and its open state as commands start and finish (UI-14). */
+class CommandGroup {
+  readonly element: HTMLDetailsElement;
+  private readonly summary: HTMLElement;
+  private readonly result: Text;
+
+  constructor(
+    doc: Document,
+    private readonly texts: Texts,
+  ) {
+    this.element = doc.createElement("details");
+    this.element.dataset["role"] = "commands";
+    this.summary = doc.createElement("summary");
+    this.result = doc.createTextNode("");
+    this.summary.lang = texts.language;
+    this.summary.append(pictureOf(doc, "terminal"), this.result);
+    this.element.append(this.summary);
+  }
+
+  update(calls: CommandLine[], ended: boolean): void {
+    const running = calls.findLast(({ call }) => call.status === "running");
+    const current = ended ? undefined : running;
+    this.summary.toggleAttribute("data-running", !!current);
+    setText(
+      this.result,
+      current ? this.texts.say(`commands.activity_${activity(current.call)}`) : this.outcome(calls),
+    );
+    place(this.element, [this.summary, ...calls.map((line) => line.element)]);
+  }
+
+  private outcome(calls: CommandLine[]): string {
+    const count = calls.length;
+    for (const status of ["running", "failed", "declined"] as const) {
+      if (calls.some(({ call }) => call.status === status)) {
+        return this.texts.say(status === "running" ? "commands.unfinished" : `commands.${status}`, {
+          count,
+        });
+      }
+    }
+    const first = calls[0];
+    if (first && count === 1) return this.texts.say(`commands.completed_${activity(first.call)}`);
+    const inspection = calls.every(({ call }) =>
+      ["read", "search", "list", "history", "changes"].includes(activity(call)),
+    );
+    return this.texts.say(inspection ? "commands.inspected" : "commands.done", { count });
+  }
+}
+
 /**
  * One entry of the conversation (`UI-19`). Each text segment has its own Markdown state.
  * Notices, errors and actions remain text nodes, never markup (`UI-11`).
@@ -388,7 +477,7 @@ class EntryView {
   private words: Node[] | undefined;
   private items: ShownItem[] = [];
   private segments = new Map<string, { view: ShownText; element: HTMLElement }>();
-  private readonly heading: HTMLElement;
+  private commands?: CommandGroup;
   /** How the answer ended, as its mark says, and the nodes of the mark. */
   private ending: "interrupted" | "stopped" | undefined;
   private endingNodes: Node[] = [];
@@ -405,8 +494,6 @@ class EntryView {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
     this.text = new ShownText(doc, tools);
-    this.heading = mark(doc, "kind-label", texts.say("conversation.agent"));
-    this.heading.lang = texts.language;
     this.loading = mark(doc, "answer-loading", texts.say("conversation.loading"));
     if (kind === "user" || kind === "agent") {
       // LANG-5: nobody knows the language of what they wrote; what the client says among it is in its own.
@@ -443,8 +530,10 @@ class EntryView {
     version: string | undefined,
     choices: Choices,
   ): Node[] {
-    this.showItems(entry.items, choices);
-    const nodes: Node[] = [this.heading];
+    const ended = entry.complete || !!entry.interrupted || !!entry.stopped;
+    this.showItems(entry.items, choices, ended);
+    const nodes: Node[] = [];
+    const calls: CommandLine[] = [];
     const segments = new Map<string, { view: ShownText; element: HTMLElement }>();
     const dialect = isTooLong(entry.text) ? undefined : version;
     const parts = answerParts(entry);
@@ -456,7 +545,11 @@ class EntryView {
         const item = this.items[index++];
         if (item) {
           key = item.key;
-          nodes.push(item.element);
+          if (part.kind === "tool") {
+            calls.push({ call: part, element: item.element });
+          } else {
+            nodes.push(item.element);
+          }
         }
       } else if (!entry.beginningMissing) {
         // The preceding action identifies a segment even when another segment has the same words.
@@ -470,6 +563,11 @@ class EntryView {
         nodes.push(segment.element);
         segments.set(key, segment);
       }
+    }
+    if (calls.length) {
+      this.commands ??= new CommandGroup(this.doc, this.texts);
+      this.commands.update(calls, ended);
+      nodes.push(this.commands.element);
     }
     this.segments = segments;
     return nodes;
@@ -491,7 +589,7 @@ class EntryView {
     }
   }
 
-  private showItems(parts: readonly AnswerItem[], choices: Choices): void {
+  private showItems(parts: readonly AnswerItem[], choices: Choices, ended: boolean): void {
     let modes = 0;
     const keys = parts.map((part) => {
       if (part.kind === "notice") return `mode ${modes++}`;
@@ -502,10 +600,11 @@ class EntryView {
       keys,
     );
     this.items = parts.map((part, index) => {
-      const from = [{ ...part, offset: undefined }, ...choicesFor(part, choices)];
+      const unfinished = ended && part.kind === "tool" && part.status === "running";
+      const from = [{ ...part, offset: undefined }, unfinished, ...choicesFor(part, choices)];
       const known = this.items[was[index] ?? -1];
       if (known && same(known.from, from)) return known;
-      const element = answerItemElement(this.doc, this.texts, part, choices);
+      const element = answerItemElement(this.doc, this.texts, part, choices, unfinished);
       return { key: keys[index] ?? "", from, element };
     });
   }
@@ -570,6 +669,7 @@ function answerItemElement(
   texts: Texts,
   part: AnswerItem,
   choices: Choices,
+  unfinished: boolean,
 ): HTMLElement {
   if (part.kind === "notice") {
     const notice = doc.createElement("div");
@@ -585,8 +685,9 @@ function answerItemElement(
     const line = doc.createElement("div");
     line.dataset["role"] = "tool";
     line.dataset["toolKind"] = part.toolKind;
-    line.dataset["status"] = part.status;
-    const status = mark(doc, "tool-status", texts.say(`tool.${part.status}`));
+    const state = unfinished ? "unfinished" : part.status;
+    line.dataset["status"] = state;
+    const status = mark(doc, "tool-status", texts.say(`tool.${state}`));
     status.lang = texts.language;
     line.append(...nameNodes(doc, texts, part.title), " — ", status);
     return line;

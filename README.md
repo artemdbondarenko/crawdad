@@ -9,8 +9,10 @@
 > are implemented as the [specification](specs/) describes them. See
 > [development](docs/development.md#run-the-service) and [remote access](docs/remote-access.md).
 
-In a chat, you can read what the agent said before a command, see the command and then read the
-result. The same order is kept when you reopen the chat. The default style dims intermediate text.
+In a chat, the agent's explanations keep their usual appearance while commands run. Each answer
+with commands ends in an expandable list. A small terminal icon marks the heading, which describes
+the current action or its outcome.
+Expand it to review earlier commands and their results, even after reopening the chat.
 
 ## The problem
 
