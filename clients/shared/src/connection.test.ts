@@ -1664,6 +1664,29 @@ describe("the timeline of the chat", () => {
     expect(connection.conversation.canSend).toBe(true);
   });
 
+  it("PIC-7, PIC-20: shows the pictures of the owner and that the agent has not seen them", async () => {
+    const { socket, connection } = await connected();
+    const picture = { id: "p1", type: "image/png" as const, width: 40, height: 30 };
+    const shown = [{ address: "/pictures/s1/p1", width: 40, height: 30 }];
+
+    socket.receive(chatIs("answering"));
+    socket.receive(
+      historyPage([
+        { entry: "user", text: "old", at: AT, pictures: [picture], unseen: true },
+        { entry: "user", text: "", at: AT, pictures: [picture] },
+      ]),
+    );
+    expect(connection.conversation.entries).toEqual([
+      { kind: "user", text: "old", pictures: shown, unseen: true },
+      { kind: "user", text: "", pictures: shown },
+    ]);
+
+    socket.receive({ type: "user.pictures.unseen", session_id: "s2" });
+    expect(connection.conversation.entries[1]).not.toHaveProperty("unseen");
+    socket.receive({ type: "user.pictures.unseen", session_id: "s1" });
+    expect(connection.conversation.entries[1]).toMatchObject({ text: "", unseen: true });
+  });
+
   it("UI-13, SES-11: a request answered on another device can no longer be answered here", async () => {
     const { socket, connection } = await connected();
     connection.send("approve: hello");

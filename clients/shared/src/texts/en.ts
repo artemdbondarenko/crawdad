@@ -382,6 +382,15 @@ export const ENGLISH = {
   },
   "pairing.wait":
     "Confirm this device in Crawdad open on a paired device, if it shows the same check value. The wait lasts at most five minutes from when {command} gave the code.",
+  picture: "Picture",
+  "picture.actual_size": "Actual size",
+  "picture.not_loaded": "Not loaded. Press to try again.",
+  "picture.open": "Open picture {number} of {count}",
+  "picture.unseen": {
+    by: "pictures",
+    one: "The agent has not seen this picture",
+    other: "The agent has not seen these pictures",
+  },
   "problem.first_text_lost":
     "The connection was lost before the service answered. The text may not have been sent.",
   "problem.unreadable_message": "The service sent a message the client cannot read.",

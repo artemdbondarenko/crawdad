@@ -147,7 +147,13 @@ export type AnswerItem = ToolCallItem | RequestItem;
  * of the mode (`UI-24`, `UI-33`).
  */
 export type ConversationEntry =
-  | { kind: "user"; text: string }
+  | {
+      kind: "user";
+      text: string;
+      pictures?: readonly ShownPicture[];
+      /** The agent did not get the pictures (`PIC-20`). */
+      unseen?: true;
+    }
   | {
       kind: "agent";
       id: string;
@@ -165,6 +171,13 @@ export type ConversationEntry =
   | { kind: "error"; problem: ClientProblem }
   | { kind: "notice"; notice: NoteEntry["note"] | "elsewhere" | "deleted" }
   | ModeNotice;
+
+/** A picture of a message of the owner: where it is on the service, and its size in pixels (`PIC-7`). */
+export interface ShownPicture {
+  address: string;
+  width: number;
+  height: number;
+}
 
 /** An `error` of the service (`MSG-10`): the page has its own text for a code it knows (`LANG-12`). */
 export interface ServiceError {
@@ -874,6 +887,10 @@ export class ServiceConnection {
         if (!this.ofShownChat(message)) return;
         this.historyPage(message);
         break;
+      case "user.pictures.unseen":
+        if (!this.ofShownChat(message)) return;
+        this.picturesUnseen();
+        break;
       case "session.changed":
         this.chats.update(message.summary);
         if (!this.ofShownChat(message.summary)) return;
@@ -1131,7 +1148,7 @@ export class ServiceConnection {
     }
     const answering =
       this.chat.summary?.state === "answering" || this.chat.summary?.state === "waiting";
-    this.chat.entries = fromTimeline(this.chat.timeline, this.modes);
+    this.chat.entries = fromTimeline(page.session_id, this.chat.timeline, this.modes);
     if (!answering) this.interruptAnswers();
     this.chat.waitingForAnswer = answering || this.chat.unanswered !== undefined;
     // An open request must be in sight, however long the answer is after it.
@@ -1278,6 +1295,13 @@ export class ServiceConnection {
     else this.question = { items: [], unchanged: 0, canTrust: false, problem };
   }
 
+  /** The agent does not get the pictures of the last message of the owner (`PIC-20`). */
+  private picturesUnseen(): void {
+    const at = this.chat.entries.findLastIndex(({ kind }) => kind === "user");
+    const last = this.chat.entries[at];
+    if (last?.kind === "user" && last.pictures) this.chat.entries[at] = { ...last, unseen: true };
+  }
+
   /** The text that the service did not take goes back to the owner (`UI-26`, `UI-34`). */
   private takeBackText(): boolean {
     const last = this.chat.entries.at(-1);
@@ -1384,8 +1408,22 @@ function agentEntryIn(entries: ConversationEntry[], id: string): AgentEntry {
   return created;
 }
 
+function ownerEntry(
+  sessionId: string,
+  { text, pictures, unseen }: Extract<TimelineEntry, { entry: "user" }>,
+): ConversationEntry {
+  if (!pictures) return { kind: "user", text };
+  const shown = pictures.map(({ id, width, height }) => ({
+    address: `/pictures/${sessionId}/${id}`,
+    width,
+    height,
+  }));
+  return { kind: "user", text, pictures: shown, ...(unseen && { unseen }) };
+}
+
 /** The entries of a timeline as the conversation shows live ones (`UI-22`, `UI-24`, `UI-33`). */
 function fromTimeline(
+  sessionId: string,
   timeline: readonly TimelineEntry[],
   modes: readonly Mode[],
 ): ConversationEntry[] {
@@ -1393,7 +1431,7 @@ function fromTimeline(
   for (const part of timeline) {
     switch (part.entry) {
       case "user":
-        entries.push({ kind: "user", text: part.text });
+        entries.push(ownerEntry(sessionId, part));
         break;
       case "agent": {
         const answer = agentEntryIn(entries, part.message_id);

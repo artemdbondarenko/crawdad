@@ -65,6 +65,7 @@ export {
   type Conversation,
   type ConversationEntry,
   type ServiceError,
+  type ShownPicture,
   type DeviceFetch,
   type DeviceResponse,
   type PageLocation,
@@ -80,7 +81,14 @@ export {
   type TrustQuestion,
 } from "./connection";
 
-export { ChatRegistry, type ChatFailure, type ChatList, type ChatSort } from "./chats";
+export {
+  ChatRegistry,
+  chatTitle,
+  titleOrder,
+  type ChatFailure,
+  type ChatList,
+  type ChatSort,
+} from "./chats";
 
 export {
   MARKDOWN_VERSIONS,

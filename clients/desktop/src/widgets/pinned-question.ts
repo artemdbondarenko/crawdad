@@ -66,7 +66,10 @@ export class PinnedQuestion {
   private version: string | undefined;
   private width = 0;
 
-  constructor(doc: Document, texts: Texts) {
+  constructor(
+    doc: Document,
+    private readonly texts: Texts,
+  ) {
     this.root = doc.createElement("div");
     this.root.dataset["role"] = "question-anchor";
     this.bar = doc.createElement("div");
@@ -87,6 +90,7 @@ export class PinnedQuestion {
     this.expand.setAttribute("aria-haspopup", "dialog");
     this.expand.addEventListener("click", () => {
       this.full.textContent = this.label.textContent;
+      this.full.lang = this.label.lang;
       this.dialog.showModal();
       this.full.scrollTop = 0;
     });
@@ -111,7 +115,10 @@ export class PinnedQuestion {
       this.target = target;
       this.version = version;
       const blocks = parseAnswer(text, version);
-      this.label.textContent = blocks ? plain(blocks) : text;
+      // A message with pictures alone has no text (PIC-7).
+      this.label.textContent =
+        text === "" ? this.texts.say("picture") : blocks ? plain(blocks) : text;
+      this.label.lang = text === "" ? this.texts.language : "";
     }
     const hidden = this.bar.hidden;
     if (hidden) this.bar.hidden = false;

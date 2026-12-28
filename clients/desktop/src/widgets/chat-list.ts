@@ -1,9 +1,11 @@
-import type {
-  ChatFailure,
-  ChatList,
-  ChatSort,
-  Conversation,
-  SessionSummary,
+import {
+  chatTitle,
+  type ChatFailure,
+  type ChatList,
+  type ChatSort,
+  type Conversation,
+  type SessionSummary,
+  type Texts,
 } from "@crawdad/shared";
 import { isMicrophoneOn } from "../voice/dictation";
 import { ChatMenu, type MenuEntry } from "./chat-menu";
@@ -268,7 +270,7 @@ export class ChatListWidget extends Widget {
       line.replaceChildren(...reason);
       return;
     }
-    const chat = titleOf(doc, failure.title);
+    const chat = titleOf(doc, texts, failure.title);
     line.replaceChildren(
       ...phraseNodes(doc, texts.compose("chats.failure", { chat: [chat], reason })),
     );
@@ -276,7 +278,10 @@ export class ChatListWidget extends Widget {
 
   private recordLeftWords(title: string): Node[] {
     const { ownerDocument: doc, texts } = this;
-    return phraseNodes(doc, texts.compose("chats.record_left", { chat: [titleOf(doc, title)] }));
+    return phraseNodes(
+      doc,
+      texts.compose("chats.record_left", { chat: [titleOf(doc, texts, title)] }),
+    );
   }
 
   private askToDelete(chat: SessionSummary, again = false): void {
@@ -424,7 +429,10 @@ export class ChatListWidget extends Widget {
     item.drawn = drawing;
 
     const { choice, more } = item;
-    more.setAttribute("aria-label", this.texts.say("chats.menu", { title: chat.title }));
+    more.setAttribute(
+      "aria-label",
+      this.texts.say("chats.menu", { title: chatTitle(this.texts, chat.title).words }),
+    );
     choice.dataset["chatState"] = chat.state;
     if (current) choice.setAttribute("aria-current", "true");
     else choice.removeAttribute("aria-current");
@@ -433,9 +441,9 @@ export class ChatListWidget extends Widget {
     time.dateTime = chat.last_turn_at;
     time.textContent = this.texts.dateTime(new Date(chat.last_turn_at));
     // The title is the owner's text, shown as text only (UI-11).
-    const title = titleOf(doc, chat.title);
+    const title = titleOf(doc, this.texts, chat.title);
     // What the row cuts off (UI-61).
-    title.title = chat.title;
+    title.title = title.textContent;
     title.hidden = renaming;
     // The field takes the whole width.
     more.hidden = renaming;
@@ -455,10 +463,11 @@ export class ChatListWidget extends Widget {
   }
 }
 
-/** The title of a chat, whose language nobody knows (`LANG-5`), as text only. */
-function titleOf(doc: Document, words: string): HTMLSpanElement {
+/** The title of a chat as text only. */
+function titleOf(doc: Document, texts: Texts, name: string): HTMLSpanElement {
+  const { words, lang } = chatTitle(texts, name);
   const title = mark(doc, "chat-title", words);
-  title.lang = "";
+  title.lang = lang;
   return title;
 }
 
