@@ -125,3 +125,77 @@
 [data-role="voice-cancel"] {
   margin-left: auto;
 }
+
+/* PIC-4: the pictures of the message that is being written, in a row above the field. */
+[data-role="draft-pictures"] > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cd-space);
+  margin: 0 0 var(--cd-space);
+  padding: 0;
+  list-style: none;
+}
+
+[data-role="draft-pictures"] > ul[hidden] {
+  display: none;
+}
+
+[data-role="draft-pictures"] li {
+  position: relative;
+  max-width: 9rem;
+}
+
+[data-role="draft-picture"] {
+  display: grid;
+  place-items: center;
+  width: 7rem;
+  height: 5rem;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+[data-role="draft-picture"] canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+[data-role="draft-picture-remove"] {
+  position: absolute;
+  top: calc(var(--cd-space) / -2);
+  left: calc(7rem - var(--cd-space) * 2.5);
+  display: grid;
+  place-items: center;
+  width: calc(var(--cd-space) * 3);
+  height: calc(var(--cd-space) * 3);
+  padding: 0;
+  border-radius: var(--cd-radius);
+}
+
+[data-role="draft-picture-remove"] svg {
+  width: 1lh;
+  height: 1lh;
+}
+
+[data-role="draft-picture-reduced"] {
+  margin: 0;
+  color: var(--cd-color-muted);
+}
+
+[data-role="draft-pictures-line"] {
+  margin: 0;
+}
+
+[data-role="draft-pictures-line"]:not(:empty) {
+  margin-bottom: var(--cd-space);
+}
+
+[data-role="draft-pictures-line"] span {
+  display: block;
+}
+
+[data-role="draft-pictures-line"][data-refused] {
+  border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-error);
+  padding-left: var(--cd-space);
+}

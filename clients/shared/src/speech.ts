@@ -1,3 +1,5 @@
+import { randomId } from "./random-id";
+
 /** Why there is no text: the answers of `SPEECH-5`, and `offline` when none came. */
 export type SpeechFailure =
   | "offline"
@@ -38,9 +40,7 @@ const browserFetch: SpeechFetch = (url, init) => fetch(url, init);
 
 /** The id of a new recording: 32 random characters of `0-9a-f` (`SPEECH-3`). */
 export function newRecordingId(): string {
-  // Not `randomUUID`, which a browser gives only to pages it holds for secure.
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return randomId();
 }
 
 /** Asks whether a recording can be recognized now (`POST /speech`); `undefined` means yes. */

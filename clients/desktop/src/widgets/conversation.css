@@ -388,12 +388,12 @@ li[data-kind="error"] {
   overflow: auto;
 }
 
-[data-role="full-picture"] img {
+[data-role="full-picture"] :is(img, canvas) {
   display: block;
   margin: auto;
 }
 
-[data-role="full-picture"]:not([data-actual]) img {
+[data-role="full-picture"]:not([data-actual]) :is(img, canvas) {
   width: auto;
   height: auto;
   max-width: 100%;

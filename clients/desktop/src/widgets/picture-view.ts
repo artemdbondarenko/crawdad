@@ -5,8 +5,13 @@ import { mark } from "./marks";
 const WIDTH = 320;
 const HEIGHT = 240;
 
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The size of a picture in an entry, with its proportions; no side is ever nothing. */
-export function thumbnailSize({ width, height }: ShownPicture): { width: number; height: number } {
+export function thumbnailSize({ width, height }: Size): Size {
   const scale = Math.min(1, WIDTH / width, HEIGHT / height);
   return {
     width: Math.max(1, Math.round(width * scale)),
@@ -51,8 +56,12 @@ export class PictureWindow {
   }
 
   open(picture: ShownPicture): void {
-    const image = imageOf(this.doc, picture, picture);
-    this.room.replaceChildren(image);
+    this.show(imageOf(this.doc, picture, picture), picture);
+  }
+
+  /** Shows an element that has the picture in its actual size. */
+  show(element: HTMLElement, picture: Size): void {
+    this.room.replaceChildren(element);
     const view = this.doc.defaultView;
     this.actual.hidden =
       !view || (picture.width <= view.innerWidth && picture.height <= view.innerHeight);
@@ -99,6 +108,7 @@ export function picturesElement(
     image.addEventListener("load", () => show(false));
     button.addEventListener("click", () => {
       // The connection may be back: the same address is asked for once more.
+      if (picture.address === undefined) return;
       if (button.hasAttribute("data-broken")) image.src = picture.address;
       else open(picture);
     });
@@ -109,15 +119,12 @@ export function picturesElement(
 }
 
 /** Its size is known before it is loaded, so that nothing around it moves (`UI-38`). */
-function imageOf(
-  doc: Document,
-  picture: ShownPicture,
-  size: { width: number; height: number },
-): HTMLImageElement {
+function imageOf(doc: Document, picture: ShownPicture, size: Size): HTMLImageElement {
   const image = doc.createElement("img");
   image.alt = "";
   image.width = size.width;
   image.height = size.height;
-  image.src = picture.address;
+  // A message on its way has no address yet; its picture is a place of the right size.
+  if (picture.address !== undefined) image.src = picture.address;
   return image;
 }

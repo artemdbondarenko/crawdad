@@ -141,6 +141,19 @@ export const ENGLISH = {
   "composer.answer_question": "Answer the question above first",
   "composer.answering": "The agent is answering…",
   "composer.message": "Message",
+  "composer.picture_open": "Open picture {number}",
+  "composer.picture_reduced": "Reduced to {width}\u00a0×\u00a0{height}",
+  "composer.picture_remove": "Remove picture {number}",
+  "composer.pictures": "Pictures of the message",
+  "composer.pictures_altered":
+    "The browser changed the picture while making it smaller, so it was not taken. A setting against tracking may do that.",
+  "composer.pictures_format": "Only PNG, JPEG and WebP pictures can be sent.",
+  "composer.pictures_preparing": "Preparing the pictures…",
+  "composer.pictures_sending": "Sending the pictures…",
+  "composer.pictures_too_large":
+    "The picture has too many pixels. At most 50 megapixels can be taken.",
+  "composer.pictures_too_many": "A message holds at most 10 pictures.",
+  "composer.pictures_unreadable": "The picture is damaged and cannot be read.",
   "composer.send": "Send",
   "composer.stop": "Stop",
   "conversation.close": "Close",
@@ -393,6 +406,24 @@ export const ENGLISH = {
   },
   "problem.first_text_lost":
     "The connection was lost before the service answered. The text may not have been sent.",
+  "problem.message_lost":
+    "The connection was lost, and the message did not get into the chat. It is in the field again.",
+  "problem.picture_busy":
+    "Too many pictures are waiting on the service. The message was not sent. Try again in ten minutes.",
+  "problem.picture_failed": "The service could not keep a picture. The message was not sent.",
+  "problem.picture_forbidden":
+    "The service does not take pictures from this page. The message was not sent.",
+  "problem.picture_full":
+    "The space for pictures is used up. The message was not sent. To free space, delete chats you do not need.",
+  "problem.picture_invalid": "The service cannot read a picture. The message was not sent.",
+  "problem.picture_not_paired": "This device is not paired any more. The message was not sent.",
+  "problem.picture_offline":
+    "A picture could not be sent to the service. The message was not sent.",
+  "problem.picture_too_large": "A picture is too large for the service. The message was not sent.",
+  "problem.pictures_interrupted":
+    "The connection was lost while the pictures were being sent. The message was not sent.",
+  "problem.pictures_too_late":
+    "The chat changed while the pictures were being sent. The message was not sent.",
   "problem.unreadable_message": "The service sent a message the client cannot read.",
   "status.connected": "Connected",
   "status.connecting": "Connecting…",

@@ -1,4 +1,5 @@
 import { appTitle, textsOf, type PairFetch, type Texts } from "@crawdad/shared";
+import { browserPictures, type PictureTools } from "../pictures/tools";
 import { Dictation, isMicrophoneOn } from "../voice/dictation";
 import { ButtonGuard } from "../widgets/guard";
 import { defineWidgets, WIDGETS } from "../widgets/registry";
@@ -20,6 +21,8 @@ export interface PageOptions {
   readonly matchMedia?: (query: string) => MediaQueryList;
   /** The dictation of the page; one that uses the browser's microphone by default. */
   readonly dictation?: Dictation;
+  /** What prepares and draws pasted pictures; the browser by default. */
+  readonly pictures?: PictureTools;
   /** How long a new or moved button does nothing (`UI-39`); half a second by default. */
   readonly buttonPauseMs?: number;
   /** Everything the page says; in English by default. */
@@ -64,6 +67,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     dictation,
     fetch: options.fetch,
     guard,
+    pictures: options.pictures ?? browserPictures(doc),
     reload: options.reload ?? (() => view?.location.reload()),
     texts,
   };

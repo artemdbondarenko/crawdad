@@ -13,6 +13,7 @@ import type { ChatConnection } from "./widgets/widget";
 
 /** Plays the connection: the test decides what the conversation looks like and when it changes. */
 class FakeConnection implements ChatConnection {
+  readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
   conversation: Conversation = {
     visit: 0,

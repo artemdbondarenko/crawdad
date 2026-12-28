@@ -4,6 +4,7 @@ import { mountPage } from "../layout/mount";
 import type { ChatConnection } from "./widget";
 
 class FakeConnection implements ChatConnection {
+  readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
   conversation: Conversation = {

@@ -4,8 +4,13 @@ import type { Decoded, Drawable, Drawing, Surface } from "./prepare";
 /** How good a picture made smaller stays, for the formats that lose something. */
 const QUALITY = 0.92;
 
+/** The drawing of the browser, whose surfaces can be put on the page. */
+interface CanvasDrawing extends Drawing {
+  surface(width: number, height: number): CanvasSurface;
+}
+
 /** Decodes and draws with the canvas of the page: its policy lets it show no `blob:` and no `data:`. */
-export function browserDrawing(doc: Document): Drawing {
+export function browserDrawing(doc: Document): CanvasDrawing {
   return {
     decode: (blob) => createImageBitmap(blob),
     surface: (width, height) => new CanvasSurface(doc, width, height),
@@ -13,7 +18,7 @@ export function browserDrawing(doc: Document): Drawing {
 }
 
 class CanvasSurface implements Surface {
-  private readonly canvas: HTMLCanvasElement;
+  readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
 
   constructor(

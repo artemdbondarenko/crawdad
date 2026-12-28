@@ -81,6 +81,8 @@ export {
   type TrustQuestion,
 } from "./connection";
 
+export { MAX_PICTURES, type MessagePicture, type PictureFailure } from "./pictures";
+
 export {
   ChatRegistry,
   chatTitle,
