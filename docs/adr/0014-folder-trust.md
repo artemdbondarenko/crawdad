@@ -1,6 +1,6 @@
 # ADR-0014: The agent works only in a folder the owner trusts
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 3 refined for Codex by [ADR-0023](0023-codex-approval-modes.md)
 - **Date:** 2026-12-18
 - **Refines:** decision 5 of [ADR-0002](0002-service-and-thin-clients.md), repository trust
 
