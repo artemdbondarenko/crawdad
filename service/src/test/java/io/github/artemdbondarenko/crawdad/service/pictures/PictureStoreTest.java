@@ -11,12 +11,14 @@ import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Place;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Refusal;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.RefusedException;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.channels.Channels;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -487,6 +489,168 @@ class PictureStoreTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.content("1-1-1-1-1", id(1)))
                 .isInstanceOf(IOException.class);
+    }
+
+    /** Has the agent show a picture of so many bytes; returns its id. */
+    private String agent(String chat, int bytes) throws Exception {
+        return store.keepOfAgent(chat, HEADER, Arrays.copyOf(PICTURE, bytes), () -> true).orElseThrow().id();
+    }
+
+    private void assertAgentRefused(int bytes, Refusal refusal) {
+        assertThatThrownBy(() -> agent(CHAT, bytes)).isInstanceOfSatisfying(RefusedException.class,
+                refused -> assertThat(refused.refusal()).isEqualTo(refusal));
+        assertThat(directory.resolve("new")).isEmptyDirectory();
+    }
+
+    @Test
+    @Tag("PIC-15")
+    @Tag("PIC-16")
+    void aPictureOfTheAgentIsReadAsOneOfTheOwner() throws Exception {
+        keep("laptop", 1);
+        attach("laptop", List.of(id(1)), CHAT);
+        Optional<Attached> kept = store.keepOfAgent(CHAT, HEADER, PICTURE, () -> true);
+        String second = agent(CHAT, 100);
+
+        assertThat(kept).hasValueSatisfying(picture -> {
+            assertThat(picture.header()).isEqualTo(HEADER);
+            assertThat(PictureStore.isId(picture.id())).isTrue();
+        });
+        assertThat(second).isNotEqualTo(kept.orElseThrow().id());
+        assertThat(store.content(CHAT, kept.orElseThrow().id())).isEqualTo(PICTURE);
+        assertThat(store.content(CHAT, second)).hasSize(100);
+        assertThat(store.content(CHAT, id(1))).isEqualTo(PICTURE);
+        assertThat(store.read(OTHER_CHAT, second)).isEmpty();
+        assertThat(store.read(CHAT, "agent")).isEmpty();
+        assertThat(directory.resolve("new")).isEmptyDirectory();
+        Path folder = directory.resolve(CHAT).resolve("agent");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder))).isEqualTo("rwx------");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder.resolve(second))))
+                .isEqualTo("rw-------");
+    }
+
+    @Test
+    @Tag("PIC-18")
+    void theAgentHasHalfOfTheSpaceAndLeavesTheRestToTheOwner() throws Exception {
+        store = open(400, Set.of());
+        agent(CHAT, 100);
+        agent(OTHER_CHAT, 100);
+
+        assertAgentRefused(1, Refusal.NO_SPACE);
+        store.release(store.reserve("laptop", id(1), 200));
+        assertRefused("laptop", 1, 201, Refusal.NO_SPACE);
+
+        store.deleteChat(CHAT);
+        assertThat(directory.resolve(CHAT)).doesNotExist();
+        assertAgentRefused(101, Refusal.NO_SPACE);
+        agent(CHAT, 100);
+    }
+
+    @Test
+    @Tag("PIC-18")
+    void theAgentGetsNoSpaceThatTheOwnerHasTaken() throws Exception {
+        store = open(400, Set.of());
+        store.reserve("laptop", id(1), 350);
+
+        assertAgentRefused(51, Refusal.NO_SPACE);
+        agent(CHAT, 50);
+    }
+
+    @Test
+    @Tag("PIC-16")
+    @Tag("PIC-18")
+    void aStartCountsThePicturesOfTheAgentAndDeletesThoseOfOtherChats() throws Exception {
+        store = open(400, Set.of());
+        String kept = agent(CHAT, 100);
+        agent(OTHER_CHAT, 100);
+
+        store = open(400, Set.of(CHAT));
+
+        assertThat(store.content(CHAT, kept)).hasSize(100);
+        assertThat(directory.resolve(OTHER_CHAT)).doesNotExist();
+        assertAgentRefused(101, Refusal.NO_SPACE);
+        assertRefused("laptop", 1, 301, Refusal.NO_SPACE);
+        store.release(store.reserve("laptop", id(1), 300));
+        agent(CHAT, 100);
+    }
+
+    @Test
+    @Tag("PIC-25")
+    void nothingIsLeftInAChatThatIsDeletedWhileThePictureIsWritten() throws Exception {
+        store = open(200, Set.of());
+        boolean[] deleted = {false};
+        disk.meanwhile = () -> {
+            deleted[0] = true;
+            try {
+                store.deleteChat(CHAT);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+
+        assertThat(store.keepOfAgent(CHAT, HEADER, new byte[100], () -> !deleted[0])).isEmpty();
+
+        assertThat(directory.resolve(CHAT)).doesNotExist();
+        assertThat(directory.resolve("new")).isEmptyDirectory();
+        // Its space is free again.
+        disk.meanwhile = () -> {};
+        agent(CHAT, 100);
+    }
+
+    @Test
+    @Tag("PIC-24")
+    void aPictureOfTheAgentIsKeptWholeOrNotAtAll() throws Exception {
+        store = open(200, Set.of());
+        disk.fails = true;
+        assertThatThrownBy(() -> agent(CHAT, 100)).isInstanceOf(IOException.class);
+        disk.free = 99;
+        assertAgentRefused(100, Refusal.DISK_FULL);
+        disk.fails = false;
+        // The folder of the chat, then that of the agent, is not the service's own.
+        Path outside = Files.createDirectory(temp.resolve("elsewhere"));
+        Files.createSymbolicLink(directory.resolve(CHAT), outside);
+        assertThatThrownBy(() -> agent(CHAT, 100)).isInstanceOf(IOException.class);
+        Files.delete(directory.resolve(CHAT));
+        Files.createDirectory(directory.resolve(CHAT));
+        Files.createSymbolicLink(directory.resolve(CHAT).resolve("agent"), outside);
+        assertThatThrownBy(() -> agent(CHAT, 100)).isInstanceOf(IOException.class);
+        Files.write(outside.resolve(id(1)), PICTURE);
+        assertThat(store.read(CHAT, id(1))).isEmpty();
+        store.deleteChat(CHAT);
+
+        assertThat(outside.resolve(id(1))).exists();
+        assertThat(directory.resolve("new")).isEmptyDirectory();
+        agent(CHAT, 100);
+    }
+
+    @Test
+    @Tag("PIC-18")
+    void aPictureOfTheAgentThatCannotBeDeletedKeepsItsSpace() throws Exception {
+        store = open(200, Set.of());
+        disk.fails = true;
+        // A folder that is not empty takes the place of the file, so that it cannot be deleted.
+        disk.meanwhile = () -> {
+            try (var files = Files.list(directory.resolve("new"))) {
+                block(files.findFirst().orElseThrow());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+        assertThatThrownBy(() -> agent(CHAT, 100)).isInstanceOf(IOException.class);
+        disk.fails = false;
+        disk.meanwhile = () -> {};
+
+        assertThatThrownBy(() -> agent(CHAT, 1)).isInstanceOf(RefusedException.class);
+    }
+
+    @Test
+    @Tag("PIC-12")
+    void aDeviceCannotTakeTheIdOfAPictureOfTheAgentInTheChat() throws Exception {
+        String shown = agent(CHAT, 100);
+        Place place = store.reserve("laptop", shown, PICTURE.length);
+        store.keep(place, HEADER, PICTURE);
+
+        assertThat(attach("laptop", List.of(shown), CHAT)).isEmpty();
+        assertThat(store.content(CHAT, shown)).hasSize(100);
     }
 
     @Test

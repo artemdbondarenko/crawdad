@@ -26,13 +26,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The pictures of the owner as files of the data directory, as they were sent ({@code PIC-16}): {@code pictures/new/}
- * holds those without a message, {@code pictures/<session_id>/} those of a chat. It keeps the limits of {@code PIC-18}
+ * The pictures of the chats as files of the data directory ({@code PIC-16}): {@code pictures/new/} holds those of the
+ * owner without a message, {@code pictures/<session_id>/} those of a chat, as they were sent, and its folder
+ * {@code agent/} those of the answers, so that they are counted apart. It keeps the limits of {@code PIC-18}
  * and never replaces a picture ({@code PIC-12}). Which device sent a picture without a message is known only in
  * memory, since such pictures do not outlive the service ({@code PIC-14}). Thread-safe.
  */
@@ -51,13 +53,14 @@ public final class PictureStore {
     private static final long MAX_ALL_BYTES = 2L * 1024 * 1024 * 1024;
     private static final String DIRECTORY = "pictures";
     private static final String NEW = "new";
+    private static final String AGENT = "agent";
     private static final Pattern ID = Pattern.compile("[0-9a-f]{32}");
 
     /** Why a picture is not taken. */
-    enum Refusal { EXISTS, TOO_MANY_NEW, NO_SPACE, DISK_FULL }
+    public enum Refusal { EXISTS, TOO_MANY_NEW, NO_SPACE, DISK_FULL }
 
     /** The store does not take a picture. */
-    static final class RefusedException extends Exception {
+    public static final class RefusedException extends Exception {
 
         private static final long serialVersionUID = 1L;
 
@@ -68,7 +71,7 @@ public final class PictureStore {
             this.refusal = refusal;
         }
 
-        Refusal refusal() {
+        public Refusal refusal() {
             return refusal;
         }
     }
@@ -135,7 +138,7 @@ public final class PictureStore {
         }
     }
 
-    /** A picture of a message. */
+    /** A picture of a chat. */
     public record Attached(String id, PictureHeader header) {}
 
     /** The file of a picture, open for reading; whoever takes it closes {@code content}. */
@@ -150,6 +153,8 @@ public final class PictureStore {
     private final Map<String, Place> places = new HashMap<>();
     /** The bytes of all pictures, with the space set aside for those being sent. */
     private long total;
+    /** The bytes among them that are of the agent. */
+    private long agentTotal;
 
     private PictureStore(Path directory, long allLimit, Timer timer, Disk disk) {
         this.directory = directory;
@@ -188,8 +193,12 @@ public final class PictureStore {
             if (!name.equals(NEW) && !isChatId(name)) {
                 continue;
             }
-            for (Path file : Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS) ? list(entry) : List.<Path>of()) {
+            for (Path file : list(entry)) {
                 total += size(file);
+            }
+            for (Path file : list(entry.resolve(AGENT))) {
+                total += size(file);
+                agentTotal += size(file);
             }
             if (!chats.contains(name)) {
                 try {
@@ -241,16 +250,7 @@ public final class PictureStore {
         if (content.length != place.bytes) {
             throw new IllegalArgumentException("Not as many bytes as the place is for");
         }
-        Path file = fresh.resolve(place.id);
-        try {
-            disk.write(file, content);
-        } catch (IOException e) {
-            Files.deleteIfExists(file);
-            if (disk.free(fresh) < content.length) {
-                throw new RefusedException(Refusal.DISK_FULL);
-            }
-            throw e;
-        }
+        Path file = write(place.id, content);
         synchronized (this) {
             if (place.dropped) {
                 Files.deleteIfExists(file);
@@ -260,6 +260,97 @@ public final class PictureStore {
         }
         timer.schedule(() -> expire(place), TERM);
         return true;
+    }
+
+    /** Writes a file that is in no chat yet; after a failure there is none. */
+    private Path write(String id, byte[] content) throws IOException, RefusedException {
+        Path file = fresh.resolve(id);
+        try {
+            disk.write(file, content);
+        } catch (IOException e) {
+            Files.deleteIfExists(file);
+            if (disk.free(fresh) < content.length) {
+                throw new RefusedException(Refusal.DISK_FULL);
+            }
+            throw e;
+        }
+        return file;
+    }
+
+    /**
+     * Puts a picture of the agent into the chat under a new id, whole or not at all. The agent has half of the space of
+     * all pictures. {@code wanted} is asked right before the picture gets into the chat; when it says no, nothing is
+     * kept or returned. It has to say no from before {@link #deleteChat} is called for the chat ({@code PIC-25}), and
+     * must not wait for a lock that is held during that call: it is asked under the lock of the store.
+     */
+    public Optional<Attached> keepOfAgent(String sessionId, PictureHeader header, byte[] content,
+            BooleanSupplier wanted) throws IOException, RefusedException {
+        Objects.requireNonNull(header, "header");
+        Path chat = folderOf(sessionId);
+        synchronized (this) {
+            if (total + content.length > allLimit || agentTotal + content.length > allLimit / 2) {
+                throw new RefusedException(Refusal.NO_SPACE);
+            }
+            total += content.length;
+            agentTotal += content.length;
+        }
+        String id = UUID.randomUUID().toString().replace("-", "");
+        boolean kept = false;
+        try {
+            Path file = write(id, content);
+            synchronized (this) {
+                try {
+                    if (wanted.getAsBoolean()) {
+                        moveToAgent(file, chat);
+                        kept = true;
+                    }
+                } finally {
+                    if (!kept) {
+                        Files.deleteIfExists(file);
+                    }
+                }
+            }
+        } finally {
+            if (!kept) {
+                giveBack(content.length, fresh.resolve(id), chat.resolve(AGENT).resolve(id));
+            }
+        }
+        return kept ? Optional.of(new Attached(id, header)) : Optional.empty();
+    }
+
+    /** The space of a picture that was not kept is free only when no file of it is left. */
+    private synchronized void giveBack(int bytes, Path... files) {
+        for (Path file : files) {
+            if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+        }
+        total -= bytes;
+        agentTotal -= bytes;
+    }
+
+    private void moveToAgent(Path file, Path chat) throws IOException {
+        Path folder = chat.resolve(AGENT);
+        createFolder(chat);
+        createFolder(folder);
+        Path target = folder.resolve(file.getFileName());
+        Files.move(file, target);
+        try {
+            DataDirectory.sync(folder);
+            DataDirectory.sync(chat);
+            DataDirectory.sync(directory);
+        } catch (IOException e) {
+            Files.deleteIfExists(target);
+            throw e;
+        }
+    }
+
+    /** The folder may be there already, but not as a link. */
+    private static void createFolder(Path folder) throws IOException {
+        if (Files.isSymbolicLink(folder)) {
+            throw new FileAlreadyExistsException("A folder of pictures is a link");
+        }
+        DataDirectory.createPrivateDirectory(folder);
     }
 
     private synchronized void expire(Place place) {
@@ -338,14 +429,12 @@ public final class PictureStore {
         }
         Path chat = folderOf(sessionId);
         for (Place place : pictures.places) {
-            if (places.get(place.id) != place || Files.exists(chat.resolve(place.id), LinkOption.NOFOLLOW_LINKS)) {
+            if (places.get(place.id) != place || Files.exists(chat.resolve(place.id), LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(chat.resolve(AGENT).resolve(place.id), LinkOption.NOFOLLOW_LINKS)) {
                 return Optional.empty();
             }
         }
-        if (Files.isSymbolicLink(chat)) {
-            throw new FileAlreadyExistsException("The folder of the chat is a link");
-        }
-        DataDirectory.createPrivateDirectory(chat);
+        createFolder(chat);
         List<String> moved = new ArrayList<>();
         try {
             for (Place place : pictures.places) {
@@ -380,7 +469,7 @@ public final class PictureStore {
         deleteFolder(folderOf(sessionId));
     }
 
-    /** The picture of the chat; none when the chat has no such picture. */
+    /** The picture of the owner or of the agent in the chat; none when the chat has no such picture. */
     Optional<Opened> read(String sessionId, String id) throws IOException {
         if (!isChatId(sessionId) || !isId(id)) {
             return Optional.empty();
@@ -389,9 +478,16 @@ public final class PictureStore {
         if (!Files.isDirectory(chat, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }
+        Optional<Opened> ofOwner = read(chat.resolve(id));
+        Path agent = chat.resolve(AGENT);
+        return ofOwner.isPresent() || !Files.isDirectory(agent, LinkOption.NOFOLLOW_LINKS) ? ofOwner
+                : read(agent.resolve(id));
+    }
+
+    private static Optional<Opened> read(Path file) throws IOException {
         FileChannel content;
         try {
-            content = FileChannel.open(chat.resolve(id), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+            content = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException e) {
             return Optional.empty();
         }
@@ -434,7 +530,11 @@ public final class PictureStore {
 
     /** Deletes a folder of pictures, or a link in its place but never what the link leads to. */
     private void deleteFolder(Path folder) throws IOException {
+        Path agent = folder.resolve(AGENT);
         if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+            for (Path file : list(agent)) {
+                agentTotal -= deleteFile(file);
+            }
             for (Path file : list(folder)) {
                 deleteFile(file);
             }
@@ -444,19 +544,26 @@ public final class PictureStore {
         }
     }
 
-    private void deleteFile(Path file) throws IOException {
-        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            long size = size(file);
-            Files.delete(file);
-            total -= size;
+    /** Deletes a file, a link or an empty folder; returns how many bytes of the pictures are free now. */
+    private long deleteFile(Path file) throws IOException {
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return 0;
         }
+        long size = size(file);
+        Files.delete(file);
+        total -= size;
+        return size;
     }
 
     private static long size(Path file) throws IOException {
         return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) ? Files.size(file) : 0;
     }
 
+    /** What is in the folder; nothing when it is not there or is a link. */
     private static List<Path> list(Path folder) throws IOException {
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+            return List.of();
+        }
         try (Stream<Path> entries = Files.list(folder)) {
             return entries.toList();
         }
