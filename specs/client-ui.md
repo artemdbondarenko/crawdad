@@ -113,11 +113,11 @@ Covers: `PAGE-3`.
   | `title` | the name of the page | — |
   | `status` | the state of the connection (`UI-1`, `UI-5`) | `data-state` |
   | `new-chat` | **New chat** (`UI-16`) | — |
-  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`); the archive under it (`UI-62`); the menu of a chat, its new name and what became of a change (`UI-60`, `UI-61`, `UI-64`); the question before a deletion (`UI-63`) | `data-role="chats"`, see `STYLE-4` |
-  | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
+  | `chat-list` | the list of chats, the way it is sorted and **Waiting for me** (`UI-20`–`UI-22`); the subchats under their main chat (`UI-68`, `UI-69`); the archive under it (`UI-62`); the menu of a chat, its new name and what became of a change (`UI-60`, `UI-61`, `UI-64`); the question before a deletion (`UI-63`) | `data-role="chats"`, see `STYLE-4` |
+  | `chat-name` | the title of the chat that is shown, for a subchat with that of its main chat (`UI-40`) | `data-role="chat-name"`, `data-role="main-chat"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
-  | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner and of the agent ([`PIC-7`, `PIC-28`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
+  | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner and of the agent ([`PIC-7`, `PIC-28`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`); the line a subchat begins with (`UI-67`) | see `STYLE-4` |
   | `mode` | the switch with the mode of the chat and the pop-up with the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); inside the frame of the field, the pasted pictures ([`PIC-4`](pictures.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
@@ -216,8 +216,13 @@ Covers: `PAGE-3`.
   | `data-role="chat-title"`, `"chat-time"`, `"chat-mark"` | its title, the time of its last turn, the mark of its state | — |
   | `data-role="voice-level"` | the graph in that line of how loud the microphone hears, an `svg` of `rect` elements in the fill of the style | — |
   | `data-role="chat-pinned"` | the mark of a pinned chat (`UI-21`) | — |
+  | `data-role="subchats"` | the subchats under their main chat (`UI-68`) | — |
+  | `data-role="subchats-toggle"` | the button that folds them, which `aria-expanded` tells to be unfolded | — |
+  | `data-role="subchats-mark"`, `data-chat-state` | how many subchats of a folded group wait or answer | `waiting`, `answering` |
+  | `data-role="main-chat"` | the title of the main chat: above the conversation, in the line of `UI-67`, in the row of a subchat archived alone | — |
+  | `data-role="subchat-line"`, `data-without-fork` | the line a subchat begins with (`UI-67`) | present when the agent does not know the main chat |
   | `data-role="chat-more"` | the button **⋯** in the row of a chat (`UI-60`); `aria-expanded` tells whether its menu is open | — |
-  | `data-role="chat-menu"`, `"chat-menu-entry"`, `data-action` | the menu of a chat, an entry of it | `rename`, `pin`, `archive`, `delete` |
+  | `data-role="chat-menu"`, `"chat-menu-entry"`, `data-action` | the menu of a chat, an entry of it | `subchat`, `rename`, `pin`, `archive`, `delete` |
   | `data-role="chat-new-title"` | the field in the row while a chat is renamed (`UI-61`) | — |
   | `data-role="chats-failure"` | why a chat could not be changed (`UI-64`) | — |
   | `data-role="chat-record-left"` | that the agent keeps its record of a chat that was deleted (`UI-64`) | — |
@@ -434,3 +439,4 @@ And the `layout.css` that places its slots:
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `STYLE-4`, `STYLE-5` | The client shows no pictures of an answer. | #306 |
+| `STYLE-4`, for the hooks of subchats (`subchats`, `subchats-toggle`, `subchats-mark`, `main-chat`, `subchat-line`, the action `subchat`) | The client has no subchats. | #266 |

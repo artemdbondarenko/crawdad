@@ -73,7 +73,7 @@ the same pull request.
 - [Chats](sessions.md) — the owner's chats kept in the service's registry: creating a chat with its
   first text, its title and state, opening and switching chats over one connection, the timeline of a
   chat, live sessions of the adapter raised and ended under chats, the mode of a chat and of a new chat,
-  naming, pinning, archiving and deleting a chat,
+  naming, pinning, archiving and deleting a chat, subchats that start from a fork of another chat,
   what happens when no client is connected, and the limits.
 - [Trust in the working folder](folder-trust.md) — the owner is asked whether they trust the folder before
   the agent works in it; what the question shows; when it is asked again; what happens without trust.
@@ -108,7 +108,7 @@ the same pull request.
   why, the exit code, no stack trace, no address listened on, nothing left behind on disk.
 - [Agent adapters](agent-adapters.md) — choosing the agent adapter with `--agent`; adapters as jars
   in a folder of the data directory; what an adapter tells the service about itself; when the
-  service refuses to start with one; the folder the agent works in; ending and resuming a session,
+  service refuses to start with one; the folder the agent works in; ending, resuming and forking a session,
   passing requests for approval on and stopping an answer; the approval modes an adapter offers; listing what its agent reads from
   the repository; the version of the adapter contract. The rules of
   the text of an answer are split in three: its format ([the Markdown dialect](markdown.md)), what

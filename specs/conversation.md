@@ -430,6 +430,18 @@ Covers: `UI-3`, `UI-14`, `UI-33`, `UI-38`, `UI-39`.
 4. The owner reopens the chat. The list starts closed and shows the count and outcome. Expanding
    it shows both commands in order.
 
+### S-UI-12. A folded group
+
+Covers: `UI-60`, `UI-66`–`UI-69`.
+
+1. The chat `report` has two subchats: one is answering, one waits for the owner. The owner folds the group on the
+   laptop. `report` shows **1 waiting for you** and **1 answering…**. On the phone the group stays unfolded.
+2. The chat `letters` has a later turn than all of them. The list is sorted by the last turn, with **Waiting for me**
+   on: the whole group stands above `letters`.
+3. The owner chooses **New subchat** in the menu of `report` and sends a text. The group unfolds, and the new subchat
+   is the first one in it.
+4. In the subchat the owner presses the title of `report` above the conversation, and `report` is shown.
+
 ### S-HTTP-1. The page in a foreign frame
 
 Covers: `HTTP-3`.
@@ -728,7 +740,7 @@ How the page is put together from widgets, and what a UI package may change, is 
   conversation is shown, also while it connects, after the connection is lost and when the page must
   be opened at another address (`UI-1`); the pairing screen has none. Pressing it MUST ask nothing,
   also while an answer is under way or a request is open, MUST NOT load the page again, and MUST show
-  an empty chat as `UI-23` says. It stops nothing ([`SES-12`](sessions.md)).
+  an empty chat as `UI-23` says, never a subchat (`UI-66`). It stops nothing ([`SES-12`](sessions.md)).
 - **UI-17.** The owner's texts, the answers and the details of a request MUST be shown with their
   line breaks and spaces as they are. Long lines MUST wrap, also in the code of an answer;
   nothing scrolls sideways.
@@ -757,8 +769,10 @@ How the page is put together from widgets, and what a UI package may change, is 
   the same request again as its answer grows MUST NOT start the time anew. The client MUST NOT move the focus to
   a button that allows something.
 - **UI-40.** Above the conversation the client MUST show the title of the chat, only as text (`UI-11`) and on one
-  line, or **New chat** for an empty chat. It MUST look different from the state of the connection
-  (`UI-1`), so that a title cannot pass for it. The pairing screen MUST NOT show the title of a chat.
+  line, or **New chat** for an empty chat. For a subchat it MUST show the title of the main chat before that, as a
+  button that shows the main chat, and **New subchat** for an empty one; on a narrow page the title of the main chat
+  MUST stay in sight. It MUST look different from the state of the connection (`UI-1`), so that a title cannot pass
+  for it. The pairing screen MUST NOT show the title of a chat.
 - **UI-41.** A request, the question about trust in the folder (`UI-35`) and the warning before a free mode
   (`UI-29`) MUST each stand out with a background different from that of the page, and so MUST the owner's
   texts. The line of a tool call (`UI-14`) MUST look different from the text of the answer and from a request. Buttons that allow something MUST look
@@ -791,8 +805,8 @@ These rules say what the client does with the modes of [Chats](sessions.md#modes
 is the layout's ([The client page](client-ui.md)).
 
 - **UI-27.** The client MUST show, next to the input of a chat, the label of the mode of the chat, and
-  for an empty chat the label of the mode of a new chat, before its first text. It MUST send that mode
-  as `mode_id` with every text ([`SES-30`](sessions.md)).
+  for an empty chat the label of the mode of a new chat, or of an empty subchat its own (`UI-66`), before its first
+  text. It MUST send that mode as `mode_id` with every text ([`SES-30`](sessions.md)).
 - **UI-28.** The owner MUST be able to change the mode of a chat from a list of the modes in the order
   of `service.ready`. Before a mode is chosen, the client MUST show in words what goes without asking, naming
   reading only when it is all, and who decides the rest when it is not the owner. For every mode the owner MUST
@@ -806,7 +820,8 @@ is the layout's ([The client page](client-ui.md)).
   **Not available: this agent could read the device keys of browsers on this computer.**
 - **UI-29.** Before the client sends a free mode ([`ADAPTER-31`](agent-adapters.md)) — for a chat, a new
   chat, or as an option of a request — it MUST ask the owner to confirm, with a warning that holds
-  every line of this table that applies, and send nothing when the owner does not confirm. In the list of modes
+  every line of this table that applies, and send nothing when the owner does not confirm. The mode an empty subchat
+  takes over from its main chat (`UI-66`) needs no confirmation. In the list of modes
   the warning takes the place of the list, and declining it brings the list back. The lines are:
 
   | When | Line |
@@ -822,7 +837,8 @@ is the layout's ([The client page](client-ui.md)).
 - **UI-31.** An option of a request that carries a `mode_id` MUST show, besides its label, the label and
   the properties of that mode, and MUST ask as `UI-29` says before it sends a free one.
 - **UI-32.** The owner MUST be able to set the mode of a new chat, as `UI-28` and `UI-29` say for a
-  chat, and the client MUST say that it holds for this agent and this folder.
+  chat, and the client MUST say that it holds for this agent and this folder. The mode chosen in an empty subchat is
+  only its own.
 - **UI-33.** A `mode` entry of the timeline MUST be shown as a **Notice** entry (`UI-19`):
   **Mode: <label>, set from <device>.** for `owner`, **Mode: <label>, as the owner chose in the request
   above.** for `agent`, and **Mode: <label>: free modes were reset when a device was unpaired.** for
@@ -984,6 +1000,7 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
   MUST put the chats that are `waiting` above the others, sorted the same way among themselves. Pinned chats
   MUST stand above all others but those, whatever the sort, and are sorted the same way among themselves; a
   pinned chat MUST carry a mark. Sorting and the switch are the client's: they change no message.
+  A main chat and its subchats are sorted as `UI-69` says.
 - **UI-22.** Choosing a chat in the list MUST show it: the client sends `session.open` and
   `session.history`, and shows the entries of the timeline as it shows live ones (`UI-3`,
   `UI-11`–`UI-14`, `UI-17`, `UI-19`); a request whose `outcome` is not `null` is shown with its
@@ -994,7 +1011,8 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
 - **UI-23.** An empty chat is the client's alone until its first text: it is not in the list and has
   no `session_id`. The first text MUST be sent with a new `draft_id`, and the chat takes the
   `session_id` of the `session.opened` that answers it ([`SES-2`](sessions.md)). While the client
-  shows an empty chat, **New chat** MUST keep it and add no other.
+  shows an empty chat, **New chat** MUST keep it and add no other; an empty subchat (`UI-66`) it MUST leave for an
+  ordinary empty chat.
 - **UI-24.** A `note` of the timeline MUST be shown as a **Notice** entry (`UI-19`) with this text:
 
   | `note` | Text |
@@ -1016,33 +1034,76 @@ page and how it looks is the layout's ([The client page](client-ui.md)).
 - **UI-60.** Every chat in the list and in the archive MUST have a button **⋯** that opens a menu; a right click
   on the chat opens the same menu. The button MUST be visible for the chat under the pointer, the one with the
   focus and the one that is shown, and for every chat on a device without a pointer that hovers. The menu holds,
-  in this order, **Rename**, **Pin** or **Unpin**, **Archive** or **Unarchive**, and **Delete…** set apart from
-  the others; an archived chat has no **Pin**, and **Archive** is disabled while the chat is `answering` or
-  `waiting`. The menu MUST work with the mouse, touch and the keyboard, and Esc closes it. It MUST act on the
-  chat it was opened on, also when the list moves under it, and MUST close when that chat is deleted.
+  in this order, **New subchat**, **Rename**, **Pin** or **Unpin**, **Archive** or **Unarchive**, and **Delete…** set
+  apart from the others; an archived chat has no **Pin**, a subchat neither **New subchat** nor **Pin**, and
+  **Archive** is disabled while the chat is `answering` or `waiting`. The menu MUST work with the mouse, touch and the
+  keyboard, and Esc closes it. It MUST act on the chat it was opened on, also when the list moves under it, and MUST
+  close when that chat is deleted.
 - **UI-61.** **Rename** MUST turn the title in the row into a field with the title in it. Enter sends
   `session.rename` with the whitespace at both ends removed; Esc leaves the title as it was, and so does an
   empty field. A change of the chat or of the list MUST NOT disturb what the owner types. A title too long for
   its row MUST be cut there and shown whole on hovering.
 - **UI-62.** Archived chats MUST NOT be in the list. They are in a block of their own under it, **Archived
-  (N)**, where N is their number. It is folded when the page loads and unfolds in place, with the list still on
-  the page; its heading MUST be in sight without scrolling the list. It is sorted as the list is. Without
-  archived chats there is no block. Choosing a chat in it shows the chat (`UI-22`) and leaves it in the archive.
+  (N)**, where N is their number, subchats among them. It is folded when the page loads and unfolds in place, with the
+  list still on the page; its heading MUST be in sight without scrolling the list. It is sorted as the list is.
+  Without archived chats there is no block. Choosing a chat in it shows the chat (`UI-22`) and leaves it in the
+  archive.
 - **UI-63.** **Delete…** MUST ask before anything is sent: **Delete "{title}"?**, that this cannot be undone,
   and that the agent deletes its own record of the chat too, if it can, with whatever was done there outside
   Crawdad. While the chat is `answering` or `waiting`, it MUST also say that the answer is stopped and an open
-  request declined. The buttons are **Cancel** and **Delete**; Esc cancels. **Delete** sends `session.delete`
-  with the `state` and `last_turn_at` the question was asked for. When the service answers that the chat has
-  changed ([`SES-41`](sessions.md)), the client MUST ask again with what the chat is now.
+  request declined. For a main chat it MUST say how many subchats are deleted with it, archived ones too, and speak of
+  the answers when any chat of the group is `answering` or `waiting`. The buttons are **Cancel** and **Delete**; Esc
+  cancels. **Delete** sends `session.delete` with the `state` and `last_turn_at` the question was asked for, for a
+  main chat also those of its subchats. When the service answers that the chat has changed ([`SES-41`](sessions.md)),
+  the client MUST ask again with what the chat is now.
 - **UI-64.** When a chat could not be renamed, pinned, archived or deleted, the client MUST show the reason
   ([`LANG-12`](language.md)) at the list, whether the chat is shown or not. When the reason is that the agent
   did not answer in time, it MUST say that the agent may not remember the chat any more and that deleting can be
   tried again. After a deletion the owner asked for on this device, it MUST say when the agent's record is left
-  (`agent_record_left`).
+  (`agent_record_left`), once for a group that was deleted together.
 - **UI-65.** On `session.deleted` the client MUST take the chat out of the list, and a page of the list that was
   on its way MUST NOT bring it back. When it shows that chat, it MUST leave it for an empty one (`UI-23`) and
   say that the chat was deleted; a text typed in the field stays there. The same holds when the client connects
   again and the chat it showed is not there any more.
+
+#### Subchats
+
+- **UI-66.** **New subchat** MUST show an empty subchat of the chat whose menu it was chosen in, and send nothing. It
+  is an empty chat (`UI-23`) in the mode its main chat has at that moment, or in the safe mode when that one is not
+  available ([`SES-31`](sessions.md)). A later change of the mode of the main chat MUST NOT change it; the owner may,
+  as `UI-28` and `UI-29` say. When it is in a free mode and the client is told another `mode_reset_id`
+  ([`SES-50`](sessions.md)), the client MUST put it into the safe mode at once and say so: **Free modes have to
+  be chosen again. This subchat is now in "{mode}".** What was typed and pasted MUST stay.
+- **UI-67.** A subchat MUST begin, before its first message and also while it is empty, with one line that holds the
+  present title of its main chat as a button that shows that chat:
+
+  | When | Line |
+  |---|---|
+  | the subchat started with a fork; while it is empty, `can_fork` of the main chat is `true` ([`SES-54`](sessions.md)) | **The agent remembers the chat "{title}" up to this point.** |
+  | otherwise | **This is just a new chat: the agent does not know the chat "{title}".** |
+
+  The second line MUST be in the colour of an error, and the two MUST NOT differ by the colour alone. While the
+  subchat is empty the line MUST follow `can_fork`; after a fork that failed (`UI-70`) it MUST stay the second one. Of
+  a subchat that is created, it MUST say what `without_fork` says. The line is not an entry of the timeline.
+- **UI-68.** In the list, subchats MUST stand under their main chat, indented and joined to it by a line, also in the
+  archive when the main chat is archived. The group MUST fold and unfold in place; it is unfolded when the page loads,
+  and showing a subchat of it unfolds it. Only the page remembers this. A folded group MUST show how many of its
+  subchats are `waiting` and how many are `answering`, as two different marks, **{n} waiting for you** and
+  **{n} answering…**, each only when there are any; the first MUST be visible wherever the list is shown (`UI-20`). A
+  subchat archived alone MUST stand in the archive in a row of its own that names its main chat. A subchat whose main
+  chat the client does not know MUST be shown as an ordinary chat.
+- **UI-69.** A group MUST keep together. Sorted by the last turn it stands by the latest one among its chats that are
+  shown with it; by creation or by title, where its main chat would. It is pinned when its main chat is. With
+  **Waiting for me** it stands above when any of these chats is `waiting`. Its subchats are sorted among themselves by
+  the same choice, which **Waiting for me** does not change.
+- **UI-70.** When the first message of a subchat is refused, the client MUST show the reason and put the text and the
+  pictures back into the field; the subchat stays empty. After `fork_unavailable` it MUST show the second line of
+  `UI-67`, and send the next message with `without_fork` `true` ([`SES-48`](sessions.md)); **New subchat** chosen
+  again MUST ask for a fork again. After `mode_unavailable` or `chat_mode_changed` it MUST show the subchat in the
+  safe mode. When the main chat of an empty subchat is deleted, or `unknown_chat` answers the first message, the
+  subchat MUST become an ordinary empty chat in the mode of a new chat, keep what was typed and pasted, and say **The
+  chat "{title}" was deleted. This is now an ordinary new chat.** When the connection is lost before the answer,
+  `UI-5` holds: the client MUST NOT send the message again by itself.
 
 ### Fake agent
 
@@ -1051,7 +1112,7 @@ The fake agent is built into the service under the name `fake`
 the service is being built.
 
 - **FAKE-1.** The fake agent MUST answer every text with exactly `You said: <text>`, except a text
-  that starts with `approve: `, `refuse: `, `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`),
+  that starts with `approve: `, `refuse: `, `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`), `recall: ` (`FAKE-15`),
   `draw: ` or `draw badly: ` (`FAKE-14`), and a message with pictures (`FAKE-13`).
 - **FAKE-2.** The answer MUST be split into parts before each whitespace character (space, tab, line
   feed, carriage return, vertical tab, form feed), so there are always at least two parts and the
@@ -1099,6 +1160,11 @@ the service is being built.
   ([`ADAPTER-56`](agent-adapters.md)), with the path `/fake/picture.png`, and answer `You said: <rest>`. For
   `draw badly: <rest>` it does the same with a content that is not a picture. It writes no file.
 
+- **FAKE-15.** The fake agent MUST support forking a session whose record it keeps
+  ([`ADAPTER-58`](agent-adapters.md)). For a text `recall: <rest>` it MUST answer `I remember: ` and the earlier texts
+  of the session whose answers have ended, joined by `, `; those of the session it was forked from come first. For a
+  text `fork: fails`, forking that session MUST fail from then on; the text is answered as `FAKE-1` says.
+
 ## Messages
 
 The exact format of each message is the JSON Schema
@@ -1106,8 +1172,8 @@ The exact format of each message is the JSON Schema
 
 | `type` | Direction | Fields besides `type` | Meaning |
 |---|---|---|---|
-| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`), `modes` (at least one [mode](#mode)), `new_chat_mode` (the id of a mode), `folder_trusted` (boolean) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)); the modes and the mode of a new chat; whether the folder is trusted (`MSG-3`) |
-| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty, unless there are `pictures`); `mode_id`; `pictures` (may be absent, [Pictures in the chat](pictures.md#messages)) | a text for the agent, in the mode the client showed ([`SES-30`](sessions.md)) |
+| `"service.ready"` | service → client | `can_stop` (boolean), `markdown_version` (`MAJOR.MINOR`), `modes` (at least one [mode](#mode)), `new_chat_mode` (the id of a mode), `mode_reset_id` ([`SES-50`](sessions.md)), `folder_trusted` (boolean) | sent right after the connection opens; whether `turn.stop` works; the version of the Markdown dialect of the answers ([`MD-19`](markdown.md)); the modes and the mode of a new chat; whether the folder is trusted (`MSG-3`) |
+| `"user.message"` | client → service | `session_id` or, for the first text of a new chat, `draft_id`; `text` (not empty, unless there are `pictures`); `mode_id`; `pictures` (may be absent, [Pictures in the chat](pictures.md#messages)); for the first text of a subchat also the fields of [Chats](sessions.md#messages) | a text for the agent, in the mode the client showed ([`SES-30`](sessions.md)) |
 | `"approval.answer"` | client → service | `session_id`, `request_id`, `option_id` | the owner's choice for an open request |
 | `"turn.stop"` | client → service | `session_id` | stop the answer under way |
 | `"agent.message.start"` | service → client | `session_id`, `message_id` | the agent starts an answer |
@@ -1154,7 +1220,7 @@ in [Pictures in the chat](pictures.md#messages).
 | `cannot_stop` | the agent cannot stop an answer |
 | `folder_untrusted` | the owner has not trusted the working folder |
 | `new_chat_mode_changed` | the mode of new chats is not the one the client showed |
-| `chat_mode_changed` | the mode of the chat is not the one the client showed |
+| `chat_mode_changed` | the mode of the chat is not the one the client showed, or it showed an empty subchat in a free mode with an old `mode_reset_id` ([`SES-50`](sessions.md)) |
 | `too_many_new_chats` | the limit of new chats from one device |
 | `too_many_answers` | every live session is busy |
 | `chat_not_created` | the chat could not be written |
@@ -1169,9 +1235,9 @@ in [Pictures in the chat](pictures.md#messages).
 | `mode_not_saved` | the mode of the chat could not be written |
 | `new_chat_mode_not_saved` | the mode of new chats could not be written |
 | `chat_not_saved` | the name of the chat, or that it is pinned or archived, could not be written |
-| `chat_busy` | the chat is to be archived while an answer is under way |
+| `chat_busy` | the chat is to be archived while an answer is under way in it, or in a subchat that goes with it |
 | `chat_archived` | an archived chat is to be pinned |
-| `chat_changed` | a turn has started since the owner was shown the chat that is to be deleted |
+| `chat_changed` | a turn has started since the owner was shown the chat that is to be deleted, or its subchats are not those the owner was shown |
 | `chat_deleting` | the chat is being deleted |
 | `agent_record_busy` | another program holds the agent's record of the chat, which was not deleted |
 | `agent_delete_failed` | the agent could not delete its record of the chat |
@@ -1212,3 +1278,5 @@ an entry in the client's table of languages.
 |---|---|---|
 | `MSG-15`, `UI-3` | `agent.picture` is not sent, and the client leaves it out. | #306 |
 | `FAKE-14` | The fake agent makes no pictures. | #306 |
+| `UI-66`–`UI-70`, and what `UI-16`, `UI-21`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60` and `UI-62`–`UI-64` say of subchats | The client has no subchats. The codes of [Subchats](sessions.md#subchats) join [Codes of errors](#codes-of-errors) together with the messages. | #266 |
+| `FAKE-15` | The fake agent cannot fork a session. | #266 |

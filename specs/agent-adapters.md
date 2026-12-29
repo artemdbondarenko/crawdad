@@ -222,6 +222,16 @@ Covers: `ADAPTER-48`, `ADAPTER-49`.
    The agent erases the record, and the adapter answers `DELETED`. Asked once more, it answers `GONE`.
 3. With an adapter that does not support deleting, the answer is `UNSUPPORTED`, and the agent hears of nothing.
 
+### S-ADAPTER-17. A session is forked
+
+Covers: `ADAPTER-58`, `ADAPTER-59`.
+
+1. A session in a free mode is answering its third text. The owner has allowed a command in it for the rest of the
+   session. The service asks the adapter to fork it in the safe mode.
+2. The fork remembers the first two texts and their answers, and not the third text. It asks the owner before the same
+   command. The answer in the first session goes on.
+3. The agent refuses to fork. The adapter reports the failure; there is no new session.
+
 ### S-ADAPTER-13. The modes of an adapter
 
 Covers: `ADAPTER-30`, `ADAPTER-31`, `ADAPTER-38`, [`SES-27`](sessions.md).
@@ -359,12 +369,13 @@ how one adapter meets them is in its specification. An adapter that cannot resum
 
 - **ADAPTER-23.** Starting a session, an adapter that resumes sessions MUST return, besides the id of
   the session, an id it can resume it by later — its **external id**. An adapter that cannot resume
-  sessions but supports a change of `ADAPTER-48` MUST return one too, and reports the session as gone when
-  asked to resume it (`ADAPTER-27`). An adapter that can do neither MUST return no external id.
+  sessions but supports a change of `ADAPTER-48` or forking (`ADAPTER-58`) MUST return one too, and reports the
+  session as gone when asked to resume it (`ADAPTER-27`). An adapter that can do none of this MUST return no external
+  id.
 - **ADAPTER-24.** An adapter that resumes sessions MUST keep what it needs to resume a session for as
   long as the session can be resumed, also after the session ends (`ADAPTER-14`) and after the
   service stops. The one exception is a session the service asks it to delete (`ADAPTER-49`).
-- **ADAPTER-25.** The adapter MUST resume, rename, archive and delete only an external id the service gives
+- **ADAPTER-25.** The adapter MUST resume, fork, rename, archive and delete only an external id the service gives
   it, and the service gives it only ids from its registry of chats of this adapter and working folder
   ([`SES-4`](sessions.md)). The adapter MUST NOT list, open, resume or change any other session of its agent.
 - **ADAPTER-26.** On every resume and on every turn of a resumed session, the adapter MUST apply the
@@ -379,6 +390,20 @@ how one adapter meets them is in its specification. An adapter that cannot resum
   MUST be readable and writable by the owner's OS user only.
 - **ADAPTER-29.** The external id is the adapter's: it MUST NOT be part of a text, an event or
   anything else the adapter reports to the service for a client ([`SES-5`](sessions.md)).
+
+### Forking sessions
+
+- **ADAPTER-58.** An adapter MAY support starting a session as a fork of another one, named by its external id, and
+  MUST say whether it does. The new session MUST remember what the other one does up to the last answer that has
+  ended, also one that was stopped or interrupted, and nothing of an answer under way or of the text it answers. The
+  adapter MUST return a new id and a new external id, and MUST NOT interrupt or change the other session, live or not;
+  when its agent cannot fork a session in its archive, the adapter MUST take it out first. The working folder, the
+  mode and the check of what the agent took are as for a new session (`ADAPTER-12`, `ADAPTER-35`, `ADAPTER-47`), never
+  those of the other one, and what the owner allowed there MUST NOT hold in the fork (`ADAPTER-16`).
+- **ADAPTER-59.** When the adapter cannot fork the session, for whatever reason, no answer in it has ended, or its
+  agent does not answer within the time the adapter gives it to start a session, the adapter MUST report a failure
+  (`SessionForkException`) and MUST NOT start another session in its place. A fork that its agent makes after that
+  MUST be let go of, and its record deleted when the adapter supports deleting (`ADAPTER-49`).
 
 ### The agent's record of a session
 
@@ -456,7 +481,7 @@ from reading them. Why is in [ADR-0019](../docs/adr/0019-agent-cannot-read-devic
   that reports no modes MAY report it for itself, and its mode `default` (`ADAPTER-38`) has that
   value; otherwise `hides_paths` is `false`.
 - **ADAPTER-47.** For a mode that hides the places, the adapter MUST check, from what the agent reports
-  when it starts or resumes a session and during a turn, that the agent works under that confinement.
+  when it starts, resumes or forks a session and during a turn, that the agent works under that confinement.
   When it does not before the turn starts, the adapter MUST NOT start the turn, and the text MUST fail
   ([`MSG-9`](conversation.md)); when it stops doing so during the turn, the adapter MUST stop the
   answer.
@@ -569,7 +594,7 @@ split in three:
 
 | Name | What it is | Executes repository configuration | Resumes sessions | Rules |
 |---|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes and deletes records it only pretends to keep (`ADAPTER-48`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-14` ([Conversation](conversation.md)) |
+| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes, deletes and forks records it only pretends to keep (`ADAPTER-48`, `ADAPTER-58`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-15` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -599,13 +624,14 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `AgentAdapterProvider` | what the service loads from the jar; `AgentAdapter create(AdapterContext context)` creates the adapter, or throws `AdapterStartException` (`ADAPTER-13`) |
 | `AdapterContext` | what the service gives the adapter when it creates it: `Path workingDirectory()`, the working folder (`ADAPTER-12`); `List<Path> protectedPaths()`, the places of device keys (`ADAPTER-45`), empty by default; `Path runtimeDirectory()`, the runtime directory (`ADAPTER-55`) |
 | `AdapterStartException` | a checked exception whose message is the one line the service prints when the adapter cannot start |
-| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `PicturesOutcome givePictures(String sessionId, List<Picture> pictures)` takes the pictures of the next text (`ADAPTER-52`, `ADAPTER-53`), and answers `NOT_SUPPORTED` by default; `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
+| `AgentAdapter` | `List<Mode> modes()` lists the modes (`ADAPTER-30`); `SessionStart startSession(String modeId)` starts a session; `String resumeSession(String externalId, String modeId)` resumes one and returns the id of the live session (`ADAPTER-23`–`ADAPTER-27`); `boolean canForkSessions()`, `false` by default, and `SessionStart forkSession(String externalId, String modeId)` start a session as a fork (`ADAPTER-58`, `ADAPTER-59`); `DeleteOutcome deleteSession(String externalId)`, `ChangeOutcome renameSession(String externalId, String title)`, `ChangeOutcome archiveSession(String externalId)` and `ChangeOutcome unarchiveSession(String externalId)` change the agent's record of a session (`ADAPTER-48`–`ADAPTER-50`), and answer `UNSUPPORTED` by default; sends a text with the id of the mode to a session (`ADAPTER-35`), takes the owner's answer to a request and a stop, and ends a session (`ADAPTER-14`–`ADAPTER-18`); `PicturesOutcome givePictures(String sessionId, List<Picture> pictures)` takes the pictures of the next text (`ADAPTER-52`, `ADAPTER-53`), and answers `NOT_SUPPORTED` by default; `void dropSessionGrants(String sessionId)` answers `ADAPTER-36`; `boolean canStop()` answers `ADAPTER-18`; `boolean executesRepositoryConfiguration()` answers `ADAPTER-9`; `List<ConfigurationItem> repositoryConfiguration()` answers `ADAPTER-41`; `boolean hidesPaths()` answers `ADAPTER-46` for an adapter that reports no modes, `false` by default |
 | `Picture`, `PicturesOutcome` | a picture of the owner with its type and its content, and what became of the pictures given: `TAKEN` or `NOT_SUPPORTED` (`ADAPTER-52`) |
 | `ConfigurationItem` | an item: path, kind, name, fingerprint, where a link leads, whether it is checked, and the text of instructions (`ADAPTER-41`, `ADAPTER-42`, `ADAPTER-44`) |
 | `RepositoryConfigurationException` | a checked exception of `repositoryConfiguration`, whose message is one line for the owner (`ADAPTER-43`) |
 | `Mode` | a mode: id, label, description, the properties of [Mode](#mode), whether it is safe (`ADAPTER-30`, `ADAPTER-31`) and whether it hides the places of device keys (`ADAPTER-46`) |
-| `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that can neither resume sessions nor change their records (`ADAPTER-23`) |
+| `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that can neither resume or fork sessions nor change their records (`ADAPTER-23`) |
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
+| `SessionForkException` | a checked exception of `forkSession`: there is no fork (`ADAPTER-59`) |
 | `DeleteOutcome`, `ChangeOutcome` | what became of a change of the agent's record ([Outcomes](#outcomes-of-a-change-of-a-record)) |
 | `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`); `PictureMade` with the content of a picture, which may be absent, and the path of its file, `Optional` (`ADAPTER-56`) |
 
@@ -672,7 +698,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-57`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-59`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -691,3 +717,4 @@ declares.
 |---|---|---|
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
 | `ADAPTER-56` | There is no such event. | #306 |
+| `ADAPTER-58`, `ADAPTER-59`, and what `ADAPTER-23`, `ADAPTER-25` and `ADAPTER-47` say of forks | The interface has no call for a fork. | #266 |

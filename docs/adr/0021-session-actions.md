@@ -1,6 +1,6 @@
 # ADR-0021: The owner's order of chats is Crawdad's; a deletion starts at the agent
 
-- **Status:** Accepted
+- **Status:** Accepted; decisions 1, 3 and 4 refined by [ADR-0027](0027-subchats.md)
 - **Date:** 2026-12-27
 - **Refines:** decisions 1 and 7 of [ADR-0012](0012-session-registry.md) and its consequence "the registry grows
   until deleting chats exists"

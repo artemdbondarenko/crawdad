@@ -3,11 +3,13 @@
 The owner keeps a list of chats with the agent. Each chat has a title and the time of its last turn;
 **New chat** adds one; choosing a chat shows its conversation as the owner saw it and lets the owner
 go on with it, and the agent keeps the context of that chat where its adapter can give it back. The owner
-keeps the list in order: renames a chat, pins it to the top, puts it into the archive or deletes it. The
+keeps the list in order: renames a chat, pins it to the top, puts it into the archive or deletes it. From a chat
+the owner can start a subchat, whose agent knows the conversation so far. The
 list and the chats outlive a reload of the page, a lost connection, a restart of the service and a
 reboot. Why a chat is an entry of the service's registry and not a connection is in
 [ADR-0012](../docs/adr/0012-session-registry.md); how it is renamed, archived and deleted, and what the agent
-hears of that, is in [ADR-0021](../docs/adr/0021-session-actions.md).
+hears of that, is in [ADR-0021](../docs/adr/0021-session-actions.md); what a subchat is, in
+[ADR-0027](../docs/adr/0027-subchats.md).
 
 Area of this file: `SES`.
 
@@ -29,13 +31,18 @@ Words used here:
   the list. A **pinned** chat stands above the others in the list.
 - The **agent's record** of a chat is what the agent keeps of its session, which the owner may also see in the
   agent's own program ([Agent adapters](agent-adapters.md)).
+- A **subchat** is a chat the owner started from another one, its **main chat**. It is a chat like any other and
+  keeps a link to its main chat (`SES-46`). A main chat and its subchats together are its **group**; a chat without
+  subchats is a group of its own.
+- A **fork** is a new session of the agent that remembers what another session does
+  ([`ADAPTER-58`](agent-adapters.md)) and shares nothing with it from then on.
 - The **mode of a new chat** is a setting of the owner for one adapter and one working folder.
 - A connection **has a chat open** from its `session.open`, or from the `session.opened` that answers
   its first message of a new chat, until its `session.close` or until it closes.
 
 How a text, its answer, tool calls and requests for approval travel is in [Conversation with the
 service](conversation.md); this file says how they are tied to chats. The client's rules for the list are there
-too (`UI-20`–`UI-26`, `UI-60`–`UI-65`); where the list is on the page is a matter of the layout ([The client
+too (`UI-20`–`UI-26`, `UI-60`–`UI-70`); where the list is on the page is a matter of the layout ([The client
 page](client-ui.md)).
 
 ## What this protects against
@@ -57,18 +64,21 @@ the whole history, as it opened the agent before. What this file adds against mi
   ones kept with the session ([`ADAPTER-26`](agent-adapters.md)).
 - **A mode the owner did not choose.** A chat starts in the mode of a new chat, and that is the safe
   mode until the owner sets another for this adapter and this folder (`SES-27`), so a free mode chosen
-  for one project never applies by itself in another. A text runs only in the mode its client showed
+  for one project never applies by itself in another. A subchat starts in the mode of its main chat, which
+  the owner sees before the first text (`SES-50`). A text runs only in the mode its client showed
   (`SES-30`), and a change drops what the owner allowed for the session before the next turn
   (`SES-29`). The agent changes the mode only through an option the owner chose (`SES-33`).
 - **A free mode where it reaches the service.** Free modes are unavailable in a working folder that
   holds the data directory, in the home folder and in its parents, and wherever the agent can read the
   device keys of clients on this machine (`SES-31`). Every change
   is written to the log and the timeline with the device that made it (`SES-28`), and revoking any
-  device puts every free mode back to the safe one (`SES-35`).
+  device puts every free mode back to the safe one (`SES-35`), also that of a subchat not created yet
+  (`SES-50`).
 - **A disk that fills up and a list that floods.** Chats open per connection, live sessions, new chats
   per device and the size of timelines have limits (`SES-25`).
 - **A deletion the owner did not mean.** The client asks before it deletes a chat (`UI-63`), and the service
-  refuses when a turn has started in the chat since the owner was shown it (`SES-41`). A device that is
+  refuses when a turn has started in the chat, or in a subchat that goes with it, since the owner was shown it
+  (`SES-41`, `SES-53`). A device that is
   revoked meanwhile does not get its deletion (`SES-43`).
 - **A deleted chat that comes back.** While a chat is being deleted, no turn starts in it and nothing of it is
   written (`SES-42`), so neither a late text nor a late word of the agent leaves a file behind.
@@ -88,6 +98,10 @@ Not protected against:
 - **What a free mode lets the agent do.** Files it changed and hooks of the repository run without a
   question, and an agent without a sandbox may change the files of the service. The description and
   the warning of the mode say so ([`ADAPTER-32`](agent-adapters.md), [`UI-29`](conversation.md)).
+- **What a subchat remembers.** Its agent knows all the main chat has read, instructions in foreign text included, and
+  the owner may give it a freer mode. The conversation of the main chat stays in the agent's record of the subchat
+  until that is deleted.
+- **Two chats in one folder.** A main chat and its subchats, like any chats, may change the same files.
 - **What an adapter keeps to resume a session.** It is the owner's conversation, kept by the adapter
   where its agent keeps sessions; the adapter keeps it readable by the owner only
   ([`ADAPTER-28`](agent-adapters.md)), and its specification says what else follows for the owner.
@@ -302,6 +316,70 @@ Covers: `SES-43`, `SES-44`.
 2. The adapter reports the record as busy. The client that asked gets `error`; the chat stays with its timeline.
 3. The owner closes the other program and deletes the chat again. It is gone.
 
+### S-SES-18. A subchat that knows the conversation
+
+Covers: `SES-46`–`SES-49`, `SES-54`, `UI-66`–`UI-68`, [`ADAPTER-58`](agent-adapters.md).
+
+1. The owner and the agent have agreed in the chat `report` how dates are written, and the agent is answering the next
+   text. The adapter supports forking.
+2. The owner chooses **New subchat** in the menu of `report`. The client shows an empty chat with the name of the main
+   chat and the line that the agent remembers it. Nothing is sent.
+3. The owner sends `Export it to CSV, dates as agreed`. The service has the adapter fork the session of `report`,
+   creates the chat and tells every connection. The answer writes the dates as agreed; the agent knows nothing of the
+   answer under way in `report`, which goes on to its end.
+4. The clients show the new chat under `report`.
+
+```
+client  → {"type":"user.message","draft_id":"7b1e…","main_session_id":"3f2b…","mode_reset_id":"c41d…","mode_id":"ask","text":"Export it to CSV, dates as agreed"}
+service → {"type":"session.opened","session_id":"a90c…","draft_id":"7b1e…","summary":{"session_id":"a90c…","main_session_id":"3f2b…","without_fork":false,"title":"Export it to CSV, dates as agreed",…}}
+service → {"type":"session.changed","summary":{"session_id":"a90c…","main_session_id":"3f2b…",…}}
+```
+
+### S-SES-19. A subchat without a fork
+
+Covers: `SES-47`–`SES-49`, `UI-67`, `UI-70`.
+
+1. The line of an empty subchat says that the agent remembers the main chat. The owner sends a text, and the agent
+   refuses to fork. The service answers with the `error` `fork_unavailable`; there is no new chat.
+2. The client puts the text back into the field and shows the red line: the agent does not know the main chat.
+3. The owner sends the text again. The client adds `without_fork`, and the service creates the subchat with a new
+   session. Every device shows it under its main chat, with the red line, also after a reload.
+4. With an adapter that does not support forking, the red line is there from the start, and the first text is
+   accepted.
+
+### S-SES-20. A device is revoked while a subchat is empty
+
+Covers: `SES-35`, `SES-50`, `UI-66`.
+
+1. The chat `one` is in `sandbox`. On the laptop the owner opens a new subchat of it, which shows `sandbox`, and types
+   a text. On the phone the owner revokes an old tablet.
+2. Every connection gets `settings.changed` with a new `mode_reset_id`. The laptop puts the empty subchat into `ask`
+   and says so; the text stays in the field.
+3. Had the text been on its way with `sandbox` and the old `mode_reset_id`, the service would have answered with
+   the `error` `chat_mode_changed` and created no chat.
+
+### S-SES-21. A group goes into the archive and back
+
+Covers: `SES-51`, `SES-52`.
+
+1. The chat `report` has the subchats `a` and `b`; `b` waits for the owner. The owner archives `report` and gets
+   `error`; all three stay in the list.
+2. The owner answers the request, and the answer in `b` ends. The owner archives `report` again, and all three are
+   archived.
+3. The owner sends a text in `a`. When its turn starts, all three leave the archive.
+4. The owner archives only `a`. A text in `report` leaves it there; a text in `a` brings it back.
+
+### S-SES-22. A main chat is deleted
+
+Covers: `SES-53`.
+
+1. The chat `report` has three subchats: one is answering, one waits for the owner, one is in the archive. The owner
+   deletes `report`; the question speaks of the three subchats. The owner confirms.
+2. The service stops the answers, deletes the subchats one after another and `report` last. Every connection gets
+   four `session.deleted`.
+3. Had the second subchat failed to be deleted, the first would be gone, and the other two would still be subchats of
+   `report`. The client that asked gets `error`, and the owner can delete `report` again.
+
 ## Requirements
 
 ### The registry
@@ -312,16 +390,18 @@ Covers: `SES-43`, `SES-44`.
   the session (`SES-5`), the title, the times of creation and of the last turn, the state
   (`SES-8`), the mode with the device that set it and when (`SES-28`), and, where the owner has set them, the
   name (`SES-37`), that it is pinned (`SES-38`) and that it is archived (`SES-39`). An entry without the last three
-  is one of a chat that is not renamed, pinned or archived.
+  is one of a chat that is not renamed, pinned or archived. The entry of a subchat also holds the link of `SES-46`
+  and, when it is so, that it started without a fork (`SES-48`).
 - **SES-2.** A chat MUST be written to the registry with the first message of the owner in it, not
   before: an empty chat is the client's alone (`UI-23`). The service MUST create a new chat for every
   `user.message` that carries a `draft_id` instead of a `session_id`, give it a new `session_id`,
   answer the connection with `session.opened` carrying both ids, and then answer the text as
   [`MSG-4`](conversation.md) says. Two messages with the same `draft_id` are two chats.
+  A subchat is created as `SES-47`–`SES-50` say.
 - **SES-3.** The service MUST show, list, open and resume only chats of the adapter and the working
   folder of this run ([`ADAPTER-1`, `ADAPTER-12`](agent-adapters.md)). Other chats MUST stay in the
   registry unchanged, except for their mode (`SES-35`), and MUST NOT reach a client.
-- **SES-4.** The service MUST ask the adapter to resume only the id of a session that the registry
+- **SES-4.** The service MUST ask the adapter to resume or fork only the id of a session that the registry
   holds for a chat of this run (`SES-3`).
 - **SES-5.** The adapter's id of a session MUST stay in the registry: the service MUST NOT send it to
   a client or take it from one. A client names a chat only by its `session_id`.
@@ -412,9 +492,9 @@ Covers: `SES-43`, `SES-44`.
   and the client passes it back as `cursor` for the next one. A cursor is the service's own and has no
   meaning to a client.
 - **SES-20.** Whenever the summary of a chat changes — its title, the time of its last turn, its state, its
-  mode, or whether it is pinned or archived — and when a chat is created, the service MUST send
-  `session.changed` with the new summary to every open connection of every device, whether it has the chat open
-  or not.
+  mode, whether it is pinned or archived, or whether a subchat of it can start with a fork (`SES-54`) — and when a
+  chat is created, the service MUST send `session.changed` with the new summary to every open connection of every
+  device, whether it has the chat open or not.
 - **SES-21.** `session.open` MUST open the chat for the connection and be answered with
   `session.opened` and the summary of the chat. Every event of an answer of the chat
   ([`MSG-4`](conversation.md), [`MSG-15`](conversation.md)) MUST go to every connection that has the
@@ -432,11 +512,12 @@ Covers: `SES-43`, `SES-44`.
 
 - **SES-37.** `session.rename` MUST give the chat the title it carries: one line of 1 to 100 characters, not
   only of spaces. Characters are Unicode code points; a line break or another control character is refused.
-- **SES-38.** `session.pin.set` MUST pin or unpin the chat. An archived chat cannot be pinned.
+- **SES-38.** `session.pin.set` MUST pin or unpin the chat. An archived chat cannot be pinned, and neither can a
+  subchat (`SES-51`).
 - **SES-39.** `session.archive.set` MUST put the chat into the archive or take it out. Archiving a chat MUST end
   its live session and unpin it, and MUST delete nothing. A chat that is `answering` or `waiting`, or in which a
   text is on its way to the agent, MUST NOT be archived: the answer is `error`. An archived chat MUST leave the
-  archive when a turn starts in it; a text that starts no turn leaves it there.
+  archive when a turn starts in it; a text that starts no turn leaves it there. Which chats go along is in `SES-52`.
 - **SES-40.** A new name and a move into or out of the archive MUST take effect in Crawdad first. Then the
   service MUST ask the adapter to do the same with the agent's record when the registry holds an id for it.
   Whatever the adapter answers changes nothing in Crawdad and MUST NOT reach a client. When a chat with a name
@@ -444,9 +525,9 @@ Covers: `SES-43`, `SES-44`.
   in the archive that the owner gives in the agent's own program does not come to Crawdad.
 - **SES-41.** `session.delete` carries the `state` and the `last_turn_at` of the summary the owner was shown. When
   a turn has started in the chat since that summary, the service MUST answer with `error` and delete nothing. So
-  that it can tell, a turn that starts MUST move `last_turn_at` on, by a millisecond at least.
-  Otherwise it MUST decline the open request of the chat, stop its answer and end its live session, and then delete
-  the chat as `SES-43` says.
+  that it can tell, a turn that starts MUST move `last_turn_at` on, by a millisecond at least. Otherwise it MUST
+  decline the open request of the chat, stop its answer and end its live session, and then delete the chat as `SES-43`
+  says. A chat that has subchats is deleted as `SES-53` says.
 - **SES-42.** While a chat is being deleted, no turn may start in it and nothing of it may be written. A text
   that was taken before and has not started its turn, and every message that would change the chat, MUST be answered
   with `error`. Another `session.delete` MUST join the deletion under way and end as it does.
@@ -466,14 +547,72 @@ Covers: `SES-43`, `SES-44`.
   change that cannot be written to the registry MUST be answered with `error` and leaves the chat as it was. The
   service MUST do nothing of this section for a connection of a revoked device.
 
-The reasons of an `error` are in [Codes of errors](conversation.md#codes-of-errors).
+### Subchats
+
+- **SES-46.** A chat MAY have a main chat, named in its entry of the registry and in its summary as `main_session_id`.
+  The link MUST be written when the chat is created and MUST NOT change. A main chat MUST NOT be a subchat itself. A
+  link in the registry to a chat that is not there, to the chat itself or to a subchat MUST be read as no link. In
+  everything these rules do not name, a subchat is a chat like any other: it has its own timeline, title, mode, live
+  session and state, and nothing done in one chat of a group changes another.
+- **SES-47.** The first message of a subchat MUST carry the `main_session_id` and the `mode_reset_id` (`SES-50`)
+  besides the `draft_id`. The service MUST refuse it with `error` and create no chat when there is no such main chat,
+  when that chat is a subchat, when it is being deleted, and for every reason for which it refuses the first message
+  of any new chat but the mode, which is checked as `SES-50` says. A `mode_reset_id` or `without_fork` without a
+  `main_session_id` MUST be refused too. The main chat MAY be answering, waiting or archived.
+- **SES-48.** The service MUST start the session of a subchat as a fork of the session of its main chat
+  ([`ADAPTER-58`](agent-adapters.md)). It MUST start an ordinary new session instead, and write to the registry that
+  the subchat started without a fork, when at that moment the main chat has `can_fork` `false` (`SES-54`), or when the
+  message carries `without_fork` `true`. When the fork fails or does not come in time, the service MUST answer with
+  the `error` `fork_unavailable` and MUST NOT start another session in its place. What the registry says of the fork
+  MUST NOT change later.
+- **SES-49.** The service MUST write a subchat to the registry only after its session has started. Right before that
+  it MUST check again that the main chat exists and is not being deleted, that the device of the connection is not
+  revoked, and the mode (`SES-50`). When one of these does not hold, or the chat cannot be written, it MUST create no
+  chat, end the session and, when it is a fork, ask the adapter to delete its record. When no chat was created and the
+  main chat is archived, the service MUST ask the adapter to archive the record of the main chat again, because a fork
+  may have taken it out ([`ADAPTER-58`](agent-adapters.md)).
+- **SES-50.** A subchat MUST be created in the `mode_id` of its first message, when that mode is available (`SES-31`);
+  `SES-27` does not apply to it. The mode of the main chat and the mode of a new chat MUST NOT change by that. The
+  service MUST keep a `mode_reset_id`, new at every start and at every revocation of a device (`SES-35`), and name it
+  in `service.ready` and in `settings.changed`, which it MUST send to every connection at every revocation. A first
+  message of a subchat with a free mode and a `mode_reset_id` that is not the present one MUST be refused with
+  `chat_mode_changed`.
+- **SES-51.** Pinning a main chat pins its group: only the entry of the main chat says so. `session.pin.set` for a
+  subchat MUST be answered with the `error` `subchat_not_pinned`.
+- **SES-52.** Archiving a main chat MUST archive every chat of its group, and MUST be refused when any of them could
+  not be archived by `SES-39`. While the main chat is archived, taking any chat of the group out of the archive, a
+  turn that starts in any of them, and the creation of a new subchat MUST take out all of them, those archived alone
+  before too. While the main chat is not archived, a subchat MUST be archived and taken out alone, whatever the others
+  do. A change of several chats MUST be one write of the registry: when it fails, none of them has changed.
+- **SES-53.** Deleting a main chat MUST delete its group. `session.delete` MUST then carry in `subchats` every subchat
+  the owner was shown, archived ones too, each with its `state` and `last_turn_at`. When these are not exactly the
+  subchats there are, or `SES-41` would refuse any chat of the group, the service MUST answer with `chat_changed` and
+  delete nothing. Otherwise `SES-42` holds for the whole group from that moment, and no subchat is created from it.
+  The service MUST stop the answers of all its chats, and then delete them one after another as `SES-43` says, the
+  main chat last. At the first chat that cannot be deleted it MUST stop and answer with `error` for the main chat with
+  that reason; the chats that are left stay as `SES-43` says, a group as before, and `SES-42` no longer holds for
+  them. Deleting a subchat MUST NOT touch any other chat.
+- **SES-54.** `can_fork` in the summary of a chat MUST be `true` when the adapter supports forking
+  ([`ADAPTER-58`](agent-adapters.md)), the registry holds an id of the session of the chat, and an answer has ended in
+  the chat, in whatever way: also one that was stopped or interrupted.
+- **SES-55.** `turn.stop` MUST NOT wait for anything another chat of the group does, also when the agent of that chat
+  does not answer.
+
+Two reasons of an `error` are new here:
+
+| `code` | When |
+|---|---|
+| `subchat_not_pinned` | a subchat is to be pinned (`SES-51`) |
+| `fork_unavailable` | the agent could not fork the session of the main chat, or did not in time; no subchat was created (`SES-48`) |
+
+The other reasons of an `error` are in [Codes of errors](conversation.md#codes-of-errors).
 
 ### Modes
 
 - **SES-27.** A new chat MUST start in the mode of a new chat for the adapter and the working folder of
   this run; when the owner has not set one, or it is not available (`SES-32`), in the safe mode. The
-  first message of a new chat MUST carry that mode as `mode_id`; otherwise the service MUST answer
-  with `error` and create no chat.
+  first message of a new chat that is not a subchat (`SES-50`) MUST carry that mode as `mode_id`; otherwise the
+  service MUST answer with `error` and create no chat.
 - **SES-28.** The service MUST change the mode of a chat on `session.mode.set` only when the mode is
   one of the adapter's and available (`SES-31`), and within the limit of `SES-25`; otherwise it MUST
   answer with `error` and change nothing. A change MUST be written to the registry with the device of
@@ -527,7 +666,7 @@ The reasons of an `error` are in [Codes of errors](conversation.md#codes-of-erro
   |---|---|---|
   | chats open in one connection | 16 | opening a 17th closes, for that connection, the chat it opened or wrote in least recently (`SES-22`) |
   | live sessions | 8 | before raising a 9th, the service ends the live session that is idle (`SES-15`) and was used least recently; when every live session has an answer under way or an open request, the text is answered with `error` and no turn starts |
-  | new chats from one device | 30 in a minute | the first message of a new chat is answered with `error`, and no chat is created |
+  | new chats from one device, subchats among them | 30 in a minute | the first message of a new chat is answered with `error`, and no chat is created |
   | the timeline of one chat | 16 MiB | a text in the chat is answered with `error` and no turn starts; entries of an answer under way that do not fit are not written, and one warning is written for the chat ([`LOG-2`](service-log.md)) |
   | all timelines together | 1 GiB | as for one timeline, for every chat |
   | changes of the mode of one chat | 6 in a minute | `session.mode.set` is answered with `error`; an option of a request that changes the mode is not passed on (`SES-33`) |
@@ -536,8 +675,9 @@ The reasons of an `error` are in [Codes of errors](conversation.md#codes-of-erro
 
 - **SES-26.** An entry of the log about a chat MUST hold its `session_id` and MUST NOT hold its title, a text,
   an answer, an entry of its timeline, or the adapter's id of its session ([`LOG-8`](service-log.md)). An entry
-  about a change of `SES-37`–`SES-39` or a deletion MUST name the device that asked for it. What the adapter
-  answered MUST be in the log when it could not do what it was asked, and for a deletion also when it found no
+  about a change of `SES-37`–`SES-39` or a deletion MUST name the device that asked for it. The entry about a new
+  subchat MUST hold the ids of both chats, the device, the modes of both and whether it started with a fork. What the
+  adapter answered MUST be in the log when it could not do what it was asked, and for a deletion also when it found no
   record.
 
 ## Messages
@@ -559,14 +699,15 @@ The messages of answers, tool calls and requests are in
 | `"session.changed"` | service → client | `summary` | the summary of a chat changed, or a chat was created (`SES-20`) |
 | `"session.busy"` | service → client | `session_id` | the session of the chat is held elsewhere; the text was not accepted (`SES-9`) |
 | `"user.message"` | client → service | `draft_id` instead of `session_id`, `text`, `mode_id` | the first message of a new chat (`SES-2`, `SES-27`) |
+| `"user.message"` | client → service | as for a new chat, and `main_session_id`, `mode_reset_id`, `without_fork` (boolean, may be absent) | the first message of a subchat (`SES-47`) |
 | `"session.mode.set"` | client → service | `session_id`, `mode_id` | change the mode of a chat (`SES-28`) |
 | `"session.rename"` | client → service | `session_id`, `title` | give the chat a name (`SES-37`) |
 | `"session.pin.set"` | client → service | `session_id`, `pinned` (boolean) | pin or unpin the chat (`SES-38`) |
 | `"session.archive.set"` | client → service | `session_id`, `archived` (boolean) | put the chat into the archive or take it out (`SES-39`) |
-| `"session.delete"` | client → service | `session_id`, `state`, `last_turn_at` (as in the summary the owner was shown) | delete the chat (`SES-41`) |
+| `"session.delete"` | client → service | `session_id`, `state`, `last_turn_at` (as in the summary the owner was shown), `subchats` (a list of `{session_id, state, last_turn_at}`; may be absent when there are none) | delete the chat (`SES-41`), with its subchats (`SES-53`) |
 | `"session.deleted"` | service → client | `session_id`, `agent_record_left` (boolean) | the chat is deleted (`SES-44`) |
 | `"settings.new_chat_mode.set"` | client → service | `mode_id` | set the mode of a new chat (`SES-34`) |
-| `"settings.changed"` | service → client | `new_chat_mode` | the mode of a new chat changed (`SES-34`, `SES-35`) |
+| `"settings.changed"` | service → client | `new_chat_mode`, `mode_reset_id` | the mode of a new chat changed (`SES-34`, `SES-35`), or a device was revoked (`SES-50`) |
 
 ### Summary of a chat
 
@@ -579,6 +720,9 @@ The messages of answers, tool calls and requests are in
 | `mode_id` | the id of the mode of the chat (`SES-28`, `SES-32`) |
 | `pinned` | whether the chat is pinned (`SES-38`) |
 | `archived` | whether the chat is in the archive (`SES-39`) |
+| `can_fork` | whether a subchat of this chat can start with a fork now (`SES-54`) |
+| `main_session_id` | the id of the main chat; only for a subchat (`SES-46`) |
+| `without_fork` | whether the subchat started without a fork (`SES-48`); only for a subchat |
 
 ### Timeline entries
 
@@ -602,3 +746,4 @@ are those the clients were shown.
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
 | `SES-16` | Nothing is written to the timeline about the pictures of an answer. | #306 |
+| `SES-46`–`SES-55`, and what `SES-1`, `SES-4`, `SES-20`, `SES-26`, `SES-27`, `SES-38`, `SES-39` and `SES-41` say of them | There are no subchats: the messages, the fields `can_fork`, `main_session_id`, `without_fork` and `mode_reset_id` and the codes are not in the protocol. | #266 |
