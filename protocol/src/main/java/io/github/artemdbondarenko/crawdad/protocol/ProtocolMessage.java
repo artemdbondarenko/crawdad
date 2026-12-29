@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * A message between the service and a client, as described in {@code crawdad-protocol.schema.json}.
@@ -47,6 +48,7 @@ import java.util.regex.Pattern;
     @JsonSubTypes.Type(value = ProtocolMessage.AgentMessageEnd.class, name = "agent.message.end"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentMessageStopped.class, name = "agent.message.stopped"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentTool.class, name = "agent.tool"),
+    @JsonSubTypes.Type(value = ProtocolMessage.AgentPicture.class, name = "agent.picture"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentApprovalRequest.class, name = "agent.approval.request"),
     @JsonSubTypes.Type(value = ProtocolMessage.AgentApprovalClosed.class, name = "agent.approval.closed"),
     @JsonSubTypes.Type(value = ProtocolMessage.PairingRequest.class, name = "pairing.request"),
@@ -103,6 +105,9 @@ public sealed interface ProtocolMessage {
 
     /** The most pictures in a message ({@code PIC-18}). */
     int MAX_PICTURES = 10;
+
+    /** Why a picture of an answer is not shown ({@code PIC-24}). */
+    Set<String> PICTURE_PROBLEMS = Set.of("too_many", "missing", "unsupported", "too_large", "no_space");
 
     /** The id of a picture ({@code PIC-9}). */
     Pattern PICTURE_ID = Pattern.compile("[0-9a-f]{32}");
@@ -442,6 +447,7 @@ public sealed interface ProtocolMessage {
     @JsonSubTypes({
         @JsonSubTypes.Type(value = TimelineEntry.User.class, name = "user"),
         @JsonSubTypes.Type(value = TimelineEntry.Agent.class, name = "agent"),
+        @JsonSubTypes.Type(value = TimelineEntry.AgentPicture.class, name = "picture"),
         @JsonSubTypes.Type(value = TimelineEntry.Tool.class, name = "tool"),
         @JsonSubTypes.Type(value = TimelineEntry.Approval.class, name = "approval"),
         @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note"),
@@ -474,8 +480,16 @@ public sealed interface ProtocolMessage {
             }
         }
 
-        /** An answer, or the next part of one; {@code end} is null while it is under way. */
-        record Agent(String messageId, String text, @JsonProperty(required = true) String end, String at)
+        /**
+         * A text segment of an answer, or a part of one; {@code end} is null while the answer is under way.
+         * {@code pictures} is null or left out when there are none, which reads as an empty list.
+         */
+        record Agent(
+                String messageId,
+                String text,
+                @JsonProperty(required = true) String end,
+                String at,
+                @JsonInclude(JsonInclude.Include.NON_EMPTY) List<AnswerPicture> pictures)
                 implements TimelineEntry {
             public Agent {
                 requireNotEmpty(messageId, "message_id");
@@ -484,6 +498,27 @@ public sealed interface ProtocolMessage {
                     requireOneOf(end, "end", ANSWER_ENDS);
                 }
                 requireMatching(at, "at", TIME);
+                if (pictures != null && pictures.isEmpty()) {
+                    throw new IllegalArgumentException("Empty field: pictures");
+                }
+                pictures = pictures == null ? List.of() : requireList(pictures, "pictures");
+            }
+
+            /** A part without pictures. */
+            public Agent(String messageId, String text, String end, String at) {
+                this(messageId, text, end, at, null);
+            }
+        }
+
+        /** A picture the adapter reported, or the {@code problem} it is not shown for; the other one is null. */
+        record AgentPicture(
+                String messageId,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Picture picture,
+                @JsonInclude(JsonInclude.Include.NON_NULL) String problem)
+                implements TimelineEntry {
+            public AgentPicture {
+                requireNotEmpty(messageId, "message_id");
+                requireOutcome(picture, problem, null);
             }
         }
 
@@ -548,7 +583,23 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** A picture of a message of the owner; its size is in pixels, as it is shown. */
+    /**
+     * What became of the image {@code place}, from 1, of a text segment; {@code source} is its destination as it is
+     * written. One of the other fields says the rest, as in {@link AgentPicture}.
+     */
+    record AnswerPicture(
+            int place,
+            String source,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Picture picture,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String problem,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean shown) {
+        public AnswerPicture {
+            requirePlace(place, source);
+            requireOutcome(picture, problem, shown);
+        }
+    }
+
+    /** A picture of a message of the owner or of an answer; its size is in pixels, as it is shown. */
     record Picture(String id, String type, int width, int height) {
         public Picture {
             requireMatching(id, "id", PICTURE_ID);
@@ -667,6 +718,33 @@ public sealed interface ProtocolMessage {
             requireNotEmpty(kind, "kind");
             requirePresent(title, "title");
             requireOneOf(status, "status", TOOL_STATUSES);
+        }
+    }
+
+    /**
+     * Service to client: what became of a picture of an answer. {@code place} and {@code source} are null for a picture
+     * the adapter reported. Exactly one of {@code picture}, {@code problem} and {@code shown} is not null; the last one
+     * says that the image names a picture the adapter has reported.
+     */
+    record AgentPicture(
+            String sessionId,
+            String messageId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer place,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String source,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Picture picture,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String problem,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean shown)
+            implements ProtocolMessage {
+        public AgentPicture {
+            requireNotEmpty(sessionId, "session_id");
+            requireNotEmpty(messageId, "message_id");
+            if (place != null || source != null) {
+                requirePresent(place, "place");
+                requirePlace(place, source);
+            } else if (shown != null) {
+                throw new IllegalArgumentException("Missing field: place");
+            }
+            requireOutcome(picture, problem, shown);
         }
     }
 
@@ -904,6 +982,26 @@ public sealed interface ProtocolMessage {
             throw new IllegalArgumentException("Too many pictures");
         }
         return requireList(pictures, "pictures");
+    }
+
+    private static void requirePlace(int place, String source) {
+        if (place < 1) {
+            throw new IllegalArgumentException("Wrong value of field: place");
+        }
+        requireNotEmpty(source, "source");
+    }
+
+    /** Exactly one of the three says what became of a picture. */
+    private static void requireOutcome(Picture picture, String problem, Boolean shown) {
+        if (Stream.of(picture, problem, shown).filter(Objects::nonNull).count() != 1) {
+            throw new IllegalArgumentException("Not exactly one field: picture, problem or shown");
+        }
+        if (problem != null) {
+            requireOneOf(problem, "problem", PICTURE_PROBLEMS);
+        }
+        if (shown != null && !shown) {
+            throw new IllegalArgumentException("Wrong value of field: shown");
+        }
     }
 
     private static void requireTextOrPictures(String text, List<?> pictures) {

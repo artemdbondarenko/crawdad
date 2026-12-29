@@ -69,6 +69,7 @@ final class Answer {
                 case TimelineEntry.Approval request -> answer.event("request " + request.requestId(),
                         request.outcome() == null ? request.withOutcome("closed") : request);
                 case TimelineEntry.Mode change -> answer.add(change);
+                case TimelineEntry.AgentPicture picture -> answer.event("picture " + answer.items.size(), picture);
                 case TimelineEntry.User user -> {
                     // No part of an answer, and neither is a note: somebody else wrote it there.
                 }

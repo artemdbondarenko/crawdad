@@ -2451,6 +2451,52 @@ describe("several chats", () => {
       ]);
     });
 
+    it("MSG-15: leaves out what became of the pictures of an answer", async () => {
+      const { socket, connection } = await opening("answering");
+      socket.receive(
+        pageOf("s2", [
+          user("q"),
+          {
+            entry: "agent",
+            message_id: "m1",
+            text: "one, ",
+            end: null,
+            at: AT,
+            pictures: [{ place: 1, source: "a.png", problem: "missing" }],
+          },
+          { entry: "picture", message_id: "m1", problem: "no_space" },
+          part("two", null),
+        ]),
+      );
+      const before = structuredClone(connection.conversation.entries);
+      socket.receive({
+        type: "agent.picture",
+        session_id: "s2",
+        message_id: "m1",
+        problem: "missing",
+      });
+
+      expect(connection.conversation.entries).toEqual(before);
+      expect(shown(connection)).toEqual(["q", ["one, two", false]]);
+    });
+
+    it("UI-50: does not join pages at a picture, which can have an equal one", async () => {
+      const { socket, connection } = await opening("answering");
+      const lost = { entry: "picture", message_id: "m1", problem: "missing" } as const;
+      socket.receive(pageOf("s2", [user("q"), part("one ", null), lost]));
+      socket.receive({
+        type: "agent.message.delta",
+        session_id: "s2",
+        message_id: "m1",
+        text: "middle ",
+      });
+      socket.receive(changed({ ...of("s2", "answering"), mode_id: "sandbox" }));
+      socket.receive(pageOf("s2", [lost, part("end", null)], "3:0"));
+
+      // The middle is on an earlier page, which the client knows it does not have.
+      expect(shown(connection)).toEqual([["end", true]]);
+    });
+
     it("UI-33, UI-50: loads the beginning across leading mode notices", async () => {
       const { socket, connection } = await opening();
       const mode = { entry: "mode", mode_id: "ask", by: "reset", at: AT } as const;

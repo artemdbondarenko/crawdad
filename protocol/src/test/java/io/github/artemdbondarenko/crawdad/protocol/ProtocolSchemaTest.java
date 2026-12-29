@@ -65,6 +65,7 @@ class ProtocolSchemaTest {
             Map.entry("AgentMessageEnd", "agent.message.end"),
             Map.entry("AgentMessageStopped", "agent.message.stopped"),
             Map.entry("AgentTool", "agent.tool"),
+            Map.entry("AgentPicture", "agent.picture"),
             Map.entry("AgentApprovalRequest", "agent.approval.request"),
             Map.entry("AgentApprovalClosed", "agent.approval.closed"),
             Map.entry("PairingRequest", "pairing.request"),
@@ -246,6 +247,94 @@ class ProtocolSchemaTest {
 
         assertThat(validate(page)).isNotEmpty();
         assertThatThrownBy(() -> ProtocolCodec.read(page)).isInstanceOf(ProtocolException.class);
+    }
+
+    private static final String FILE = "{\"id\":\"" + PICTURE + "\",\"type\":\"image/png\",\"width\":1,\"height\":1}";
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"place\":1,\"source\":\"a.png\",\"picture\":FILE",
+        "\"place\":100,\"source\":\"a.png\",\"problem\":\"too_many\"",
+        "\"place\":1,\"source\":\"a.png\",\"problem\":\"missing\"",
+        "\"place\":1,\"source\":\"a.png\",\"problem\":\"unsupported\"",
+        "\"place\":1,\"source\":\"a.png\",\"problem\":\"too_large\"",
+        "\"place\":2,\"source\":\"a.png\",\"shown\":true"
+    })
+    @Tag("PIC-24")
+    @Tag("PIC-27")
+    void acceptsWhatBecameOfAnImage(String fields) {
+        assertAccepted(agentPicture(fields));
+        assertAccepted(page("{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"\",\"end\":null,"
+                + "\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[{" + fields + "}]}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"picture\":FILE", "\"problem\":\"no_space\""})
+    @Tag("PIC-26")
+    @Tag("PIC-27")
+    void acceptsWhatBecameOfAPictureOfTheAdapter(String fields) {
+        assertAccepted(agentPicture(fields));
+        assertAccepted(page("{\"entry\":\"picture\",\"message_id\":\"m1\"," + fields + "}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // nothing that became of it, and two or three of them
+        "\"place\":1,\"source\":\"a.png\"",
+        "\"place\":1,\"source\":\"a.png\",\"picture\":FILE,\"problem\":\"missing\"",
+        "\"place\":1,\"source\":\"a.png\",\"picture\":FILE,\"shown\":true",
+        "\"place\":1,\"source\":\"a.png\",\"problem\":\"missing\",\"shown\":true",
+        "\"place\":1,\"source\":\"a.png\",\"picture\":FILE,\"problem\":\"missing\",\"shown\":true",
+        // a reason that is not in the list, and shown that is false
+        "\"place\":1,\"source\":\"a.png\",\"problem\":\"odd\"",
+        "\"place\":1,\"source\":\"a.png\",\"shown\":false",
+        // no such place, a place without its source, the source without its place, and an empty one
+        "\"place\":0,\"source\":\"a.png\",\"problem\":\"missing\"",
+        "\"place\":1,\"problem\":\"missing\"",
+        "\"source\":\"a.png\",\"problem\":\"missing\"",
+        "\"place\":1,\"source\":\"\",\"problem\":\"missing\""
+    })
+    @Tag("PIC-27")
+    void rejectsAnImageOutsideTheContract(String fields) {
+        assertRefused(agentPicture(fields));
+        assertRefused(page("{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"\",\"end\":null,"
+                + "\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[{" + fields + "}]}"));
+    }
+
+    @Test
+    @Tag("PIC-26")
+    @Tag("PIC-27")
+    void rejectsAPictureOfTheAdapterOutsideTheContract() {
+        // An image that is shown already has its place in the text.
+        assertRefused(agentPicture("\"shown\":true"));
+        for (String fields : List.of("\"shown\":true", "\"picture\":FILE,\"problem\":\"missing\"", "\"problem\":\"odd\"",
+                "\"place\":1,\"source\":\"a.png\",\"problem\":\"missing\"")) {
+            assertRefused(page("{\"entry\":\"picture\",\"message_id\":\"m1\"," + fields + "}"));
+        }
+        assertRefused(page("{\"entry\":\"picture\",\"message_id\":\"m1\"}"));
+        assertRefused(page("{\"entry\":\"agent\",\"message_id\":\"m1\",\"text\":\"\",\"end\":null,"
+                + "\"at\":\"2026-12-12T10:00:00Z\",\"pictures\":[]}"));
+    }
+
+    private static String agentPicture(String fields) {
+        return "{\"type\":\"agent.picture\",\"session_id\":\"s1\",\"message_id\":\"m1\"," + fields + "}";
+    }
+
+    private static String page(String entry) {
+        return "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[" + entry
+                + "],\"before\":null}";
+    }
+
+    private void assertAccepted(String message) {
+        String whole = message.replace("FILE", FILE);
+        assertThat(validate(whole)).as(whole).isEmpty();
+        assertThat(JSON.readTree(ProtocolCodec.write(ProtocolCodec.read(whole)))).isEqualTo(JSON.readTree(whole));
+    }
+
+    private void assertRefused(String message) {
+        String whole = message.replace("FILE", FILE);
+        assertThat(validate(whole)).as(whole).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(whole)).as(whole).isInstanceOf(ProtocolException.class);
     }
 
     private static String withPictures(String text, List<String> pictures) {

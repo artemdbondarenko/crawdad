@@ -36,6 +36,8 @@ function describeMessage(message: ProtocolMessage): string {
       return `stopped ${message.message_id}`;
     case "agent.tool":
       return `tool ${message.tool_id}: ${message.status}`;
+    case "agent.picture":
+      return `picture ${message.place ?? "of the adapter"}: ${message.picture?.id ?? message.problem ?? "shown"}`;
     case "agent.approval.request":
       return `request ${message.request_id}: ${message.options.map((option) => option.id).join("/")}`;
     case "agent.approval.closed":
@@ -108,6 +110,8 @@ function describeEntry(entry: TimelineEntry): string {
       return `user ${entry.text}`;
     case "agent":
       return `agent ${entry.text} (${entry.end ?? "under way"})`;
+    case "picture":
+      return `picture ${entry.picture?.id ?? entry.problem ?? "none"}`;
     case "tool":
       return `tool ${entry.kind} ${entry.status}`;
     case "approval":
@@ -178,6 +182,14 @@ describe("protocol types generated from the schema", () => {
         kind: "execute",
         title: "echo hello",
         status: "running",
+      },
+      {
+        type: "agent.picture",
+        session_id: "s1",
+        message_id: "m2",
+        place: 1,
+        source: "a.png",
+        problem: "missing",
       },
       {
         type: "agent.approval.request",
@@ -314,6 +326,7 @@ describe("protocol types generated from the schema", () => {
       "stop s1",
       "stopped m2",
       "tool t1: running",
+      "picture 1: missing",
       "request r1: allow/decline",
       "closed r1",
       "error: bad",
@@ -361,6 +374,7 @@ describe("protocol types generated from the schema", () => {
       | "turn.stop"
       | "agent.message.stopped"
       | "agent.tool"
+      | "agent.picture"
       | "agent.approval.request"
       | "agent.approval.closed"
       | "error"

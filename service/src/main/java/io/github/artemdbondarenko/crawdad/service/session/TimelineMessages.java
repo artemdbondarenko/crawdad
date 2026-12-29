@@ -71,15 +71,27 @@ final class TimelineMessages {
         return value.name().toLowerCase(Locale.ROOT);
     }
 
+    private static ProtocolMessage.Picture picture(TimelineEntry.Picture picture) {
+        return picture == null ? null
+                : new ProtocolMessage.Picture(picture.id(), picture.type(), picture.width(), picture.height());
+    }
+
+    private static String problem(TimelineEntry.PictureProblem problem) {
+        return problem == null ? null : wireName(problem);
+    }
+
     private static ProtocolMessage.TimelineEntry message(TimelineEntry entry) {
         return switch (entry) {
             case TimelineEntry.User user -> new ProtocolMessage.TimelineEntry.User(user.text(), user.at().toString(),
-                    user.pictures().isEmpty() ? null : user.pictures().stream().map(picture ->
-                            new ProtocolMessage.Picture(picture.id(), picture.type(), picture.width(),
-                                    picture.height())).toList(),
+                    user.pictures().isEmpty() ? null : user.pictures().stream().map(TimelineMessages::picture).toList(),
                     user.unseen() ? true : null);
             case TimelineEntry.Agent agent -> new ProtocolMessage.TimelineEntry.Agent(agent.messageId(), agent.text(),
-                    agent.end() == null ? null : wireName(agent.end()), agent.at().toString());
+                    agent.end() == null ? null : wireName(agent.end()), agent.at().toString(),
+                    agent.pictures().isEmpty() ? null : agent.pictures().stream().map(image ->
+                            new ProtocolMessage.AnswerPicture(image.place(), image.source(), picture(image.picture()),
+                                    problem(image.problem()), image.shown())).toList());
+            case TimelineEntry.AgentPicture made -> new ProtocolMessage.TimelineEntry.AgentPicture(made.messageId(),
+                    picture(made.picture()), problem(made.problem()));
             case TimelineEntry.Tool tool -> new ProtocolMessage.TimelineEntry.Tool(tool.messageId(), tool.toolId(),
                     tool.kind(), tool.title(), tool.status());
             case TimelineEntry.Approval request -> new ProtocolMessage.TimelineEntry.Approval(request.messageId(),

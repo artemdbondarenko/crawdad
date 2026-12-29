@@ -1210,5 +1210,5 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-15`, `UI-3` | `agent.picture` is not sent, and the client does not know it. | #306 |
+| `MSG-15`, `UI-3` | `agent.picture` is not sent, and the client leaves it out. | #306 |
 | `FAKE-14` | The fake agent makes no pictures. | #306 |

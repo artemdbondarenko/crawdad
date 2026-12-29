@@ -2395,6 +2395,7 @@ class ChatsTest {
         return entries.stream().map(entry -> switch (entry) {
             case TimelineEntry.User user -> "User " + user.text();
             case TimelineEntry.Agent answer -> "Agent " + answer.text() + " " + answer.end();
+            case TimelineEntry.AgentPicture picture -> "Picture " + picture.problem();
             case TimelineEntry.Tool tool -> "Tool " + tool.status();
             case TimelineEntry.Approval request -> "Approval " + request.outcome();
             case TimelineEntry.Note note -> "Note " + note.note();
