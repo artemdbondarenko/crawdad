@@ -91,6 +91,8 @@ Not protected against:
   in Crawdad (`CODEX-18`). After the adapter lets go of a thread, Codex keeps its writer for another 30
   to 60 seconds (Codex CLI `0.172.0`). A chat continued in Codex CLI is remembered by Codex, but the
   timeline of Crawdad does not show it.
+- **What a subchat keeps.** A fork is one more thread in the owner's Codex home folder, with the conversation of the
+  main chat in it. Codex does not delete a thread while forks of it exist.
 
 ## Scenarios
 
@@ -287,6 +289,16 @@ Covers: `CODEX-25`, `CODEX-26`, [`ADAPTER-52`](agent-adapters.md), [`ADAPTER-53`
 3. The owner's Codex is set to a model without pictures. The owner sends a screenshot in a new chat; Codex gets the
    text with a line that there was a picture, and the chat says that the agent has not seen it.
 
+### S-CODEX-15. A subchat of a chat with Codex
+
+Covers: `CODEX-28`, [`SES-48`](sessions.md).
+
+1. Codex is answering the third text of a chat in *Work in the folder*. The owner starts a subchat and chooses *Ask
+   before changes* for it.
+2. The adapter sends `thread/fork` with the second turn as `lastTurnId` and the profile of *Ask before changes*. The
+   new thread knows the first two texts with their answers; Codex asks before it changes a file. The turn of the main
+   chat goes on.
+
 ## Requirements
 
 ### The jar
@@ -332,7 +344,7 @@ Covers: `CODEX-25`, `CODEX-26`, [`ADAPTER-52`](agent-adapters.md), [`ADAPTER-53`
   in the working folder, and set to `write` `~/.m2`, `~/.cache`, `~/.npm` and `~/.gradle`. The profiles
   are passed as configuration of the thread, which the configuration of the working folder does not
   override.
-- **CODEX-21.** When the answer to `thread/start` or `thread/resume` does not name the profile of the
+- **CODEX-21.** When the answer to `thread/start`, `thread/resume` or `thread/fork` does not name the profile of the
   mode of its chat as its `activePermissionProfile`, the adapter MUST let go of the thread, and the texts
   of the session MUST fail ([`MSG-9`](conversation.md)). When `thread/settings/updated` names another
   profile, or none, during a turn, the adapter MUST stop the answer ([`ADAPTER-47`](agent-adapters.md)).
@@ -418,8 +430,17 @@ Covers: `CODEX-25`, `CODEX-26`, [`ADAPTER-52`](agent-adapters.md), [`ADAPTER-53`
   adapter MUST ask Codex to stop it with `turn/interrupt`, and the same when Codex accepts a turn only
   after its text has failed. Whatever Codex sends later about a turn
   whose text has failed MUST NOT become part of another answer. When Codex does not answer
-  `thread/start` or `thread/resume` in time, the session has no thread, and its texts fail. The limits are not part of
-  the contract.
+  `thread/start` or `thread/resume` in time, the session has no thread, and its texts fail; for `thread/fork` see
+  `CODEX-28`. The limits are not part of the contract.
+
+- **CODEX-28.** The adapter MUST support forking ([`ADAPTER-58`](agent-adapters.md)). It MUST fork a thread with
+  `thread/fork`, with the external id as `threadId` and everything else as `CODEX-4` says for `thread/start`; the id
+  of the new thread is the external id of the fork. While a turn of the thread is under way, it MUST name in
+  `lastTurnId` the last turn that has ended, known from `turn/completed` or from the answer to `thread/resume`; when
+  there is none, there is no fork. A thread in the archive of Codex MUST be taken out with `thread/unarchive` first.
+  An error, an answer that does not meet `CODEX-21`, or no answer in time (`CODEX-11`) MUST be reported as a failure
+  ([`ADAPTER-59`](agent-adapters.md)). A thread that comes later, or that does not meet `CODEX-21`, MUST be let go of
+  with `thread/unsubscribe`.
 
 ### What Codex asks
 
@@ -527,7 +548,7 @@ link as text, brackets and all ([`MD-8`](markdown.md)). Tables are shown as line
 
 The adapter speaks the JSON-RPC protocol of `codex app-server`, one JSON object per line. Its schema
 for the installed Codex CLI is printed by `codex app-server generate-json-schema`. The adapter was
-checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not check the version.
+checked against Codex CLI `0.172.0`, and pictures and forks against `0.180.0`; it does not check the version.
 
 | Crawdad | `codex app-server` |
 |---|---|
@@ -535,6 +556,8 @@ checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not
 | not signed in | `account/read` → `account: null` |
 | a session starts | `thread/start` `{cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` with `config` `{default_permissions: <profile of the mode>, permissions: {"crawdad-default-<r>": {extends: ":read-only", filesystem: {<place>: "deny", …}}, "crawdad-folder-<r>": {extends: ":workspace", filesystem: {<place>: "deny", ":slash_tmp": "read", ":tmpdir": "read", <file of instructions>: "read", <cache>: "write", …}}}}` → `thread.id`, the external id, `approvalsReviewer` and `activePermissionProfile` `{id}` |
 | a session is resumed | `thread/resume` `{threadId, cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user"}` with the same `config` → `approvalsReviewer` and `activePermissionProfile` `{id}` |
+| a session is forked | `thread/fork` `{threadId, lastTurnId, cwd, config, approvalPolicy: "on-request", approvalsReviewer: "user", threadSource: "crawdad"}` with the same `config`, `lastTurnId` only while a turn is under way → `thread.id`, `approvalsReviewer` and `activePermissionProfile` `{id}` (`CODEX-28`) |
+| a thread to be forked is archived | `thread/unarchive` `{threadId}` |
 | the settings of a thread change | `thread/settings/updated` `{threadId, threadSettings: {activePermissionProfile, …}}` (`CODEX-21`) |
 | the session is busy | `thread/resume` → error `thread … already has an active writer` |
 | the session is gone | `thread/resume` → error `no rollout found for thread id …` |
@@ -589,3 +612,4 @@ checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `CODEX-27` | A generated picture is not reported. | #306 |
+| `CODEX-28` | The adapter does not fork threads. | #266 |

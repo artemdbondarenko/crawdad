@@ -130,6 +130,7 @@ Covers: `LOG-3`.
 | The owner answers a request of the agent | INFO | session, kind of the request, id and kind of the option | — | `MSG-17`, `LOG-8` |
 | The agent declines a tool call without asking | INFO | session, kind of the call | — | `MSG-21`, `LOG-8` |
 | A chat is created | INFO | chat | — | `SES-2`, `SES-26` |
+| A subchat is created | INFO | chat, its main chat, device, the modes of both, with or without a fork | — | `SES-48`, `SES-26` |
 | A session of a chat is resumed, or a new one started for it | INFO | chat, resumed or new | — | `SES-9`, `SES-26` |
 | The agent does not remember a chat (`context_lost`) | INFO | chat, why: no external id, or gone | — | `SES-9`, `SES-26` |
 | The session of a chat is busy | INFO | chat | — | `SES-9`, `SES-26` |
@@ -181,6 +182,7 @@ Covers: `LOG-3`.
 | A limit of chats is reached; that of live sessions, when none of them can be ended | WARNING | the limit, the chat or the device | yes | `SES-25` |
 | A timeline cannot be read, or an entry cannot be written | WARNING | chat, cause | — | `SES-18`, `SES-25` |
 | The adapter could not rename or archive the agent's record of a chat | WARNING | chat, what was asked | — | `SES-40`, `SES-26` |
+| A subchat could not be created | WARNING | main chat, device, why: no fork, no main chat any more, free modes reset, the device was revoked, or the registry; for a fork that was made, whether its record was deleted | — | `SES-48`, `SES-49`, `SES-26` |
 | A chat could not be deleted | WARNING | chat, device, why: busy, failed, no answer in time, a file or the registry; the device was revoked | — | `SES-43`, `SES-26` |
 | A paired device cannot be saved | ERROR | address, cause | — | `PAIR-9` |
 | A revocation cannot be saved | ERROR | device name, cause | — | `DEV-8` |
@@ -190,3 +192,4 @@ Covers: `LOG-3`.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `LOG-10` | There is no entry about the pictures of an answer. | #306 |
+| `LOG-2` for subchats | A subchat cannot be created yet. | #266 |
