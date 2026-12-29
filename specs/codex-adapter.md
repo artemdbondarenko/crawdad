@@ -399,6 +399,11 @@ Covers: `CODEX-25`, `CODEX-26`, [`ADAPTER-52`](agent-adapters.md), [`ADAPTER-53`
   taken to support them. The model and its provider are those of the answer to `thread/start` or `thread/resume`, then of
   `thread/settings/updated`. The adapter MUST ask for every page of `model/list`, hidden models included, each time it opens
   a thread, and MUST NOT make the session or a text wait for it. When there is no list, it writes a warning.
+- **CODEX-27.** An `item/completed` with an item of the type `imageGeneration` MUST be reported as a picture
+  ([`ADAPTER-56`](agent-adapters.md)): the content is `result`, in base64, and the path is `savedPath` when there is
+  one. When
+  there is no `result`, or it is not base64, the picture is reported without content. An item with a `failure` MUST NOT be
+  reported: Codex tells of it in its text. An item of the type `imageView` is a picture Codex has only looked at.
 - **CODEX-7.** The answer to a text fails ([`MSG-9`](conversation.md)) when `turn/start` is answered
   with an error, when the turn completes with another status than `completed` — except a turn the
   owner stopped (`CODEX-15`) — or when the process ends. Once the process has ended, the adapter
@@ -535,6 +540,7 @@ checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not
 | the session is gone | `thread/resume` → error `no rollout found for thread id …` |
 | a text | `turn/start` `{threadId, input: [{type: "text", text}], cwd, approvalPolicy: "on-request", approvalsReviewer: "user"}` |
 | a text with pictures | the same with `input: [{type: "text", text}, {type: "image", url: "data:image/png;base64,…"}, …]` (`CODEX-25`) |
+| a picture Codex has generated | `item/completed` with `item: {type: "imageGeneration", result, savedPath, …}` (`CODEX-27`) |
 | which models support pictures | after `thread/start` and `thread/resume`, which answer with `model` and `modelProvider`: `model/list` `{includeHidden: true, modelProvider, cursor}` → `data[].model`, `data[].inputModalities`, `nextCursor` (`CODEX-26`) |
 | a part of the answer | `item/agentMessage/delta` `{turnId, itemId, delta}` |
 | an agent message ends | `item/completed` `{item: {type: "agentMessage", id}}` (`CODEX-16`) |
@@ -573,7 +579,7 @@ checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not
 | `See [calc](/p/src/ca` ‖ `lc.py:2) now.` | ``See calc (`/p/src/calc.py:2`) now.`` |
 | `` Run `foo and [a](/p/a.txt) `` ‖ `` ` now. `` | unchanged: the link is in a code span |
 | `` Run `foo and [a](/p/a.txt) `` at the end of the paragraph | unchanged: the run of backticks before the link is not closed |
-| `![a](/p/a.png)` | unchanged: an image |
+| `![a](/p/a.png)` | unchanged: an image ([`ADAPTER-57`](agent-adapters.md)) |
 | `[a](` / `/p/a.txt)` (two lines) | unchanged: a line ending between the parentheses |
 | `See [` followed by 5,000 characters with no `](` | unchanged |
 | `[a](/p/a` at the end of an agent message, then the next message | unchanged; then `"\n\n"` (`CODEX-6`) |
@@ -582,3 +588,4 @@ checked against Codex CLI `0.172.0`, and pictures against `0.180.0`; it does not
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `CODEX-27` | A generated picture is not reported. | #306 |

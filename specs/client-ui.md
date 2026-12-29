@@ -117,7 +117,7 @@ Covers: `PAGE-3`.
   | `chat-name` | the title of the chat that is shown (`UI-40`) | `data-role="chat-name"` |
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
-  | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner ([`PIC-7`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
+  | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner and of the agent ([`PIC-7`, `PIC-28`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
   | `mode` | the switch with the mode of the chat and the pop-up with the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); inside the frame of the field, the pasted pictures ([`PIC-4`](pictures.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
@@ -232,7 +232,8 @@ Covers: `PAGE-3`.
   | `data-role="voice-status"`, `data-voice-kind` | the line at the field about the recording | `waiting`, `recording`, `warning`, `recognizing`, `check`, `error` |
   | `data-role="dictated"` | the text under the field that is highlighted | — |
   | `data-kind` | an entry | `user` (the owner), `agent`, `notice`, `error` |
-  | `data-role="pictures"`, `"picture"` | the pictures of a message of the owner ([`PIC-7`](pictures.md)), the button with one of them | — |
+  | `data-role="pictures"`, `"picture"` | the pictures of a message of the owner ([`PIC-7`](pictures.md)), the button with one of them or with a picture of an answer ([`PIC-28`](pictures.md)) | — |
+  | `data-role="picture-problem"`, `data-problem` | the line that says why a picture of an answer is not shown | the reason ([`PIC-24`](pictures.md)) |
   | `data-broken` | the button with a picture | present while the picture could not be loaded |
   | `data-role="picture-failed"` | the text in that button that says so | — |
   | `data-role="pictures-unseen"` | the line that the agent has not seen the pictures | — |
@@ -285,9 +286,11 @@ Covers: `PAGE-3`.
   `style` and no attribute of their own look, so that what a construct looks like — what "bold" is,
   how a code block or a list item looks — is decided by the style alone. An `a` has only its `href`,
   `target` and `rel`: a link opens in a new tab, which MUST get no access to the page. A fenced
-  block of code is the one exception: the client builds around its `pre` and `code` the header and the
+  block of code is one exception: the client builds around its `pre` and `code` the header and the
   buttons of `UI-43`–`UI-48`, and inside `code` a `span` for each highlighted piece, each mark, each
-  numbered line (`UI-51`) and the part that is folded. These elements carry the hooks of `STYLE-4` and what a screen reader needs, and
+  numbered line (`UI-51`) and the part that is folded. A picture of an answer and the reason why one is not shown
+  ([`MD-22`](markdown.md)) are the other exception: a `button` with an `img`, and a `span`. These elements carry the
+  hooks of `STYLE-4` and what a screen reader needs, and
   still no class and no `style`. The rules
   by which the text becomes these elements are in [The Markdown of the chat](markdown.md).
 - **STYLE-6.** The client MUST render one dialect of Markdown, the same for every agent, so that
@@ -430,3 +433,4 @@ And the `layout.css` that places its slots:
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `STYLE-4`, `STYLE-5` | The client shows no pictures of an answer. | #306 |

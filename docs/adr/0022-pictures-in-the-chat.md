@@ -1,6 +1,7 @@
 # ADR-0022: A picture is a file of the service, and a message names it
 
-- **Status:** Accepted; decision 4 refined by [ADR-0025](0025-pictures-are-given-not-asked-about.md)
+- **Status:** Accepted; decision 4 refined by [ADR-0025](0025-pictures-are-given-not-asked-about.md), decisions 2
+  and 3 by [ADR-0026](0026-pictures-of-the-agent.md)
 - **Date:** 2026-12-28
 
 ## Context

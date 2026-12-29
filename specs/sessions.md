@@ -383,7 +383,8 @@ Covers: `SES-43`, `SES-44`.
 - **SES-16.** The service MUST append to the timeline of a chat every entry of
   [Timeline entries](#timeline-entries) that the clients were shown: the owner's text when its turn
   starts, an answer when it ends, a tool call with its last status, a request for approval with its
-  outcome, the notes of `SES-9`, `SES-10`, `SES-13` and `SES-14`, and every change of the mode
+  outcome, what became of each picture of an answer ([`PIC-27`](pictures.md)), the notes of `SES-9`, `SES-10`,
+  `SES-13` and `SES-14`, and every change of the mode
   (`SES-28`, `SES-33`, `SES-35`). The timeline MUST keep the
   order in which the clients were shown them. It MUST keep each text segment in its original
   position, including when recovering a draft. Equal segments of one answer are distinct. A later
@@ -393,7 +394,9 @@ Covers: `SES-43`, `SES-44`.
   entries are in their order. A page MUST hold whole entries and fit [`MSG-1`](conversation.md); an
   `agent` entry whose text would not fit a page alone MUST be sent as several `agent` entries with
   the same `message_id`, each with the next part of the text. Only adjacent parts of the same
-  segment are joined across pages. All segments of the answer carry the same `end`. The client
+  segment are joined across pages. Each of these entries holds a part of the `pictures` of the segment, in
+  their order; a `place` is counted from the beginning of the whole segment in all of them. All segments of the answer
+  carry the same `end`. The client
   keeps their order as [`MSG-5`](conversation.md) says. When a chat has an answer under way, the
   last page MUST end with it as far as it has come, with `end` and any open request's `outcome`
   both `null`. The events that follow continue it ([`MSG-4`](conversation.md)).
@@ -586,7 +589,8 @@ are those the clients were shown.
 | `entry` | Fields | What it records |
 |---|---|---|
 | `user` | `text`, `at`; for a message with pictures also `pictures` and `unseen` ([Pictures in the chat](pictures.md#messages)) | a message of the owner |
-| `agent` | `message_id`, `text`, `end`: `end`, `stopped`, `failed`, `interrupted` or `null` while it is under way, `at` | a text segment of an answer or part of it |
+| `agent` | `message_id`, `text`, `end`: `end`, `stopped`, `failed`, `interrupted` or `null` while it is under way, `at`; for a segment with images that name files also `pictures` | a text segment of an answer or part of it; `pictures` is a list of what became of these images, with the fields of [`agent.picture`](pictures.md#messages), where `place` is the number among the images of this segment |
+| `picture` | `message_id`, and `picture` or `problem` as in [`agent.picture`](pictures.md#messages) | a picture the adapter reported ([`PIC-26`](pictures.md)) |
 | `tool` | `message_id`, `tool_id`, `kind`, `title`, `status` | a tool call with its last status ([`MSG-15`](conversation.md)) |
 | `approval` | `message_id`, `request_id`, `tool_id` (may be absent), `kind`, `title`, `details`, `options`, `outcome` | a request for approval; `outcome` is the `id` of the option chosen, `closed` when it was closed without an answer ([`MSG-17`](conversation.md)), `declined` when the service declined it (`SES-13`, `SES-14`), or `null` while it is open |
 | `note` | `note`: `context_lost`, `interrupted`, `no_client` or `device_revoked`, `at` | a note of the service (`UI-24`) |
@@ -597,3 +601,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
+| `SES-16`, `SES-17` | The timeline holds nothing about the pictures of an answer. | #306 |
