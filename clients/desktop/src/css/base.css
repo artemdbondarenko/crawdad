@@ -118,7 +118,7 @@ pre {
  * STYLE-7: what scrolls on its own says that there is more below, whatever a later layer does. The sign sticks to
  * the lower edge of what is seen; the end is what tells that it is no longer needed.
  */
-[data-role="mode"],
+[data-role="mode-popup"],
 [data-role="trust"] {
   scrollbar-width: auto !important;
 }
@@ -147,4 +147,9 @@ pre {
 [data-role="trust"] > [data-role="more-below"]:not([hidden]) {
   bottom: calc(var(--cd-space) * -1) !important;
   margin: 0 calc(var(--cd-space) * -1) calc(var(--cd-space) * -1);
+}
+
+[data-role="mode-popup"] > [data-role="more-below"]:not([hidden]) {
+  bottom: calc(var(--cd-space) / -2) !important;
+  margin: 0 calc(var(--cd-space) / -2) calc(var(--cd-space) / -2);
 }

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Mode } from "./index";
 import { textsOf } from "./texts";
-import { isFree, keysNotice, modeProperties, modeWarnings, whyUnavailable } from "./modes";
+import {
+  isFree,
+  keysNotice,
+  modeBrief,
+  modeProperties,
+  modeWarnings,
+  whyUnavailable,
+} from "./modes";
 
 const english = textsOf("en");
 const ASK: Mode = {
@@ -56,6 +63,48 @@ describe("modes", () => {
       "Nothing else is done.",
       "Nothing holds the agent to this.",
     ]);
+  });
+
+  it.each<[string, Partial<Mode>, string[]]>([
+    ["nothing", { unasked: [] }, ["Nothing goes without asking."]],
+    ["reading", {}, ["Only reading goes without asking."]],
+    ["files", { unasked: ["edit", "read_command"] }, ["Changes files without asking."]],
+    ["commands", { unasked: ["change_command"] }, ["Runs commands without asking."]],
+    [
+      "outside",
+      { unasked: ["outside"] },
+      ["Reaches outside the folder or the network without asking."],
+    ],
+    [
+      "files and commands",
+      { unasked: ["change_command", "edit"] },
+      ["Changes files and runs commands without asking."],
+    ],
+    [
+      "files and outside",
+      { unasked: ["edit", "outside"] },
+      ["Changes files and reaches outside the folder or the network without asking."],
+    ],
+    [
+      "commands and outside",
+      { unasked: ["change_command", "outside"] },
+      ["Runs commands and reaches outside the folder or the network without asking."],
+    ],
+    [
+      "everything",
+      { unasked: ["edit", "read_command", "change_command", "outside"] },
+      [
+        "Changes files, runs commands and reaches outside the folder or the network without asking.",
+      ],
+    ],
+    [
+      "a model decides",
+      { decides: "model" },
+      ["Only reading goes without asking.", "A model of the agent decides about everything else."],
+    ],
+    ["not known", { bounded_by: null }, ["The agent may do anything without asking."]],
+  ])("UI-28: the short line of a mode: %s", (_name, change, brief) => {
+    expect(modeBrief(english, { ...ASK, ...change })).toEqual(brief);
   });
 
   it("UI-28: a mode that is not known may do anything", () => {

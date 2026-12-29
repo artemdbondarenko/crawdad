@@ -22,7 +22,7 @@ export const BUILTIN_LAYOUT: Layout = {
             slot: "main",
             screens: { pairing: ["pairing"], chat: ["pairing-request", "conversation"] },
           },
-          { slot: "foot", widgets: ["mode", "composer"] },
+          { slot: "foot", widgets: ["composer", "mode"] },
         ],
       },
     },

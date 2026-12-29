@@ -792,15 +792,20 @@ is the layout's ([The client page](client-ui.md)).
   for an empty chat the label of the mode of a new chat, before its first text. It MUST send that mode
   as `mode_id` with every text ([`SES-30`](sessions.md)).
 - **UI-28.** The owner MUST be able to change the mode of a chat from a list of the modes in the order
-  of `service.ready`. Before a mode is chosen, the client MUST show its description and its
-  properties in words: what goes without asking, who decides the rest, what confines the agent. A mode
+  of `service.ready`. Before a mode is chosen, the client MUST show in words what goes without asking, naming
+  reading only when it is all, and who decides the rest when it is not the owner. For every mode the owner MUST
+  be able to unfold its description and all its properties without choosing it: what goes without asking, who
+  decides the rest, what confines the agent. The only mode of an agent has nothing to choose, only these details.
+  Opening the list MUST NOT move the conversation or the text field. Escape, a press outside the list and the
+  focus going elsewhere MUST close it and change nothing; Escape gives the focus back to what opened it. A mode
   that is not available MUST be shown disabled, with the reason. A mode whose properties are not known
   ([`ADAPTER-38`](agent-adapters.md)) MUST be shown as one that may do anything without asking, and
   without a way to change it. A mode unavailable with the reason `keys_unprotected` MUST be shown with
   **Not available: this agent could read the device keys of browsers on this computer.**
 - **UI-29.** Before the client sends a free mode ([`ADAPTER-31`](agent-adapters.md)) — for a chat, a new
   chat, or as an option of a request — it MUST ask the owner to confirm, with a warning that holds
-  every line of this table that applies, and send nothing when the owner does not confirm:
+  every line of this table that applies, and send nothing when the owner does not confirm. In the list of modes
+  the warning takes the place of the list, and declining it brings the list back. The lines are:
 
   | When | Line |
   |---|---|

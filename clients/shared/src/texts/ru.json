@@ -214,7 +214,7 @@
   "composer.answering": "Агент отвечает…",
   "composer.message": "Сообщение",
   "composer.picture_open": "Открыть картинку {number}",
-  "composer.picture_reduced": "Уменьшена до {width}\u00a0×\u00a0{height}",
+  "composer.picture_reduced": "Уменьшена до {width} × {height}",
   "composer.picture_remove": "Убрать картинку {number}",
   "composer.pictures": "Картинки сообщения",
   "composer.pictures_altered": "Браузер изменил картинку при уменьшении, поэтому она не добавлена. Так может действовать защита от слежки.",
@@ -338,12 +338,43 @@
     "of": "A sandbox of the operating system holds the agent to this.",
     "text": "Эти границы держит песочница операционной системы."
   },
+  "mode.brief.command": {
+    "of": "Runs commands without asking.",
+    "text": "Без вопроса запускает команды."
+  },
+  "mode.brief.command_outside": {
+    "of": "Runs commands and reaches outside the folder or the network without asking.",
+    "text": "Без вопроса запускает команды и выходит за пределы папки или в сеть."
+  },
+  "mode.brief.edit": {
+    "of": "Changes files without asking.",
+    "text": "Без вопроса меняет файлы."
+  },
+  "mode.brief.edit_command": {
+    "of": "Changes files and runs commands without asking.",
+    "text": "Без вопроса меняет файлы и запускает команды."
+  },
+  "mode.brief.edit_command_outside": {
+    "of": "Changes files, runs commands and reaches outside the folder or the network without asking.",
+    "text": "Без вопроса меняет файлы, запускает команды и выходит за пределы папки или в сеть."
+  },
+  "mode.brief.edit_outside": {
+    "of": "Changes files and reaches outside the folder or the network without asking.",
+    "text": "Без вопроса меняет файлы и выходит за пределы папки или в сеть."
+  },
+  "mode.brief.outside": {
+    "of": "Reaches outside the folder or the network without asking.",
+    "text": "Без вопроса выходит за пределы папки или в сеть."
+  },
+  "mode.brief.read": {
+    "of": "Only reading goes without asking.",
+    "text": "Без вопроса только читает."
+  },
   "mode.cancel": {
     "of": "Cancel",
     "text": "Отмена"
   },
   "mode.change": "Изменить",
-  "mode.close": "Закрыть",
   "mode.decides.model": {
     "of": "A model of the agent decides about everything else.",
     "text": "Всё остальное решает модель агента."
@@ -356,6 +387,7 @@
     "of": "You decide about everything else.",
     "text": "Всё остальное решаете вы."
   },
+  "mode.details": "Подробности: {mode}",
   "mode.keys": {
     "of": "This agent can read the device keys of browsers on this computer.",
     "text": "Этот агент может читать ключи устройств браузеров на этом компьютере."

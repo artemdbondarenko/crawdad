@@ -135,10 +135,10 @@ const item = (id: string): HTMLElement => {
 const choose = (id: string): void => role("mode-choice", item(id)).click();
 
 describe("the mode widget", () => {
-  it("UI-27: shows the mode of the chat right above the message field", () => {
+  it("UI-27: shows the mode of the chat right under the message field", () => {
     expect(role("mode-label").textContent).toBe("Ask");
     expect(role("mode-label").dataset["free"]).toBeUndefined();
-    expect(root.querySelector("cd-mode")?.nextElementSibling?.tagName).toBe("CD-COMPOSER");
+    expect(root.querySelector("cd-mode")?.previousElementSibling?.tagName).toBe("CD-COMPOSER");
 
     connection.change({ mode: { modes: [ASK, SANDBOX], current: SANDBOX, newChat: ASK } });
     expect(role("mode-label").textContent).toBe("Sandbox");
@@ -189,16 +189,88 @@ describe("the mode widget", () => {
     expect(
       [...role("mode-list").children].map((li) => (li as HTMLElement).dataset["mode"]),
     ).toEqual(["ask", "sandbox", "full"]);
+    expect(role("mode-choice", item("ask")).textContent).toBe(
+      "AskOnly reading goes without asking.",
+    );
+    expect(role("mode-brief", item("sandbox")).textContent).toBe("Runs commands without asking.");
+    expect(role("mode-choice", item("ask")).getAttribute("aria-current")).toBe("true");
+
+    role("mode-change").click();
+    expect(has("mode-list")).toBe(false);
+  });
+
+  it("UI-28: the details of a mode are unfolded without choosing it", () => {
+    role("mode-change").click();
+    expect(has("mode-details")).toBe(false);
+    expect(role("mode-more", item("sandbox")).getAttribute("aria-label")).toBe(
+      "Details of Sandbox",
+    );
+
+    role("mode-more", item("sandbox")).click();
+    expect(role("mode-more", item("sandbox")).getAttribute("aria-expanded")).toBe("true");
     expect(role("mode-description", item("sandbox")).textContent).toBe(
       "Runs commands in a sandbox.",
     );
     expect(role("mode-properties", item("sandbox")).textContent).toContain(
       "commands that change something",
     );
-    expect(role("mode-choice", item("ask")).getAttribute("aria-current")).toBe("true");
+    expect(item("ask").querySelector("[data-role=mode-details]")).toBeNull();
+    expect(connection.set).toEqual([]);
 
+    role("mode-more", item("sandbox")).click();
+    expect(has("mode-details")).toBe(false);
+  });
+
+  it("UI-28: Escape, a press outside and the focus going elsewhere close the pop-up", () => {
+    const input = root.querySelector("textarea");
+    const ways: Array<() => void> = [
+      () =>
+        role("mode-change").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        ),
+      () => root.dispatchEvent(new Event("pointerdown", { bubbles: true })),
+      () => input?.focus(),
+    ];
+    for (const leave of ways) {
+      for (const warned of [false, true]) {
+        role("mode-change").click();
+        if (warned) choose("sandbox");
+        role("mode-popup").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        expect(role("mode-popup").hidden).toBe(false);
+        leave();
+        expect(role("mode-popup").hidden).toBe(true);
+        expect(has("mode-list") || has("mode-confirm")).toBe(false);
+        input?.blur();
+      }
+    }
+    expect(connection.set).toEqual([]);
+  });
+
+  it("UI-28, UI-39: the focus stays in the pop-up, and never goes to the button that allows", () => {
+    const focus = (): string | undefined =>
+      (document.activeElement as HTMLElement | null)?.dataset["role"];
+    role("mode-change").focus();
     role("mode-change").click();
-    expect(has("mode-list")).toBe(false);
+    expect(focus()).toBe("mode-change");
+    role("mode-more", item("sandbox")).focus();
+    role("mode-more", item("sandbox")).click();
+    expect(document.activeElement).toBe(role("mode-more", item("sandbox")));
+
+    role("mode-choice", item("sandbox")).focus();
+    choose("sandbox");
+    expect(focus()).toBe("mode-confirm");
+    role("mode-confirm-yes").focus();
+    connection.change({
+      mode: { modes: [ASK, SANDBOX], current: ASK, answering: ASK, newChat: ASK },
+    });
+    expect(focus()).toBe("mode-confirm");
+
+    role("mode-confirm-no").click();
+    expect(document.activeElement).toBe(role("mode-choice", item("sandbox")));
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(focus()).toBe("mode-change");
   });
 
   it("UI-28: a mode that is not available is disabled and says why", () => {
@@ -224,7 +296,8 @@ describe("the mode widget", () => {
     const only: Mode = { ...ASK, unasked: null, decides: null, bounded_by: null, safe: false };
     connection.change({ mode: { modes: [only], current: only, newChat: only } });
 
-    expect(has("mode-change")).toBe(false);
+    role("mode-change").click();
+    expect(has("mode-choice") || has("new-chat-mode-line")).toBe(false);
     expect(role("mode-properties").textContent).toBe("The agent may do anything without asking.");
   });
 
@@ -242,6 +315,27 @@ describe("the mode widget", () => {
     role("mode-confirm-yes").click();
     expect(connection.set).toEqual(["sandbox"]);
     expect(has("mode-list")).toBe(false);
+  });
+
+  it("UI-29: the warning takes the place of the list, and Cancel brings the list back", () => {
+    role("mode-change").click();
+    choose("sandbox");
+    expect(has("mode-list")).toBe(false);
+    expect(role("mode-confirm").closest("[data-role=mode-popup]")).not.toBeNull();
+
+    role("mode-confirm-no").click();
+    expect(has("mode-list")).toBe(true);
+    expect(connection.set).toEqual([]);
+  });
+
+  it("UI-29, UI-30: going back to a free mode during an answer asks again", () => {
+    connection.change({
+      mode: { modes: [ASK, SANDBOX], current: ASK, answering: SANDBOX, newChat: ASK },
+    });
+    role("mode-change").click();
+    choose("sandbox");
+    expect(has("mode-confirm")).toBe(true);
+    expect(connection.set).toEqual([]);
   });
 
   it("UI-29: a safe mode needs no confirmation", () => {
@@ -331,10 +425,12 @@ describe("the mode of new chats", () => {
   it("UI-32: going from one list to the other drops a choice that was not confirmed", () => {
     role("mode-change").click();
     choose("sandbox");
+    role("mode-confirm-no").click();
     role("new-chat-mode-change").click();
     expect(has("mode-confirm")).toBe(false);
 
     choose("sandbox");
+    role("mode-confirm-no").click();
     role("new-chat-mode-change").click();
     expect(has("mode-confirm")).toBe(false);
     expect(connection.set).toEqual([]);
@@ -442,13 +538,15 @@ describe("the words about the modes in another language", () => {
     again(bracketedTexts());
     connection.change({ mode: { modes, current, newChat: current, answering: current } });
     role("mode-change").click();
-    root.querySelector<HTMLElement>('[data-mode="c"] [data-role="mode-choice"]')?.click();
-    expect(has("mode-confirm")).toBe(true);
-    expect(
+    const rest = (): string | undefined =>
       role("mode")
         .textContent?.replace(/⟦[^⟦⟧]*⟧/g, "")
-        .trim(),
-    ).toBe("");
+        .trim();
+    for (const { id } of modes) role("mode-more", item(id)).click();
+    expect(rest()).toBe("");
+    choose("c");
+    expect(has("mode-confirm")).toBe(true);
+    expect(rest()).toBe("");
   });
 
   it("UI-11: a label or a description of a mode shows its direction characters as marks", () => {
@@ -457,11 +555,19 @@ describe("the words about the modes in another language", () => {
     expect(role("mode-next").textContent).toBe("Now: a⟨RLO⟩b. From the next message: a⟨RLO⟩b.");
     change(ASK);
     role("mode-change").click();
-    const item = root.querySelector<HTMLElement>('[data-mode="sandbox"]');
-    expect(item?.querySelector('[data-role="mode-description"]')?.textContent).toBe("c⟨RLO⟩d");
-    item?.querySelector<HTMLElement>('[data-role="mode-choice"]')?.click();
+    role("mode-more", item("sandbox")).click();
+    expect(role("mode-description", item("sandbox")).textContent).toBe("c⟨RLO⟩d");
+    choose("sandbox");
     expect(role("mode-confirm-title").textContent).toBe("Switch to a⟨RLO⟩b?");
     expect(role("mode-confirm-yes").textContent).toBe("Switch to a⟨RLO⟩b");
+  });
+
+  it("LANG-2: the name of a mode stays as it is, what it allows is said in Russian", () => {
+    again(textsOf("ru"));
+    expect(role("mode-label").textContent).toBe("Ask");
+    role("mode-change").click();
+    expect(role("mode-name", item("sandbox")).textContent).toBe("Sandbox");
+    expect(role("mode-brief", item("sandbox")).textContent).toBe("Без вопроса запускает команды.");
   });
 
   it("LANG-14: a warning is said in Russian", () => {

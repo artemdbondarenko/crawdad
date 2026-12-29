@@ -28,6 +28,37 @@ export function modeProperties(texts: Texts, mode: Mode): string[] {
   ];
 }
 
+/** The texts for what goes without asking besides reading, by `edit`, `change_command` and `outside`. */
+const BRIEF = {
+  "": "mode.brief.read",
+  edit: "mode.brief.edit",
+  change_command: "mode.brief.command",
+  outside: "mode.brief.outside",
+  "edit change_command": "mode.brief.edit_command",
+  "edit outside": "mode.brief.edit_outside",
+  "change_command outside": "mode.brief.command_outside",
+  "edit change_command outside": "mode.brief.edit_command_outside",
+} as const;
+
+/**
+ * What a mode allows, short enough for the list (`UI-28`): what goes without asking, where reading is named only
+ * when it is all, and who decides the rest when it is not the owner. What is not known counts as the worst.
+ */
+export function modeBrief(texts: Texts, mode: Mode): string[] {
+  const { unasked, decides } = mode;
+  if (unasked === null || decides === null || mode.bounded_by === null) {
+    return [texts.say("mode.unasked.anything")];
+  }
+  const more = (["edit", "change_command", "outside"] as const).filter((what) =>
+    unasked.includes(what),
+  );
+  const key = more.join(" ") as keyof typeof BRIEF;
+  return [
+    texts.say(unasked.length === 0 ? "mode.unasked.nothing" : BRIEF[key]),
+    ...(decides === "owner" ? [] : [texts.say(`mode.decides.${decides}`)]),
+  ];
+}
+
 /**
  * The notice next to a mode in which the agent can read the device keys of clients on this computer (`UI-55`);
  * undefined when it cannot.
