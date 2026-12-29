@@ -580,7 +580,8 @@ Covers: `HTTP-3`.
   answer. Each `agent.tool` reports one tool call of the agent, named by its `tool_id`: when it
   starts and every time its status changes. Its `kind` is one of `read`, `edit`, `delete`, `move`,
   `search`, `execute`, `think`, `fetch` and `other`; its `status` is `running`, `done`, `failed` or
-  `declined`.
+  `declined`. In the same way the service sends `agent.picture` for the pictures of the answer
+  ([`PIC-27`](pictures.md)).
 - **MSG-16.** `agent.approval.request` asks the owner to allow something the agent wants to do. It
   carries a `title`, `details` and the `options` the agent gives, each with an `id`, a `label` and a
   `kind`: `allow_once`, `allow_always`, `reject_once` or `reject_always`. The service MUST pass on
@@ -646,10 +647,11 @@ How the page is put together from widgets, and what a UI package may change, is 
 - **UI-2.** After the owner sends a text, input MUST be disabled until the answer is complete.
 - **UI-3.** The answer MUST appear under the sent text and grow as its parts arrive, as one message.
   The client MUST keep text, requests and mode notices in order of first appearance, live and from
-  history. Tool calls share one disclosure (`UI-14`). A new call, request or mode notice ends a text
-  segment. Updates MUST NOT split text. Each segment MUST render Markdown independently, subject
+  history. Tool calls share one disclosure (`UI-14`). A new call, request, mode notice or picture
+  without a place ([`PIC-26`](pictures.md)) ends a text segment. Updates MUST NOT split text. Each segment MUST render
+  Markdown independently, subject
   to [`MD-15`](markdown.md) for the whole answer.
-  A new call or request makes preceding text intermediate. A mode notice alone does not.
+  A new call or request makes preceding text intermediate. A mode notice or a picture alone does not.
   Once the answer ends, the last non-blank segment is final even if a call or request followed it.
   The client MUST decide by order alone. The default style MUST keep the same ordinary appearance
   for all prose throughout streaming and on reopening. Only commands use muted italics.
@@ -1049,8 +1051,8 @@ The fake agent is built into the service under the name `fake`
 the service is being built.
 
 - **FAKE-1.** The fake agent MUST answer every text with exactly `You said: <text>`, except a text
-  that starts with `approve: `, `refuse: ` or `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`)
-  and a message with pictures (`FAKE-13`).
+  that starts with `approve: `, `refuse: `, `plan: ` (`FAKE-5`, `FAKE-8`, `FAKE-10`),
+  `draw: ` or `draw badly: ` (`FAKE-14`), and a message with pictures (`FAKE-13`).
 - **FAKE-2.** The answer MUST be split into parts before each whitespace character (space, tab, line
   feed, carriage return, vertical tab, form feed), so there are always at least two parts and the
   parts joined give the answer back unchanged.
@@ -1093,6 +1095,9 @@ the service is being built.
 - **FAKE-13.** The fake agent MUST take pictures ([`ADAPTER-52`](agent-adapters.md)). It MUST answer a message with
   pictures, whatever its text starts with, with `You said: <text>`, a line break and `Pictures: ` followed by
   `<type> <N> bytes` for each picture in their order, joined by `, `, such as `Pictures: image/png 20480 bytes`.
+- **FAKE-14.** For a text `draw: <rest>`, the fake agent MUST report a small PNG as a picture it has made
+  ([`ADAPTER-56`](agent-adapters.md)), with the path `/fake/picture.png`, and answer `You said: <rest>`. For
+  `draw badly: <rest>` it does the same with a content that is not a picture. It writes no file.
 
 ## Messages
 
@@ -1120,8 +1125,8 @@ The exact format of each message is the JSON Schema
 
 The messages of the list of chats, of the timeline and of the mode of a chat are in
 [Chats](sessions.md#messages); those of trust in the folder are in
-[Trust in the working folder](folder-trust.md#messages); those of pictures are in
-[Pictures in the chat](pictures.md#messages).
+[Trust in the working folder](folder-trust.md#messages); those of pictures, `agent.picture` among them, are
+in [Pictures in the chat](pictures.md#messages).
 
 ### Mode
 
@@ -1205,3 +1210,5 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `MSG-15`, `UI-3` | `agent.picture` is not sent, and the client does not know it. | #306 |
+| `FAKE-14` | The fake agent makes no pictures. | #306 |

@@ -114,8 +114,8 @@ Covers: `LOG-3`.
 - **LOG-9.** An entry about a recording MUST hold only the device, the length of the sound, the time it took
   and, for a failure, its kind. It MUST NOT hold sound, recognized text, the id of the recording, or the text
   of an exception that may contain any of them.
-- **LOG-10.** An entry about a picture MUST hold only the device, the number of bytes and, for a failure, its kind. It MUST
-  NOT hold the picture, its id, its address or the path of its file.
+- **LOG-10.** An entry about a picture MUST hold only the device or the chat, the number of bytes and, for a failure, its
+  kind. It MUST NOT hold the picture, its id, its address, its description, or the name or the path of its file.
 
 ## Messages
 
@@ -167,6 +167,7 @@ Covers: `LOG-3`.
 | A request to `/pictures` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `PIC-10`, `LOG-10` |
 | A request to `/pictures` is refused for its key | WARNING | address | yes | `PIC-10` |
 | A limit of pictures is reached | WARNING | the limit, the device | yes | `PIC-18`, `LOG-10` |
+| A picture of an answer is not shown | WARNING | chat, the reason | yes | `PIC-24`, `LOG-10` |
 | A picture cannot be kept, read or deleted | WARNING | device or chat, the kind of failure | — | `PIC-11`, `PIC-16`, `LOG-10` |
 | A file of the recognizer does not match its checksum | WARNING | file | yes | `SPEECH-18` |
 | A control socket connection of another OS user | WARNING | that user | yes | `CMD-5` |
@@ -188,3 +189,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
+| `LOG-10` | There is no entry about the pictures of an answer. | #306 |

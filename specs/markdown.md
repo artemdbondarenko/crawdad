@@ -25,13 +25,15 @@ The text of an answer is written by a model that reads files, pages and command 
 others, so whoever controls what the agent reads controls the text. These rules hold for every text
 a client renders, from any adapter and under any version of the dialect (`MD-16`, `MD-18`):
 
-- **Markup the agent writes.** Raw HTML, images and every construct the dialect does not hold are
+- **Markup the agent writes.** Raw HTML and every construct the dialect does not hold are
   text, shown literally and whole (`MD-3`, `MD-4`): nothing the agent sends becomes an element the
   client did not mean to build, and nothing it sends is hidden from the owner.
 - **A link that leads somewhere else than it reads.** Only an absolute `http` or `https` address
   without user information becomes a link, decided by one definition for every client
   (`MD-8`, `MD-9`, with test vectors). Local paths, `file:`, `javascript:` and addresses of the
   service itself stay text.
+- **An image that calls home.** An image becomes a picture only when the service has put that picture into the chat
+  (`MD-22`). The client never makes an address from the text, so an answer cannot make it send a request.
 - **A link that hides where it goes.** The address of a link is always shown next to its text
   (`MD-10`), and there are no references that put the address out of sight (`MD-2`, `MD-3`).
 - **A page that stops answering.** Deep nesting and very long answers are bounded (`MD-13`, `MD-15`),
@@ -111,6 +113,19 @@ Covers: `MD-3`, `MD-4`, `MD-8`, `MD-11`.
    `<img src="/device"> ![x](/pair) [a.txt](/home/owner/a.txt) <https://example.com/> https://example.com/`.
 2. The client shows the whole line as text, literally. It builds no element for any of it and makes
    no request.
+3. `/pair` is a path for the service, and there is no such file. The client adds the reason under the image
+   ([`PIC-24`](pictures.md)).
+
+### S-MD-7. An image the service has put into the chat
+
+Covers: `MD-22`, [`PIC-21`](pictures.md).
+
+1. The text of an answer is a block of code that holds `![x](a.png)`, and after it the line `![Login
+   page](/tmp/shot.png)`.
+2. The service says that the image with the place 2 is a picture of the chat. The client shows the picture in place of
+   that line. The
+   block of code stays as written, whatever the service says of the image inside it.
+3. The owner sends `![Login page](/tmp/shot.png)`. It is shown as text.
 
 ### S-MD-4. A conversation with an adapter of an older version
 
@@ -156,11 +171,12 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
   if CommonMark had no rule for them, so they become lines of a paragraph or of another block of the
   dialect.
 - **MD-3.** The inlines of the dialect are backslash escapes, code spans, emphasis and strong
-  emphasis (`*` and `_`) and inline links (`MD-8`). Entity and numeric character references, images,
-  autolinks, raw HTML, hard line breaks written with a backslash or two spaces, reference links (full,
+  emphasis (`*` and `_`), inline links (`MD-8`) and, only as `MD-22` says, images. Entity and numeric character
+  references, autolinks, raw HTML, hard line breaks written with a backslash or two spaces, reference links (full,
   collapsed and shortcut), and the strikethrough and extended autolinks of GFM are not part of it.
-- **MD-4.** An inline construct of CommonMark that the dialect does not hold (`MD-3`), and a link
-  that `MD-8` refuses, MUST be shown as text literally and whole: every character as it is in the
+- **MD-4.** An inline construct of CommonMark that the dialect does not hold (`MD-3`), a link
+  that `MD-8` refuses and an image that `MD-22` does not show MUST be shown as text literally and whole: every
+  character as it is in the
   answer, from its first character to its last, with no construct recognised inside it. Text is
   never dropped or hidden: a comment `<!-- … -->` or an HTML block is shown with everything in it.
 
@@ -212,6 +228,23 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
 - **MD-11.** A bare address such as `https://example.com/` and an autolink `<https://example.com/>`
   are text.
 
+### Images
+
+- **MD-22.** An image in the text of an answer is an image of [`PIC-21`](pictures.md) that CommonMark reads as an
+  inline image
+  too. The client MUST go by what the service said of its place in `agent.picture` or in the timeline, when the `source`
+  there is the destination of the image:
+
+  - `picture`: the picture is shown in place of the image, its description as the name for a screen reader; a title is
+    not shown;
+  - `shown`: the description is shown as text in place of the image, or **Picture** when it is empty;
+  - `problem`: the image is text (`MD-4`), with the reason of [`PIC-28`](pictures.md) on a line of its own under it.
+
+  Anything else is text without a reason: an image the service has said nothing of, one inside the text of a link, and
+  every image in a text of the owner. No construct is recognised in a description. An image inside a block of code or
+  a code
+  span counts as a place and stays code. The client MUST NOT use the destination for anything but this comparison.
+
 ### Writing text into a code span
 
 - **MD-12.** To write a string `s` into a code span, a writer MUST take as delimiter a run of
@@ -248,7 +281,7 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
   [Versions](#versions). A minor version only adds constructs and does not change what a construct
   of an earlier minor version of the same major version means; a change of meaning is a new major
   version. Until the first release of Crawdad the dialect may change while its version stays `1.0`.
-- **MD-18.** `MD-4`, `MD-6`, `MD-8`–`MD-11` and `MD-16`, and that raw HTML and images are text, are
+- **MD-18.** `MD-4`, `MD-6`, `MD-8`–`MD-11` and `MD-16`, `MD-22`, and that raw HTML is text, are
   the rules of safety of the dialect. They MUST be the same in every version. A version that loosens
   one of them MUST NOT be added without a new security review, and then the change applies to every
   version.
@@ -272,7 +305,7 @@ Covers: `MD-10`, `MD-16`, `MD-19`.
 
 | Version | What it holds | Contract versions |
 |---|---|---|
-| `1.0` | `MD-1`–`MD-15` as this file states them | `1.0` |
+| `1.0` | `MD-1`–`MD-15` and `MD-22` as this file states them | `1.0` |
 
 A withdrawn version stays in the table, marked as withdrawn; a client shows its sessions as text
 (`MD-20`).
@@ -338,6 +371,33 @@ And these inline links are text whatever their destination:
 | `[x](https://example.com/ "title")` | the link has a title (`MD-8`) |
 | `[x][1]` with `[1]: https://example.com/` | a reference link and a definition (`MD-2`, `MD-3`) |
 
+### Images: test vectors
+
+What [`PIC-21`](pictures.md) finds in one text segment. The destinations are given as `source`, in the order of their
+places.
+
+| Text | Destinations |
+|---|---|
+| `![a](/tmp/a.png)` | `/tmp/a.png` |
+| `![a](a.png) and ![b](b.png)` | `a.png`, `b.png` |
+| `![](a.png)` | `a.png` |
+| `![a [b] c](a.png)` | `a.png` |
+| `![a] text [b](c.png)` | none |
+| `![a](shot (1).png)` | none: a space in the destination |
+| `![a](<shot (1).png>)` | `shot (1).png` |
+| `![a](shot(1).png)` | `shot(1).png` |
+| `![a](shot\(1.png)` | `shot\(1.png` |
+| `![a](a.png "title")` | `a.png` |
+| `\![a](a.png)` | none: the `!` is escaped |
+| `\\![a](a.png)` | `a.png` |
+| `` `![a](a.png)` `` | `a.png` |
+| ` ``` ` / `![a](a.png)` / ` ``` ` / `![b](b.png)` (four lines) | `a.png`, `b.png` |
+| `![a](https://example.com/a.png)` | `https://example.com/a.png` |
+| `[![a](a.png)](https://example.com/)` | `a.png` |
+| `![a](a.png` | none: it has not closed |
+| `![a` / `b](a.png)` (two lines) | none |
+| `![x ![a](a.png)` | `a.png` |
+
 ### Code spans: test vectors
 
 | String | Code span |
@@ -357,3 +417,4 @@ And these inline links are text whatever their destination:
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `MD-19` | The service always says `1.0`, the dialect of the only contract version there is. | the second version |
+| `MD-22` | Every image is text. | #306 |

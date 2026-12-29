@@ -514,6 +514,20 @@ A message of the owner may hold pictures ([Pictures in the chat](pictures.md)).
 - **ADAPTER-54.** An adapter MUST NOT write a picture to a disk or to its log. What the agent keeps in its own record
   of the session is the agent's.
 
+### Pictures of the agent
+
+- **ADAPTER-56.** When its agent has made a picture itself and reports it apart from the text, such as a generated
+  one, the
+  adapter MAY report it to the service at the moment it comes, between the start and the end of the answer: its
+  content and,
+  when known, the absolute path of its file. When the agent gives no content, the adapter MUST report the picture
+  without it, and MUST NOT read the file instead. It MUST NOT report a picture the agent has only looked at, nor one
+  it failed to
+  make. What becomes of the picture is decided by the service ([`PIC-26`](pictures.md)).
+- **ADAPTER-57.** An adapter MUST pass on an image in the text of an answer as its agent wrote it. The service finds the
+  pictures in the text of any adapter ([`PIC-21`](pictures.md)), so an adapter that does not know of pictures needs no
+  change.
+
 ### The answer
 
 This subsection holds the rules every adapter follows when it forms the text of an answer
@@ -555,7 +569,7 @@ split in three:
 
 | Name | What it is | Executes repository configuration | Resumes sessions | Rules |
 |---|---|---|---|---|
-| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes and deletes records it only pretends to keep (`ADAPTER-48`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-13` ([Conversation](conversation.md)) |
+| `fake` | the fake agent: answers `You said: <text>` | no | no: every session is gone (`ADAPTER-27`); it changes and deletes records it only pretends to keep (`ADAPTER-48`) | `FAKE-1`–`FAKE-4`, `FAKE-9`–`FAKE-14` ([Conversation](conversation.md)) |
 
 ### Adapter jar
 
@@ -593,7 +607,7 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `SessionStart` | the id of the new session and its external id, `Optional<String>`, empty for an adapter that can neither resume sessions nor change their records (`ADAPTER-23`) |
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
 | `DeleteOutcome`, `ChangeOutcome` | what became of a change of the agent's record ([Outcomes](#outcomes-of-a-change-of-a-record)) |
-| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`) |
+| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`); `PictureMade` with the content of a picture, which may be absent, and the path of its file, `Optional` (`ADAPTER-56`) |
 
 Any change of these types that an adapter built for the previous version cannot run with is a new
 major version of the contract ([Contract versions](#contract-versions)). Until the first release of
@@ -658,7 +672,7 @@ declares.
 
 | Contract | Adapter interface | Markdown dialect | Rules |
 |---|---|---|---|
-| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-55`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
+| `1.0` | `adapter-api` as [Adapter interface](#adapter-interface) describes it | [`1.0`](markdown.md#versions) | `ADAPTER-1`–`ADAPTER-57`; the `MSG-*` listed in the [checklist](../docs/adapters.md#checklist) |
 
 - A **minor** version only adds: a new construct of the dialect, a new event an adapter MAY report,
   a new rule that adapters built for the previous minor version already meet. The dialect of a
@@ -676,3 +690,4 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
+| `ADAPTER-56` | There is no such event. | #306 |
