@@ -240,7 +240,7 @@ To update the engine or the model:
 | `adapter-api/` | what an agent adapter is built against ([ADR-0007](adr/0007-agent-adapter-plugins.md), [adapters.md](adapters.md)) |
 | `codex-adapter/` | the adapter `codex`, a jar for the folder of adapters ([ADR-0008](adr/0008-codex-cli-adapter.md)) |
 | `service/` | Java service |
-| `protocol/` | JSON Schema of the messages between the service and its clients |
+| `protocol/` | JSON Schema of the messages between the service and its clients, and test examples both sides share |
 | `clients/` | pnpm workspace: `shared/`, `desktop/` (the page), `desktop-shell/` (the desktop app), and `tools/` for build tooling |
 | `specs/` | specifications |
 | `docs/adr/` | architecture decision records |

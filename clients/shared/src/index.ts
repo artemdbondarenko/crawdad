@@ -124,6 +124,8 @@ export {
   whyUnavailable,
 } from "./modes";
 
+export { pictureMarks, type PictureMark } from "./picture-marks";
+
 export {
   newCheck,
   pairDevice,
