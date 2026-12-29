@@ -376,6 +376,9 @@ And these inline links are text whatever their destination:
 What [`PIC-21`](pictures.md) finds in one text segment. The destinations are given as `source`, in the order of their
 places.
 
+The service and the client are both tested with [`protocol/vectors/agent-pictures.json`](../protocol/vectors/agent-pictures.json),
+which holds these examples and more.
+
 | Text | Destinations |
 |---|---|
 | `![a](/tmp/a.png)` | `/tmp/a.png` |
