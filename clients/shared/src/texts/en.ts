@@ -314,11 +314,35 @@ export const ENGLISH = {
   "mode.bounded_by.os_sandbox": {
     decides: "A sandbox of the operating system holds the agent to this.",
   },
+  "mode.brief.command": {
+    decides: "Runs commands without asking.",
+  },
+  "mode.brief.command_outside": {
+    decides: "Runs commands and reaches outside the folder or the network without asking.",
+  },
+  "mode.brief.edit": {
+    decides: "Changes files without asking.",
+  },
+  "mode.brief.edit_command": {
+    decides: "Changes files and runs commands without asking.",
+  },
+  "mode.brief.edit_command_outside": {
+    decides:
+      "Changes files, runs commands and reaches outside the folder or the network without asking.",
+  },
+  "mode.brief.edit_outside": {
+    decides: "Changes files and reaches outside the folder or the network without asking.",
+  },
+  "mode.brief.outside": {
+    decides: "Reaches outside the folder or the network without asking.",
+  },
+  "mode.brief.read": {
+    decides: "Only reading goes without asking.",
+  },
   "mode.cancel": {
     decides: "Cancel",
   },
   "mode.change": "Change",
-  "mode.close": "Close",
   "mode.decides.model": {
     decides: "A model of the agent decides about everything else.",
   },
@@ -328,6 +352,7 @@ export const ENGLISH = {
   "mode.decides.owner": {
     decides: "You decide about everything else.",
   },
+  "mode.details": "Details of {mode}",
   "mode.keys": {
     decides: "This agent can read the device keys of browsers on this computer.",
   },

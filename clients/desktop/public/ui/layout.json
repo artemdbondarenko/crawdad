@@ -25,7 +25,7 @@
           },
           {
             "slot": "foot",
-            "widgets": ["mode", "composer"]
+            "widgets": ["composer", "mode"]
           }
         ]
       }

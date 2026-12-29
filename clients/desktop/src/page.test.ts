@@ -1216,7 +1216,7 @@ describe("tool calls, requests and Stop", () => {
       ["chat-name", "status"],
       ["new-chat", "chat-list"],
       ["pairing-request", "conversation"],
-      ["mode", "composer"],
+      ["composer", "mode"],
     ]);
     connection.change({ state: "unpaired" });
     expect(shown("head")).toEqual(["title", "status"]);

@@ -1,7 +1,7 @@
 /*
  * The layout of default, that of a usual desktop chat: New chat and the list of chats in a column on the left; next
- * to it the title of the chat with the state of the connection, the conversation, and the mode with the message field
- * at the bottom. In a narrow window the list is above the conversation and limited in height. The list and the
+ * to it the title of the chat with the state of the connection, the conversation, and the message field with the mode
+ * under it at the bottom. In a narrow window the list is above the conversation and limited in height. The list and the
  * conversation scroll on their own, so everything else is always in sight. No @layer here (STYLE-2).
  */
 [data-region="app"] {
@@ -100,10 +100,11 @@
 }
 
 /*
- * At most half of the window. The field keeps its height, and the open list of modes and the question about trust
- * scroll in what is left; should even that be too little, the field is what stays in the window.
+ * At most half of the window. The field keeps its height, and the question about trust
+ * scrolls in what is left; should even that be too little, the field is what stays in the window.
  */
 [data-slot="foot"] {
+  position: relative;
   grid-area: foot;
   display: flex;
   flex-direction: column;
@@ -123,11 +124,31 @@
   margin: 0 auto var(--cd-space);
 }
 
-[data-slot="foot"] [data-role="mode"]:has([data-role="mode-list"]),
 [data-slot="foot"] [data-role="trust"] {
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* The switch is close under the field; its pop-up is above all of the foot, at the right edge of the field (UI-42). */
+[data-slot="foot"] [data-role="mode"] {
+  position: static;
+  margin-block: calc(var(--cd-space) / -2) calc(var(--cd-space) / 2);
+}
+
+[data-slot="foot"] [data-role="mode-popup"] {
+  inset-inline-end: max(var(--cd-space) * 2, (100% - 50rem) / 2 + var(--cd-space) * 2);
+  width: min(23rem, 100% - var(--cd-space) * 4);
+  /* Up to the top of the window: the field with its lines and notes takes less than 14rem. */
+  max-height: max(50vh - var(--cd-space), 100vh - 14rem);
+  max-height: max(50dvh - var(--cd-space), 100dvh - 14rem);
+}
+
+/* With these the foot may take its whole half of the window. */
+[data-slot="foot"]:has([data-role="trust"]:not([hidden]), [data-role="draft-picture"])
+  [data-role="mode-popup"] {
+  max-height: calc(50vh - var(--cd-space));
+  max-height: calc(50dvh - var(--cd-space));
 }
 
 @media (max-width: 48rem) {

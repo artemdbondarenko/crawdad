@@ -40,8 +40,8 @@
           {
             "slot": "foot",
             "widgets": [
-              "mode",
-              "composer"
+              "composer",
+              "mode"
             ]
           }
         ]

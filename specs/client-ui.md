@@ -118,7 +118,7 @@ Covers: `PAGE-3`.
   | `pairing` | the pairing form ([`SCREEN-1`](pairing.md)) and the waiting screen with the check value ([`SCREEN-7`](pairing.md)) | `data-role="pairing"`, `data-role="pairing-error"`, `data-role="pairing-wait"` |
   | `pairing-request` | the request to confirm a new device and the notice that one was paired ([`UI-52`–`UI-54`](conversation.md)) | `data-role="pairing-request"`, `data-role="pairing-notice"` |
   | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner ([`PIC-7`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`) | see `STYLE-4` |
-  | `mode` | the mode of the chat and the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
+  | `mode` | the switch with the mode of the chat and the pop-up with the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); inside the frame of the field, the pasted pictures ([`PIC-4`](pictures.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
@@ -266,10 +266,14 @@ Covers: `PAGE-3`.
   | `data-token` | a piece of highlighted code | a kind of `STYLE-8` |
   | `data-role="answer-loading"` | the line in place of an answer whose beginning is not here yet (`UI-50`) | — |
   | `data-role="more-below"` | the sign that there is more below (`STYLE-7`) | — |
-  | `data-role="mode-label"`, `"mode-next"`, `"mode-change"` | the mode of the chat, the line of `UI-30`, the button that opens the list | — |
+  | `data-role="mode-line"`, `"mode-change"`, `"mode-label"` | the line that is always in sight, the switch in it that opens the pop-up, the mode of the chat in the switch | — |
+  | `data-role="mode-keys"`, `"mode-next"` | the notes of `UI-55` and `UI-30` in that line | — |
+  | `data-role="mode-popup"` | the pop-up with the list, the details of the only mode or the warning | — |
   | `data-role="new-chat-mode-line"`, `"new-chat-mode-label"`, `"new-chat-mode-change"` | the mode of new chats in the open list (`UI-32`), its label, the button that opens its list | — |
   | `data-role="mode-list"`, `data-mode` | the list of modes, a mode in it | the id of the mode |
-  | `data-role="mode-choice"`, `"mode-description"`, `"mode-properties"`, `"mode-unavailable"` | parts of a mode in the list | — |
+  | `data-role="mode-choice"`, `"mode-name"`, `"mode-brief"` | the button that chooses a mode of the list, its label, a line on what it allows | — |
+  | `data-role="mode-more"`, `"mode-details"`, `"mode-description"`, `"mode-properties"` | the button that unfolds the details of a mode, the details and their parts | — |
+  | `data-role="mode-unavailable"` | why a mode of the list is not available | — |
   | `data-free` | the label or the button of a mode | present for a free mode |
   | `data-role="mode-confirm"`, `"mode-confirm-title"`, `"mode-warnings"`, `"mode-confirm-yes"`, `"mode-confirm-no"` | the warning before a free mode (`UI-29`) and its parts | — |
 
@@ -335,11 +339,13 @@ Covers: `PAGE-3`.
 - **UIPKG-9.** `default` MUST look like a usual desktop chat. It MUST give the page a column on the left with
   **New chat** and the list of chats under it; a line above the conversation with the title of the chat
   (`UI-40`) and the state of the connection; the conversation, which scrolls on its own; and at the bottom the
-  mode of the chat and the message field under it. The field MUST have one line at first, grow with its text to
+  message field and the mode of the chat under it: small muted text at the right edge, underlined for a free mode,
+  with the notes about it on the same line while they fit. The list of modes opens over the conversation, above
+  everything at the bottom. The field MUST have one line at first, grow with its text to
   five and then scroll, where the browser can size a field by its text; both numbers are tokens. The
   microphone, **Send** and **Stop** MUST be icons inside the field at its lower right, with their names for a
-  screen reader and as a tooltip; the line about a recording is directly above the field. What is at the bottom MUST NOT take more than half of the height of the window: the list of modes
-  and the question about trust scroll, the field does not; the pictures in it scroll when there are many. In a narrow window the list of chats MUST be above the
+  screen reader and as a tooltip; the line about a recording is directly above the field. What is at the bottom MUST NOT take more than half of the height of the window: the question about
+  trust scrolls, the field does not; the pictures in it scroll when there are many. In a narrow window the list of chats MUST be above the
   conversation, limited in height, and scroll on its own. Either way the list MUST stay in sight while the
   conversation is scrolled. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
   width of the conversation. The pairing screen shows the name of the application.

@@ -2,9 +2,69 @@
  * The mode widget: the mode of the chat, the list to change it and the warning before a free mode. Like
  * every widget it takes its values from the tokens of base (STYLE-3).
  */
-[data-role="mode-line"],
-[data-role="new-chat-mode-line"],
-[data-role="mode-next"],
+[data-role="mode"] {
+  position: relative;
+}
+
+/* The notes are on the left and the switch on the right; what does not fit goes to the next line. */
+[data-role="mode-line"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0 var(--cd-space);
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.8);
+}
+
+[data-role="mode-line"] > p {
+  margin: 0;
+  margin-inline-end: auto;
+  overflow-wrap: anywhere;
+}
+
+[data-role="mode-change"] {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+}
+
+[data-role="mode-change"]:is(:hover:enabled, :focus-visible, [aria-expanded="true"]) {
+  background: var(--cd-color-surface);
+  color: var(--cd-color-fg);
+}
+
+/* A mode that lets something go without the owner stands out from a safe one, not by its colour alone. */
+:is(
+  [data-role="mode-label"],
+  [data-role="mode-name"],
+  [data-role="new-chat-mode-label"]
+)[data-free] {
+  border-bottom: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
+  color: var(--cd-color-fg);
+}
+
+/* Over the page, so that opening it moves nothing. Where the widget stands is up to the layout. */
+[data-role="mode-popup"] {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: calc(100% + var(--cd-space) / 2);
+  inset-inline-end: 0;
+  width: min(23rem, 100%);
+  max-height: calc(50vh - var(--cd-space));
+  max-height: calc(50dvh - var(--cd-space));
+  overflow-y: auto;
+  border: var(--cd-border-width) solid var(--cd-color-border);
+  border-radius: var(--cd-radius);
+  padding: calc(var(--cd-space) / 2);
+  background: var(--cd-color-surface);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}
+
 [data-role="mode-description"],
 [data-role="mode-unavailable"],
 [data-role="mode-confirm-title"] {
@@ -12,14 +72,6 @@
   overflow-wrap: anywhere;
 }
 
-/* A mode that lets something go without the owner stands out from a safe one. */
-[data-role="mode-label"][data-free],
-[data-role="new-chat-mode-label"][data-free],
-[data-role="mode-choice"][data-free] {
-  border-bottom: calc(var(--cd-border-width) * 2) solid var(--cd-color-warning);
-}
-
-[data-role="mode-next"],
 [data-role="mode-confirm-title"] {
   font-weight: bold;
 }
@@ -31,34 +83,88 @@
 }
 
 [data-role="mode-list"] > li {
-  border: var(--cd-border-width) solid var(--cd-color-border);
-  border-radius: var(--cd-radius);
-  margin: var(--cd-space) 0;
-  padding: var(--cd-space);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+[data-role="mode-list"] > li > :is(p, div) {
+  grid-column: 1 / -1;
+  margin-inline: calc(var(--cd-space) * 3) var(--cd-space);
+}
+
+[data-role="mode-choice"],
+[data-role="mode-more"] {
+  border-color: transparent;
+  background: transparent;
 }
 
 [data-role="mode-choice"] {
+  position: relative;
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+  padding-inline-start: calc(var(--cd-space) * 3);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+:is([data-role="mode-choice"], [data-role="mode-more"]):hover:enabled {
+  background: var(--cd-color-bg);
+}
+
+[data-role="mode-choice"][aria-current="true"]::before {
+  content: "✓";
+  position: absolute;
+  inset-inline-start: var(--cd-space);
+}
+
+[data-role="mode-name"] {
   font-weight: bold;
 }
 
-[data-role="mode-choice"][aria-current="true"] {
-  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+[data-role="mode-brief"] {
+  display: block;
+  color: var(--cd-color-muted);
 }
 
-[data-role="mode-choice"]:disabled {
-  opacity: 0.5;
+[data-role="mode-more"] {
+  padding: calc(var(--cd-space) / 2);
+  color: var(--cd-color-muted);
+}
+
+[data-role="mode-more"] svg {
+  display: block;
+  width: 1lh;
+  height: 1lh;
+}
+
+[data-role="mode-more"][aria-expanded="true"] svg {
+  rotate: 180deg;
 }
 
 [data-role="mode-properties"] {
-  color: var(--cd-color-muted);
-  font-size: calc(var(--cd-font-size) * 0.85);
   margin: 0;
   padding-left: calc(var(--cd-space) * 2);
+  color: var(--cd-color-muted);
 }
 
 [data-role="mode-unavailable"] {
   border-left: calc(var(--cd-border-width) * 4) solid var(--cd-color-error);
   padding-left: calc(var(--cd-space) / 2);
+}
+
+[data-role="new-chat-mode-line"] {
+  margin: 0;
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+  color: var(--cd-color-muted);
+}
+
+[data-role="mode-list"] + [data-role="new-chat-mode-line"] {
+  margin-top: calc(var(--cd-space) / 2);
+  border-top: var(--cd-border-width) solid var(--cd-color-border);
+}
+
+[data-role="mode-popup"] > [data-role="mode-confirm"] {
+  margin: 0;
 }
 
 /* UI-41: the warning stands out from the page. Its text is as light as any other; the colour is in the border. */

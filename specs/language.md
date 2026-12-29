@@ -97,6 +97,7 @@ Covers: `LANG-6`, `LANG-14`.
   titles of chats, commands and code, and what an adapter sends, such as the label and the description of a mode,
   the labels of the options of a request and its messages. The `crawdad` commands, the logs and what the desktop
   app prints in a terminal are in English.
+  The label of a mode is the name by which the owner finds it in the documentation of the agent.
 
 ### Which language
 
