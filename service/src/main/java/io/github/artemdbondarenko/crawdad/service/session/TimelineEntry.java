@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * One entry of the timeline of a chat: what the clients were shown ({@code SES-16}, Timeline entries). Entries are
@@ -16,6 +17,7 @@ import java.util.Objects;
 @JsonSubTypes({
     @JsonSubTypes.Type(value = TimelineEntry.User.class, name = "user"),
     @JsonSubTypes.Type(value = TimelineEntry.Agent.class, name = "agent"),
+    @JsonSubTypes.Type(value = TimelineEntry.AgentPicture.class, name = "picture"),
     @JsonSubTypes.Type(value = TimelineEntry.Tool.class, name = "tool"),
     @JsonSubTypes.Type(value = TimelineEntry.Approval.class, name = "approval"),
     @JsonSubTypes.Type(value = TimelineEntry.Note.class, name = "note"),
@@ -43,7 +45,7 @@ public sealed interface TimelineEntry {
         }
     }
 
-    /** A picture of a message of the owner; its size is in pixels, as it is shown. */
+    /** A picture of a message of the owner or of an answer; its size is in pixels, as it is shown. */
     record Picture(String id, String type, int width, int height) {
         public Picture {
             Objects.requireNonNull(id, "id");
@@ -52,21 +54,87 @@ public sealed interface TimelineEntry {
     }
 
     /** A text segment of an answer, or the part of it that fits a page ({@code SES-17}); {@code end} is null while under way. */
-    record Agent(String messageId, String text, End end, Instant at) implements TimelineEntry {
+    record Agent(
+            String messageId,
+            String text,
+            End end,
+            Instant at,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<AnswerPicture> pictures)
+            implements TimelineEntry {
         public Agent {
             Objects.requireNonNull(messageId, "messageId");
             Objects.requireNonNull(text, "text");
             Objects.requireNonNull(at, "at");
+            // Neither a segment without pictures names them, nor a line written before there were any.
+            pictures = pictures == null ? List.of() : List.copyOf(pictures);
         }
 
+        /** A segment without pictures. */
+        public Agent(String messageId, String text, End end, Instant at) {
+            this(messageId, text, end, at, List.of());
+        }
+
+        /** A part of the segment with this text and no pictures. */
         Agent withText(String part) {
             return new Agent(messageId, part, end, at);
         }
 
-        /** The longest the entry gets, whenever and however it ends, apart from its text. */
-        Agent withoutText() {
+        /** A part of the segment with these pictures and no text. */
+        Agent withPictures(List<AnswerPicture> part) {
+            return new Agent(messageId, "", end, at, part);
+        }
+
+        /** The longest the entry gets, whenever and however it ends, apart from its text and pictures. */
+        Agent withoutContent() {
             return new Agent(messageId, "", End.INTERRUPTED, Instant.ofEpochSecond(0, 1));
         }
+    }
+
+    /**
+     * What became of the image {@code place}, from 1, of a text segment ({@code PIC-27}); {@code source} is its
+     * destination as it is written. Exactly one of the others is not null: {@code shown} is true when the image names a
+     * picture the adapter has reported.
+     */
+    record AnswerPicture(
+            int place,
+            String source,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Picture picture,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PictureProblem problem,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean shown) {
+        public AnswerPicture {
+            Objects.requireNonNull(source, "source");
+            if (Stream.of(picture, problem, shown).filter(Objects::nonNull).count() != 1) {
+                throw new IllegalArgumentException("An image has a picture, a problem or is shown already");
+            }
+        }
+    }
+
+    /** A picture the adapter reported ({@code PIC-26}), or the problem it is not shown for; the other one is null. */
+    record AgentPicture(
+            String messageId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Picture picture,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PictureProblem problem)
+            implements TimelineEntry {
+        public AgentPicture {
+            Objects.requireNonNull(messageId, "messageId");
+            if ((picture == null) == (problem == null)) {
+                throw new IllegalArgumentException("A picture is there or has a problem");
+            }
+        }
+    }
+
+    /** Why a picture of an answer is not shown ({@code PIC-24}). */
+    enum PictureProblem {
+        @JsonProperty("too_many")
+        TOO_MANY,
+        @JsonProperty("missing")
+        MISSING,
+        @JsonProperty("unsupported")
+        UNSUPPORTED,
+        @JsonProperty("too_large")
+        TOO_LARGE,
+        @JsonProperty("no_space")
+        NO_SPACE
     }
 
     /** A tool call with its last status ({@code MSG-15}). */

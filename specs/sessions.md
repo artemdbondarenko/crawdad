@@ -601,4 +601,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-16`, `SES-17` | The timeline holds nothing about the pictures of an answer. | #306 |
+| `SES-16` | Nothing is written to the timeline about the pictures of an answer. | #306 |

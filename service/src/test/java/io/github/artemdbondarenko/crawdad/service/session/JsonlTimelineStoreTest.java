@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Agent;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.AgentPicture;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.AnswerPicture;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Approval;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.End;
@@ -14,6 +16,7 @@ import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Option;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Tool;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Picture;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.PictureProblem;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.User;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.TimelineFullException;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.TimelinePage;
@@ -35,6 +38,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -107,6 +111,12 @@ class JsonlTimelineStoreTest {
                         null),
                 new Agent("m1", "You said: hello", End.END, AT),
                 new Agent("m2", "half", null, AT),
+                new Agent("m2", "![a](a.png) ![b](b.png) ![c](c.png)", End.END, AT, List.of(
+                        new AnswerPicture(1, "a.png", PICTURE, null, null),
+                        new AnswerPicture(2, "b.png", null, PictureProblem.TOO_LARGE, null),
+                        new AnswerPicture(3, "c.png", null, null, true))),
+                new AgentPicture("m2", PICTURE, null),
+                new AgentPicture("m2", null, PictureProblem.NO_SPACE),
                 new Note(NoteKind.INTERRUPTED, AT),
                 new Note(NoteKind.NO_CLIENT, AT),
                 new Note(NoteKind.DEVICE_REVOKED, AT),
@@ -244,6 +254,112 @@ class JsonlTimelineStoreTest {
             assertThat(part.end()).isEqualTo(End.END);
         });
         assertThat(parts.stream().map(Agent::text).collect(Collectors.joining())).isEqualTo(text.toString());
+    }
+
+    /** An answer with so many pictures and words. */
+    private static Agent withPictures(int images, int words) {
+        List<AnswerPicture> pictures = IntStream.rangeClosed(1, images).mapToObj(place -> place % 2 == 0
+                ? new AnswerPicture(place, "/tmp/" + place + ".png", null, PictureProblem.MISSING, null)
+                : new AnswerPicture(place, "/tmp/" + place + ".png", PICTURE, null, null)).toList();
+        return new Agent("m1", "word \"n\" ".repeat(words), null, AT, pictures);
+    }
+
+    private static String text(List<TimelineEntry> parts) {
+        return parts.stream().map(part -> ((Agent) part).text()).collect(Collectors.joining());
+    }
+
+    private static List<AnswerPicture> pictures(List<TimelineEntry> parts) {
+        return parts.stream().flatMap(part -> ((Agent) part).pictures().stream()).toList();
+    }
+
+    @Test
+    @Tag("SES-17")
+    @Tag("PIC-27")
+    void thePicturesOfAnAnswerInPartsAreAllThereInTheirOrder() throws IOException {
+        Agent answer = withPictures(20, 1000);
+        store.append(CHAT, answer);
+
+        for (int size = 400; size < 1000; size += 7) {
+            List<TimelineEntry> all = new ArrayList<>();
+            String before = null;
+            do {
+                TimelinePage page = store.page(CHAT, before, size);
+                assertThat(JSON.writeValueAsBytes(page.entries()).length).isLessThanOrEqualTo(size);
+                all.addAll(0, page.entries());
+                before = page.before();
+            } while (before != null);
+
+            assertThat(text(all)).isEqualTo(answer.text());
+            assertThat(pictures(all)).isEqualTo(answer.pictures());
+        }
+    }
+
+    @Test
+    @Tag("SES-17")
+    @Tag("PIC-27")
+    void nothingIsLostWhenPicturesAndTextComeBetweenTwoPages() throws IOException {
+        Agent sooner = withPictures(6, 300);
+        Agent later = withPictures(20, 400);
+        int size = 700;
+
+        TimelinePage last = store.page(CHAT, List.of(sooner), null, size);
+        // What comes after the first page reaches the client as messages.
+        String told = later.text().substring(sooner.text().length());
+        List<TimelineEntry> all = new ArrayList<>(last.entries());
+        for (String before = last.before(); before != null; ) {
+            TimelinePage page = store.page(CHAT, List.of(later), before, size);
+            all.addAll(0, page.entries());
+            before = page.before();
+        }
+
+        assertThat(text(all) + told).isEqualTo(later.text());
+        assertThat(pictures(all)).isEqualTo(later.pictures());
+    }
+
+    /** A client may still have such a cursor after an update of the service. */
+    @Test
+    @Tag("SES-17")
+    void aCursorFromBeforeThereWerePicturesStillNamesItsPartOfTheText() throws IOException {
+        Agent answer = withPictures(0, 300);
+        store.append(CHAT, answer);
+
+        TimelinePage last = store.page(CHAT, null, 700);
+        String rest = "";
+        for (String before = "0:2"; before != null; ) {
+            TimelinePage page = store.page(CHAT, before, 700);
+            rest = text(page.entries()) + rest;
+            before = page.before();
+        }
+
+        assertThat(last.before()).matches("0:[0-9]");
+        assertThat(rest).isNotEmpty().isEqualTo(answer.text().substring(0, rest.length()));
+        assertThat(text(store.page(CHAT, "0:1", 700).entries()).length()).isBetween(1, rest.length() - 1);
+    }
+
+    @Test
+    @Tag("SES-17")
+    void aPictureTooLongForAnyPageIsLeftOutWithAWarning() throws IOException {
+        AnswerPicture tooLong = new AnswerPicture(1, "x".repeat(500), null, PictureProblem.MISSING, null);
+        AnswerPicture fits = new AnswerPicture(2, "b.png", null, PictureProblem.MISSING, null);
+        store.append(CHAT, new Agent("m1", "text", End.END, AT, List.of(tooLong, fits)));
+
+        List<TimelineEntry> entries = store.page(CHAT, null, 400).entries();
+
+        assertThat(pictures(entries)).containsExactly(fits);
+        assertThat(text(entries)).isEqualTo("text");
+        assertThat(records).singleElement().satisfies(record -> assertThat(record.getMessage())
+                .isEqualTo("The timeline of chat " + CHAT + " has 1 entries too long for a page; they are left out"));
+    }
+
+    @Test
+    void whatBecameOfAPictureIsOneThing() {
+        assertThatThrownBy(() -> new AnswerPicture(1, "a.png", null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AnswerPicture(1, "a.png", PICTURE, PictureProblem.MISSING, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AgentPicture("m1", null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AgentPicture("m1", PICTURE, PictureProblem.MISSING))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

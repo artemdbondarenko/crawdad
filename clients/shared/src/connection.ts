@@ -1327,8 +1327,8 @@ export class ServiceConnection {
   /** Puts the last page, read anew, under the older entries that are shown already; without a gap only. */
   private lastPage(page: SessionHistoryPage): void {
     const first = page.entries[0];
-    // Equal phrases can occur even in a single answer. Only a unique boundary is safe.
-    const key = first && first.entry !== "agent" && entryKey(first);
+    // Equal phrases and pictures can occur even in a single answer. Only a unique boundary is safe.
+    const key = first && first.entry !== "agent" && first.entry !== "picture" && entryKey(first);
     const index = key ? this.chat.timeline.findIndex((entry) => entryKey(entry) === key) : -1;
     const repeated =
       index > 0 && this.chat.timeline.findLastIndex((entry) => entryKey(entry) === key) !== index;

@@ -62,6 +62,8 @@ class ProtocolConformanceTest {
 
     private static final String AT = "2026-12-12T10:00:00Z";
 
+    private static final Picture PICTURE = new Picture("8f1c0a7be2d94c35a6107f3e5b2c9de2", "image/png", 1280, 800);
+
     /** One instance of every message record. */
     private static final List<ProtocolMessage> SAMPLES = List.of(
             new UserMessage("s1", "hello", "ask"),
@@ -81,6 +83,17 @@ class ProtocolConformanceTest {
             new AgentMessageStopped("s1", "m1"),
             new AgentTool("s1", "m1", "t1", "execute", "echo hello", "running"),
             new AgentTool("s1", "m1", "t1", "switch_mode", "", "declined"),
+            new ProtocolMessage.AgentPicture("s1", "m1", 1, "/tmp/a.png", PICTURE, null, null),
+            new ProtocolMessage.AgentPicture("s1", "m1", 2, "b.png", null, "too_large", null),
+            new ProtocolMessage.AgentPicture("s1", "m1", 3, "c.png", null, null, true),
+            new ProtocolMessage.AgentPicture("s1", "m1", null, null, PICTURE, null, null),
+            new SessionHistoryPage("s1", List.of(
+                    new TimelineEntry.Agent("m1", "![a](a.png)", "end", AT, List.of(
+                            new ProtocolMessage.AnswerPicture(1, "a.png", PICTURE, null, null),
+                            new ProtocolMessage.AnswerPicture(2, "b.png", null, "missing", null),
+                            new ProtocolMessage.AnswerPicture(3, "c.png", null, null, true))),
+                    new TimelineEntry.AgentPicture("m1", PICTURE, null),
+                    new TimelineEntry.AgentPicture("m1", null, "no_space")), null),
             new AgentApprovalRequest("s1", "m1", "r1", "t1", "execute", "Run echo hello", "echo hello",
                     List.of(new ApprovalOption("allow", "Allow", "allow_once"),
                             new ApprovalOption("always", "Allow for this session", "allow_always"),

@@ -56,6 +56,10 @@ public final class JsonlTimelineStore implements TimelineStore {
     /** How long the text of a draft may wait to be forced to the disk. */
     private static final long FORCE_NANOS = 1_000_000_000L;
     private static final Pattern CURSOR = Pattern.compile("([0-9]{1,9}):([0-9]{1,9})");
+    /** The number of the first part with pictures; those with text have the numbers from 0. */
+    private static final int FIRST_PICTURES_PART = 1_000_000;
+    /** What a list of pictures adds to an entry, apart from the pictures. */
+    private static final int PICTURES_BYTES = ",\"pictures\":[]".length();
     private static final FileAttribute<Set<PosixFilePermission>> OWNER_FILE =
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -70,7 +74,12 @@ public final class JsonlTimelineStore implements TimelineStore {
         }
 
         boolean before(int otherLine, int otherPart) {
-            return line < otherLine || line == otherLine && part < otherPart;
+            return line < otherLine || line == otherLine && position(part) < position(otherPart);
+        }
+
+        /** The parts with pictures come before those with text. */
+        private static int position(int part) {
+            return part >= FIRST_PICTURES_PART ? part - FIRST_PICTURES_PART : FIRST_PICTURES_PART + part;
         }
     }
 
@@ -224,11 +233,12 @@ public final class JsonlTimelineStore implements TimelineStore {
             }
             int bytes = size(entry);
             // An answer is measured as if it had ended already, so that its parts stay the same once it does.
-            int around = entry instanceof TimelineEntry.Agent agent ? size(agent.withoutText()) : 0;
+            int around = entry instanceof TimelineEntry.Agent agent ? size(agent.withoutContent()) : 0;
             int kept = entry instanceof TimelineEntry.Agent agent ? bytes - size(agent.withText("")) + around : bytes;
             if (kept + 2 <= maxBytes) {
                 pieces.add(new Piece(line, 0, entry, bytes));
             } else if (entry instanceof TimelineEntry.Agent agent && around + 2 < maxBytes) {
+                tooLong += addPictures(pieces, line, agent, maxBytes - 2);
                 int part = 0;
                 for (String text : JsonText.parts(agent.text(), maxBytes - 2 - around)) {
                     TimelineEntry.Agent piece = agent.withText(text);
@@ -249,8 +259,42 @@ public final class JsonlTimelineStore implements TimelineStore {
         return pieces;
     }
 
-    private static int size(TimelineEntry entry) {
-        return JSON.writeValueAsBytes(entry).length;
+    /**
+     * The pictures of an answer in parts before those of its text. Neither moves the other: a picture that comes while
+     * a client reads the pages, or more text, changes no part before a cursor the client has. For that, new
+     * pictures have to be added at the end of the list. Returns how many pictures fit no page.
+     */
+    private static int addPictures(List<Piece> pieces, int line, TimelineEntry.Agent agent, int room) {
+        List<TimelineEntry.Agent> parts = new ArrayList<>();
+        List<TimelineEntry.AnswerPicture> pictures = new ArrayList<>();
+        int around = size(agent.withoutContent()) + PICTURES_BYTES;
+        int used = around;
+        int tooLong = 0;
+        for (TimelineEntry.AnswerPicture picture : agent.pictures()) {
+            int bytes = size(picture);
+            if (around + bytes > room) {
+                tooLong++;
+                continue;
+            }
+            if (!pictures.isEmpty() && used + 1 + bytes > room) {
+                parts.add(agent.withPictures(pictures));
+                pictures.clear();
+                used = around;
+            }
+            used += bytes + (pictures.isEmpty() ? 0 : 1);
+            pictures.add(picture);
+        }
+        if (!pictures.isEmpty()) {
+            parts.add(agent.withPictures(pictures));
+        }
+        for (int part = 0; part < parts.size(); part++) {
+            pieces.add(new Piece(line, FIRST_PICTURES_PART + part, parts.get(part), size(parts.get(part))));
+        }
+        return tooLong;
+    }
+
+    private static int size(Object value) {
+        return JSON.writeValueAsBytes(value).length;
     }
 
     @Override

@@ -36,6 +36,7 @@
     { "$ref": "#/$defs/AgentMessageEnd" },
     { "$ref": "#/$defs/AgentMessageStopped" },
     { "$ref": "#/$defs/AgentTool" },
+    { "$ref": "#/$defs/AgentPicture" },
     { "$ref": "#/$defs/AgentApprovalRequest" },
     { "$ref": "#/$defs/AgentApprovalClosed" },
     { "$ref": "#/$defs/PairingRequest" },
@@ -168,6 +169,7 @@
       "oneOf": [
         { "$ref": "#/$defs/UserEntry" },
         { "$ref": "#/$defs/AgentEntry" },
+        { "$ref": "#/$defs/PictureEntry" },
         { "$ref": "#/$defs/ToolEntry" },
         { "$ref": "#/$defs/ApprovalEntry" },
         { "$ref": "#/$defs/NoteEntry" },
@@ -175,12 +177,12 @@
       ]
     },
     "PictureId": {
-      "description": "The id of a picture, chosen at random by the client that sent it.",
+      "description": "The id of a picture, chosen at random by the client that sent it or, for a picture of an answer, by the service.",
       "type": "string",
       "pattern": "^[0-9a-f]{32}$"
     },
     "Picture": {
-      "description": "A picture of a message of the owner; width and height are its size in pixels as it is shown.",
+      "description": "A picture of a message of the owner or of an answer; width and height are its size in pixels as it is shown.",
       "type": "object",
       "properties": {
         "id": { "$ref": "#/$defs/PictureId" },
@@ -206,15 +208,55 @@
       "else": { "properties": { "text": { "minLength": 1 }, "unseen": false } },
       "additionalProperties": false
     },
+    "PictureProblem": {
+      "description": "Why a picture of an answer is not shown.",
+      "enum": ["too_many", "missing", "unsupported", "too_large", "no_space"]
+    },
+    "AnswerPicture": {
+      "description": "What became of an image in a text segment of an answer: place is its number among the images of the whole segment, source its destination as it is written, and exactly one of picture, problem and shown says the rest.",
+      "type": "object",
+      "properties": {
+        "place": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "picture": { "$ref": "#/$defs/Picture" },
+        "problem": { "$ref": "#/$defs/PictureProblem" },
+        "shown": { "const": true }
+      },
+      "required": ["place", "source"],
+      "if": { "required": ["picture"] },
+      "then": { "not": { "anyOf": [{ "required": ["problem"] }, { "required": ["shown"] }] } },
+      "else": {
+        "if": { "required": ["problem"] },
+        "then": { "not": { "required": ["shown"] } },
+        "else": { "required": ["shown"] }
+      },
+      "additionalProperties": false
+    },
+    "PictureEntry": {
+      "description": "A picture that the adapter reported, or why it is not shown.",
+      "type": "object",
+      "properties": {
+        "entry": { "const": "picture" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "picture": { "$ref": "#/$defs/Picture" },
+        "problem": { "$ref": "#/$defs/PictureProblem" }
+      },
+      "required": ["entry", "message_id"],
+      "if": { "required": ["picture"] },
+      "then": { "not": { "required": ["problem"] } },
+      "else": { "required": ["problem"] },
+      "additionalProperties": false
+    },
     "AgentEntry": {
-      "description": "An answer, or the next part of one too long for a page alone; end is null while the answer is under way.",
+      "description": "A text segment of an answer, or a part of one too long for a page alone; end is null while the answer is under way, and pictures says what became of images of the segment.",
       "type": "object",
       "properties": {
         "entry": { "const": "agent" },
         "message_id": { "$ref": "#/$defs/MessageId" },
         "text": { "type": "string" },
         "end": { "enum": ["end", "stopped", "failed", "interrupted", null] },
-        "at": { "$ref": "#/$defs/Time" }
+        "at": { "$ref": "#/$defs/Time" },
+        "pictures": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/AnswerPicture" } }
       },
       "required": ["entry", "message_id", "text", "end", "at"],
       "additionalProperties": false
@@ -868,6 +910,41 @@
       "required": ["type", "session_id", "message_id"],
       "additionalProperties": false,
       "examples": [{ "type": "agent.message.stopped", "session_id": "3f2b9c1e", "message_id": "m2" }]
+    },
+    "AgentPicture": {
+      "description": "Service to client, inside an answer: what became of one of its pictures. place, its number among the images of the answer, and source are there for an image of the text and absent for a picture the adapter reported; exactly one of picture, problem and shown says the rest, and shown, only with a place, that the image names a picture the adapter has reported.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "agent.picture" },
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "message_id": { "$ref": "#/$defs/MessageId" },
+        "place": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "picture": { "$ref": "#/$defs/Picture" },
+        "problem": { "$ref": "#/$defs/PictureProblem" },
+        "shown": { "const": true }
+      },
+      "required": ["type", "session_id", "message_id"],
+      "if": { "required": ["picture"] },
+      "then": { "not": { "anyOf": [{ "required": ["problem"] }, { "required": ["shown"] }] } },
+      "else": {
+        "if": { "required": ["problem"] },
+        "then": { "not": { "required": ["shown"] } },
+        "else": { "required": ["shown", "place"] }
+      },
+      "dependentRequired": { "place": ["source"], "source": ["place"] },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "agent.picture",
+          "session_id": "3f2b9c1e",
+          "message_id": "m1",
+          "place": 1,
+          "source": "/tmp/shot.png",
+          "picture": { "id": "8f1c0a7be2d94c35a6107f3e5b2c9de2", "type": "image/png", "width": 1280, "height": 800 }
+        },
+        { "type": "agent.picture", "session_id": "3f2b9c1e", "message_id": "m1", "problem": "no_space" }
+      ]
     },
     "AgentTool": {
       "description": "Service to client, inside an answer: a tool call of the agent starts or changes its status.",
