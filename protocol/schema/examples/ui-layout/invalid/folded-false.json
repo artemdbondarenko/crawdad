@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "files",
+            "column": "changes",
+            "widgets": [],
+            "folded": false
+          }
+        ]
+      }
+    }
+  ]
+}

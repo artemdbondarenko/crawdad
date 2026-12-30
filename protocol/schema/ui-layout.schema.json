@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Crawdad layout format 1",
-  "description": "layout.json of a UI package (specs/client-ui.md, LAYOUT-2). It holds only names: no markup, no address and no style. A reader also refuses what this schema cannot express (LAYOUT-3): the same widget twice in one variant and sub-screen, more than 4 levels of regions, more than 64 regions and slots in the whole file, and media in the last variant.",
+  "description": "layout.json of a UI package (specs/client-ui.md, LAYOUT-2). It holds only names: no markup, no address and no style. A reader also refuses what this schema cannot express (LAYOUT-3): the same widget twice in one variant and sub-screen, more than 4 levels of regions, more than 64 regions and slots in the whole file, media in the last variant, the same column twice in one variant, and one_of with a column the variant does not have.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "variants"],
@@ -25,6 +25,10 @@
       "description": "A widget the client has (PAGE-2).",
       "enum": ["title", "status", "new-chat", "pairing", "conversation", "mode", "composer", "chat-list", "chat-name", "pairing-request"]
     },
+    "ColumnId": {
+      "description": "A part of the page that folds (LAYOUT-7).",
+      "enum": ["chats", "chat", "changes", "file"]
+    },
     "Widgets": {
       "type": "array",
       "items": { "$ref": "#/$defs/WidgetId" }
@@ -35,6 +39,14 @@
       "required": ["root"],
       "properties": {
         "media": { "description": "A media query; absent in the last variant.", "type": "string" },
+        "one_of": {
+          "description": "The columns of which one is unfolded at a time (LAYOUT-8).",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/ColumnId" }
+        },
         "root": { "$ref": "#/$defs/Region" }
       }
     },
@@ -54,10 +66,13 @@
       "required": ["slot"],
       "properties": {
         "slot": { "$ref": "#/$defs/Name" },
+        "column": { "$ref": "#/$defs/ColumnId" },
+        "folded": { "description": "The column is folded at first.", "const": true },
         "widgets": { "$ref": "#/$defs/Widgets" },
         "regions": { "type": "array", "items": { "$ref": "#/$defs/Region" } },
         "screens": { "$ref": "#/$defs/Screens" }
       },
+      "dependentRequired": { "folded": ["column"] },
       "oneOf": [
         { "required": ["widgets"] },
         { "required": ["regions"] },

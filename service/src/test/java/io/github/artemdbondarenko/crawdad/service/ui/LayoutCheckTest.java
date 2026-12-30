@@ -33,7 +33,7 @@ class LayoutCheckTest {
     private static final Set<String> BEYOND_THE_SCHEMA = Set.of("duplicate-key.json", "five-levels.json",
             "sixty-five-nodes.json", "sixty-five-nodes-across-variants.json", "last-variant-with-media.json",
             "same-widget-twice.json", "same-widget-in-slot-and-screen.json", "same-widget-twice-in-a-screen.json",
-            "same-widget-in-two-screen-slots.json");
+            "same-widget-in-two-screen-slots.json", "same-column-twice.json", "one-of-missing-column.json");
     /** Not one JSON value: the schema is not asked about them. */
     private static final Set<String> NOT_JSON = Set.of("not-json.json", "trailing-tokens.json");
 
@@ -110,6 +110,14 @@ class LayoutCheckTest {
         assertThat(problemOf("same-widget-in-slot-and-screen"))
                 .contains("variants[0] places a widget twice on the sub-screen chat");
         assertThat(problemOf("same-widget-twice")).contains("variants[0] places a widget twice");
+        assertThat(problemOf("same-column-twice")).contains(
+                "variants[0].root.slots[1].regions[0].slots[0].column is in the variant twice");
+        assertThat(problemOf("folded-without-column")).contains(
+                "variants[0].root.slots[0].folded is not true in a slot with a column");
+        assertThat(problemOf("one-of-missing-column")).contains(
+                "variants[0].one_of[1] is a column the variant does not have");
+        assertThat(problemOf("one-of-one-column")).contains(
+                "variants[0].one_of is not a list of 2 to 4 different columns");
     }
 
     private static Optional<String> problemOf(String fixture) throws IOException {

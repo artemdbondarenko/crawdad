@@ -276,6 +276,53 @@ describe("following the answer", () => {
     }
   });
 
+  it("LAYOUT-9, UI-38: hidden, it forgets neither the place of the owner nor a chat chosen meanwhile", () => {
+    let resize = (): void => {};
+    class FakeObserver {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe(): void {}
+      disconnect(): void {}
+    }
+    Object.assign(window, { ResizeObserver: FakeObserver });
+    try {
+      mount();
+      const around = main.closest("[data-slot]") as HTMLElement;
+      /** Hidden, it has no height; shown again, it is where the page puts it back. */
+      const hide = (hidden: boolean, place = 0, height = 1000): void => {
+        around.hidden = hidden;
+        room = hidden ? 0 : 500;
+        content = next = hidden ? 0 : height;
+        main.scrollTop = place;
+        resize();
+      };
+      show(1000, user("a"), agent("1"));
+      main.scrollTop = 100;
+      show(1000, user("a"), agent("1 2"));
+      hide(true);
+      show(0, user("a"), agent("1 2 3"));
+      hide(false, 100);
+      expect(main.scrollTop).toBe(100);
+
+      main.scrollTop = 500;
+      show(1000, user("a"), agent("1 2 3 4"));
+      hide(true);
+      show(0, user("a"), agent("1 2 3 4 5"));
+      // Where the end was then; what came since is below it.
+      hide(false, 500, 1200);
+      expect(main.scrollTop).toBe(700);
+
+      hide(true);
+      connection.change({ visit: 1, entries: [] });
+      show(0, user("b"), agent("1"));
+      hide(false, 100);
+      expect(main.scrollTop).toBe(500);
+    } finally {
+      delete (window as Partial<Window & typeof globalThis>).ResizeObserver;
+    }
+  });
+
   it("UI-22, UI-38: in a chat that is chosen, an open request stays shown from its beginning", () => {
     const proto = Element.prototype as Partial<Element>;
     proto.scrollIntoView = () => {

@@ -299,7 +299,7 @@ Covers: `PAGE-3`.
   | `data-free` | the label or the button of a mode | present for a free mode |
   | `data-role="mode-confirm"`, `"mode-confirm-title"`, `"mode-warnings"`, `"mode-confirm-yes"`, `"mode-confirm-no"` | the warning before a free mode (`UI-29`) and its parts | — |
   | `data-column`, `data-folded` | a slot that is a column (`LAYOUT-7`) | `chats`, `chat`, `changes`, `file`; present while it is folded |
-  | `data-role="column-head"`, `"column-title"`, `"column-fold"` | the line above a column, its title, the button that folds it | — |
+  | `data-role="column-head"`, `"column-title"`, `"column-fold"`, `"column-body"` | the line above a column, its title, the button that folds it, what the column holds | — |
   | `data-role="column-strip"`, `"column-sign"`, `"column-count"` | the strip of a folded column, the sign that something waits, the number of changed files | — |
   | `data-role="changes"`, `"change"`, `data-changes-state` | the files, the code of one | the state of [`CHG-1`](changes.md) |
   | `data-role="changes-back"`, `"changes-waiting"` | the way back to the chat where there are no columns, the line that the chat waits for an answer | — |
@@ -498,4 +498,4 @@ A variant with columns, as the one of `default` for a window of medium width; th
 |---|---|---|
 | `STYLE-4`, `STYLE-5` | The client shows no pictures of an answer. | #306 |
 | `STYLE-4`, for the hooks of subchats (`subchats`, `subchats-toggle`, `subchats-mark`, `main-chat`, `subchat-line`, the action `subchat`) | The client has no subchats. | #266 |
-| `PAGE-2`, `LAYOUT-3`, `LAYOUT-7`–`LAYOUT-10`, `STYLE-4`, `UIPKG-9` | There are no columns and no changed files: the layout refuses `column`, `folded` and `one_of`, and the list of chats is always in sight. | #209 |
+| `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | A layout may have columns that fold, but `default` has none yet, their strips carry no sign and no number, and there are no widgets for the changed files. | #209 |
