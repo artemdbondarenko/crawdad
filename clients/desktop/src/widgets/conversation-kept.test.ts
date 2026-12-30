@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatRegistry,
   textsOf,
@@ -500,6 +500,72 @@ describe("S-UI-11: ordered answer segments", () => {
     expect(one("li").textContent).toMatch(/aNotice.*Ask.*bDetails/s);
     show(agent("m", "ab", { items, complete: true }));
     expect(one("[data-intermediate]").textContent).toBe("a");
+  });
+
+  it("PIC-28, MD-22, UI-49: a picture takes the place of its image and is not loaded again as the answer grows", () => {
+    const image = "Here it is:\n![Login page](/tmp/shot.png)";
+    const picture = { address: "/pictures/s1/p1", width: 40, height: 30 };
+    const pictures = [{ place: 1, source: "/tmp/shot.png", picture }];
+    show(agent("m", image));
+    expect(all("img")).toHaveLength(0);
+    expect(one("li").textContent).toContain("![Login page](/tmp/shot.png)");
+
+    show(agent("m", image, { pictures }));
+    const shown = one("img");
+    expect(shown.getAttribute("src")).toBe("/pictures/s1/p1");
+    expect(one("li").textContent).not.toContain("shot.png");
+    const button = one('[data-role="picture"]');
+    button.focus();
+    const requests = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+    show(agent("m", `${image}\nThe button`, { pictures }));
+    show(agent("m", `${image}\nThe button is right.\n\nMore`, { pictures, complete: true }));
+
+    expect(one("img")).toBe(shown);
+    expect(document.activeElement).toBe(button);
+    expect(requests).not.toHaveBeenCalled();
+    requests.mockRestore();
+    expect(one("li").textContent).toContain("The button is right.");
+  });
+
+  it("UI-49: a picture in an emphasis keeps the focus as the answer grows", () => {
+    const picture = { address: "/pictures/s1/p1", width: 40, height: 30 };
+    const pictures = [{ place: 1, source: "/a.png", picture }];
+    show(agent("m", "**![a](/a.png)** The", { pictures }));
+    const button = one('[data-role="picture"]');
+    button.focus();
+    show(agent("m", "**![a](/a.png)** The button", { pictures }));
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("PIC-28: a reason stands under the image, or alone for a picture without a place", () => {
+    show(
+      agent("m", "![a](/a.png)", {
+        items: [
+          { kind: "picture", problem: "no_space" },
+          { kind: "picture", picture: { address: "/pictures/s1/p2", width: 40, height: 30 } },
+        ],
+        pictures: [{ place: 1, source: "/a.png", problem: "missing" }],
+      }),
+    );
+
+    expect(all('[data-role="picture-problem"]').map((line) => line.textContent)).toEqual([
+      "Picture not shown: there is no more space for pictures of the agent",
+      "Picture not shown: the file is not found or cannot be read",
+    ]);
+    expect(one("p").textContent).toMatch(/^!\[a\]\(\/a\.png\)Picture not shown/);
+    one("img").dispatchEvent(new Event("error"));
+    expect(one('[data-role="picture"]').getAttribute("aria-label")).toBe("Picture");
+  });
+
+  it("MD-22: an image without a description that is shown already is the word of the page", () => {
+    show(agent("m", "![](/a.png)", { pictures: [{ place: 1, source: "/a.png", shown: true }] }));
+    expect(one("p").innerHTML).toBe('<span lang="en">Picture</span>');
+  });
+
+  it("MD-22: an image in a text of the owner stays text", () => {
+    show(user("![a](/pictures/s1/p1)"));
+    expect(all("img")).toHaveLength(0);
+    expect(one("li").textContent).toContain("![a](/pictures/s1/p1)");
   });
 
   it("MD-15: counts the text of every segment together", () => {

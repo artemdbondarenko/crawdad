@@ -1,9 +1,11 @@
 import { ChatRegistry, type CompareTitles } from "./chats";
-import { isTooLong } from "./markdown";
+import { isTooLong, type PictureOutcome, type PictureOutcomes } from "./markdown";
+import { pictureMarks } from "./picture-marks";
 import { sendPicture, type MessagePicture, type PictureFailure } from "./pictures";
 import { randomId } from "./random-id";
 import type {
   AgentApprovalRequest,
+  AgentPicture,
   AgentTool,
   ApprovalAnswer,
   ApprovalOption,
@@ -17,6 +19,8 @@ import type {
   NoteEntry,
   PairingAnswer,
   PairingClosed,
+  Picture,
+  PictureProblem,
   ServiceReady,
   SessionArchiveSet,
   SessionClose,
@@ -139,8 +143,13 @@ export interface RequestItem {
   chosenOptionId?: string;
 }
 
+/** A picture that the adapter reported, or why it is not shown: it has no place in the text (`PIC-28`). */
+export type PictureItem = { kind: "picture" } & (
+  { picture: ShownPicture; problem?: undefined } | { problem: PictureProblem; picture?: undefined }
+);
+
 /** What an answer holds besides its text, in the order it arrived. */
-export type AnswerItem = (ToolCallItem | RequestItem | ModeNotice) & {
+export type AnswerItem = (ToolCallItem | RequestItem | PictureItem | ModeNotice) & {
   /** Position in the answer text at first appearance. Absent before any text. */
   offset?: number;
 };
@@ -164,6 +173,8 @@ export type ConversationEntry =
       id: string;
       text: string;
       items: AnswerItem[];
+      /** What the service said of the images of the text; of the same one it may have said it twice. */
+      pictures?: PlacedOutcome[];
       complete: boolean;
       interrupted?: true;
       stopped?: true;
@@ -177,7 +188,14 @@ export type ConversationEntry =
   | { kind: "notice"; notice: NoteEntry["note"] | "elsewhere" | "deleted" }
   | ModeNotice;
 
-/** A picture of a message of the owner: where it is on the service, and its size in pixels (`PIC-7`). */
+/** What the service said of an image, and which one it is. */
+export interface PlacedOutcome extends PictureOutcome {
+  readonly place: number;
+  /** The text segment that `place` is counted in: how many items come before it. Without it, the whole answer. */
+  readonly segment?: number;
+}
+
+/** A picture of a message of the owner or of an answer: where it is on the service, and its size (`PIC-7`). */
 export interface ShownPicture {
   /** Absent while the message is on its way: the chat has the picture once the service has taken the message. */
   address?: string;
@@ -223,28 +241,45 @@ function addItem(answer: AgentEntry, item: AnswerItem): void {
   answer.items.push(item);
 }
 
-type Segment = { kind: "text"; text: string; intermediate: boolean };
+type Segment = { kind: "text"; text: string; intermediate: boolean; pictures?: PictureOutcomes };
 
 /** Text deltas are contiguous until the first appearance of another item (UI-3). */
 export function answerParts(answer: AgentEntry): (AnswerItem | Segment)[] {
   const parts: (AnswerItem | Segment)[] = [];
   let start = 0;
+  let images = 0;
   let last: Segment | undefined;
-  const action = answer.items.findLastIndex((item) => item.kind !== "notice");
-  const segment = (end: number, intermediate: boolean) => {
+  const action = answer.items.findLastIndex(({ kind }) => kind === "tool" || kind === "request");
+  const segment = (index: number, end: number, intermediate: boolean) => {
     const text = answer.text.slice(start, end);
+    const pictures = answer.pictures && outcomesOf(answer.pictures, index, images);
+    if (pictures) images += pictureMarks(text).length;
     start = end;
     if (!text.trim()) return;
-    last = { kind: "text", text, intermediate };
+    last = { kind: "text", text, intermediate, ...(pictures && { pictures }) };
     parts.push(last);
   };
   answer.items.forEach((item, index) => {
-    segment(item.offset ?? 0, index <= action);
+    segment(index, item.offset ?? 0, index <= action);
     parts.push(item);
   });
-  segment(answer.text.length, false);
+  segment(answer.items.length, answer.text.length, false);
   if (last && (answer.complete || answer.interrupted)) last.intermediate = false;
   return parts;
+}
+
+/** What was said of the images of the segment `index`, after `before` images of the answer. */
+function outcomesOf(
+  placed: readonly PlacedOutcome[],
+  index: number,
+  before: number,
+): PictureOutcomes {
+  const outcomes: Record<number, PictureOutcome> = {};
+  for (const { place, segment, ...outcome } of placed) {
+    if (segment === undefined) outcomes[place - before] = outcome;
+    else if (segment === index) outcomes[place] = outcome;
+  }
+  return outcomes;
 }
 
 /** The modes of the agent and the one of the chat (`UI-27`, `UI-28`). */
@@ -1052,6 +1087,9 @@ export class ServiceConnection {
       case "agent.tool":
         this.tool(message);
         break;
+      case "agent.picture":
+        this.picture(message);
+        break;
       case "agent.approval.request":
         this.requested(message);
         break;
@@ -1538,6 +1576,17 @@ export class ServiceConnection {
     else addItem(entry, { kind: "tool", toolId: message.tool_id, ...update });
   }
 
+  /** What became of an image of the text, or a picture that stands on its own (`PIC-27`). */
+  private picture(message: AgentPicture): void {
+    const { session_id: sessionId, place, source } = message;
+    const entry = this.agentEntry(message.message_id);
+    if (place !== undefined && source !== undefined) {
+      (entry.pictures ??= []).push({ place, ...outcomeOf(sessionId, { ...message, source }) });
+    } else {
+      addPicture(entry, sessionId, message);
+    }
+  }
+
   private requested(message: AgentApprovalRequest): void {
     // A request id is unique in its session; a repeated one is not shown twice.
     if (this.request(message.request_id)) return;
@@ -1584,6 +1633,34 @@ function addressOf(sessionId: string, id: string): string {
   return `/pictures/${sessionId}/${id}`;
 }
 
+function shownPicture(sessionId: string, { id, width, height }: Picture): ShownPicture {
+  return { address: addressOf(sessionId, id), width, height };
+}
+
+/** The part of a message or an entry that says what became of a picture. */
+interface Said {
+  picture?: Picture;
+  problem?: PictureProblem;
+  shown?: true;
+}
+
+function outcomeOf(
+  sessionId: string,
+  { source, picture, problem, shown }: Said & { source: string },
+): PictureOutcome {
+  return {
+    source,
+    ...(picture && { picture: shownPicture(sessionId, picture) }),
+    ...(problem && { problem }),
+    ...(shown && { shown }),
+  };
+}
+
+function addPicture(answer: AgentEntry, sessionId: string, { picture, problem }: Said): void {
+  if (picture) addItem(answer, { kind: "picture", picture: shownPicture(sessionId, picture) });
+  else if (problem) addItem(answer, { kind: "picture", problem });
+}
+
 /** Whether the entry is of this message; its pictures tell, whose ids nobody else has. */
 function holds({ pictures }: Extract<TimelineEntry, { entry: "user" }>, { ids }: SentMessage) {
   return pictures?.some(({ id }) => id === ids[0]) ?? false;
@@ -1600,11 +1677,7 @@ function ownerEntry(
   { text, pictures, unseen }: Extract<TimelineEntry, { entry: "user" }>,
 ): ConversationEntry {
   if (!pictures) return { kind: "user", text };
-  const shown = pictures.map(({ id, width, height }) => ({
-    address: addressOf(sessionId, id),
-    width,
-    height,
-  }));
+  const shown = pictures.map((picture) => shownPicture(sessionId, picture));
   return { kind: "user", text, pictures: shown, ...(unseen && { unseen }) };
 }
 
@@ -1635,12 +1708,22 @@ function fromTimeline(
       case "agent": {
         const answer = answerFor(part.message_id);
         // Only intervening events separate segments. A page break does not.
+        const segment = answer.items.length;
+        for (const image of part.pictures ?? [])
+          (answer.pictures ??= []).push({
+            place: image.place,
+            segment,
+            ...outcomeOf(sessionId, image),
+          });
         answer.text += part.text;
         answer.complete = part.end === "end" || part.end === "stopped";
         if (part.end === "stopped") answer.stopped = true;
         if (part.end === "failed" || part.end === "interrupted") answer.interrupted = true;
         break;
       }
+      case "picture":
+        addPicture(answerFor(part.message_id), sessionId, part);
+        break;
       case "tool":
         addItem(answerFor(part.message_id), {
           kind: "tool",
@@ -1693,6 +1776,8 @@ function fromTimeline(
     for (const item of items) {
       if (item.kind === "tool") earlierTools.set(item.toolId, item);
     }
+    // Where each segment is now; the first one goes on with the last one of this page.
+    const segments = [items.length];
     for (const item of entry.items) {
       if (item.kind === "tool") {
         const earlier = earlierTools.get(item.toolId);
@@ -1700,14 +1785,25 @@ function fromTimeline(
           earlier.status = item.status;
           earlier.title = item.title;
           earlier.toolKind = item.toolKind;
+          segments.push(items.length);
           continue;
         }
       }
       items.push(offset ? { ...item, offset: offset + (item.offset ?? 0) } : item);
+      segments.push(items.length);
     }
+    const pictures = [
+      ...(answer.pictures ?? []),
+      ...(entry.pictures ?? []).map((image) =>
+        image.segment === undefined
+          ? image
+          : { ...image, segment: segments[image.segment] ?? items.length },
+      ),
+    ];
     Object.assign(answer, entry, {
       text: answer.text + entry.text,
       items,
+      ...(pictures.length > 0 && { pictures }),
       complete: answer.complete || entry.complete,
     });
   }
@@ -1744,5 +1840,9 @@ function closeRequests(entry: AgentEntry): void {
 /** A copy of an entry that later changes of the conversation do not reach. */
 function copy(entry: ConversationEntry): ConversationEntry {
   if (entry.kind !== "agent") return { ...entry };
-  return { ...entry, items: entry.items.map((item) => ({ ...item })) };
+  return {
+    ...entry,
+    items: entry.items.map((item) => ({ ...item })),
+    ...(entry.pictures && { pictures: [...entry.pictures] }),
+  };
 }

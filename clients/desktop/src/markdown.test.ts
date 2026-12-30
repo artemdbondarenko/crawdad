@@ -5,6 +5,7 @@ import { parseAnswer, textsOf } from "@crawdad/shared";
 import type { CodeTools } from "./code-block";
 import { HighlightQueue } from "./highlighter";
 import { ShownBlocks } from "./markdown";
+import { TextPictures } from "./widgets/picture-view";
 
 const tools: CodeTools = {
   texts: textsOf("en"),
@@ -15,12 +16,14 @@ const tools: CodeTools = {
   highlights: new HighlightQueue({ now: () => 0, later: () => {} }),
 };
 
+const pictures = new TextPictures(document, tools.texts, () => {});
+
 /** The answer as the page builds it, in a container of its own. */
 function render(answer: string): HTMLElement {
   const blocks = parseAnswer(answer, "1.0");
   if (!blocks) throw new Error(`shown as text: ${answer}`);
   const box = document.createElement("div");
-  const shown = new ShownBlocks(document, tools);
+  const shown = new ShownBlocks(document, tools, pictures);
   shown.update(blocks, "whole");
   box.append(...shown.nodes);
   return box;
@@ -95,7 +98,7 @@ describe("ShownBlocks", () => {
   });
 
   it("UI-46, UI-49: a mark of code that grows stays, and one that goes on counts further", () => {
-    const shown = new ShownBlocks(document, tools);
+    const shown = new ShownBlocks(document, tools, pictures);
     const box = document.createElement("div");
     const show = (answer: string) => {
       shown.update(parseAnswer(answer, "1.0") ?? [], "growing");

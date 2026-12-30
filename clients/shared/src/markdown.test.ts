@@ -8,7 +8,9 @@ import {
   type CodeBlock,
   type MarkdownBlock,
   type MarkdownInline,
+  type PictureOutcome,
 } from "./markdown";
+import { pictureMarks } from "./picture-marks";
 
 const SPEC = readFileSync(
   join(import.meta.dirname, "..", "..", "..", "specs", "markdown.md"),
@@ -61,7 +63,7 @@ function plain(blocks: readonly (MarkdownBlock | MarkdownInline)[]): string {
     .map((node) => {
       if ("children" in node) return plain(node.children);
       if ("items" in node) return node.items.map(plain).join("\n");
-      return node.text;
+      return "text" in node ? node.text : "";
     })
     .join("");
 }
@@ -109,6 +111,7 @@ const EXAMPLES: Record<string, MarkdownBlock[]> = {
   "![logo](https://example.com/logo.png)": [
     paragraph(text("![logo](https://example.com/logo.png)")),
   ],
+  "![logo](/tmp/logo.png)": [paragraph(text("![logo](/tmp/logo.png)"))],
   "[docs](https://example.com/)": [
     paragraph({ kind: "link", href: "https://example.com/", children: [text("docs")] }),
   ],
@@ -456,6 +459,160 @@ describe("limits", () => {
   it("MD-15: the limit is in bytes of UTF-8, not in characters", () => {
     expect(parseAnswer("\u00e9".repeat(131_072), "1.0")).toBeDefined();
     expect(parseAnswer("\u00e9".repeat(131_073), "1.0")).toBeUndefined();
+  });
+});
+
+describe("images", () => {
+  const PICTURE = { address: "/pictures/s1/p1", width: 40, height: 30 };
+  const shown = (description: string): MarkdownInline => ({
+    kind: "picture",
+    picture: PICTURE,
+    description,
+  });
+  const picture = (source: string): PictureOutcome => ({ source, picture: PICTURE });
+  const parseWith = (answer: string, pictures?: Record<number, PictureOutcome>) =>
+    parseAnswer(answer, "1.0", pictures);
+
+  it("MD-22: shows what the service said of an image in its place", () => {
+    const answer = "Here ![a *b* \\] c](/tmp/a.png 'title') ![d](b.png) ![](c.png) ![e](f.png) end";
+    expect(
+      parseWith(answer, {
+        1: picture("/tmp/a.png"),
+        2: { source: "b.png", shown: true },
+        3: { source: "c.png", problem: "missing" },
+      }),
+    ).toEqual([
+      paragraph(
+        text("Here "),
+        shown("a *b* ] c"),
+        text(" "),
+        { kind: "described", description: "d" },
+        text(" "),
+        text("![](c.png)"),
+        { kind: "problem", problem: "missing" },
+        text(" "),
+        text("![e](f.png)"),
+        text(" end"),
+      ),
+    ]);
+  });
+
+  it("MD-22, PIC-21: an image in code counts as a place and stays code", () => {
+    const answer = "```\n![x](a.png)\n```\n`![y](b.png)` ![z](c.png)";
+    expect(
+      parseWith(answer, { 1: picture("a.png"), 2: picture("b.png"), 3: picture("c.png") }),
+    ).toEqual([
+      { kind: "code", text: "![x](a.png)", closed: true, ended: true },
+      paragraph({ kind: "code", text: "![y](b.png)" }, text(" "), shown("z")),
+    ]);
+  });
+
+  it("MD-22: finds the place of an image inside every block and emphasis", () => {
+    const image = (n: number) => `![${n}](${n}.png)`;
+    const answer = [
+      `# ${image(1)} #`,
+      `> ${image(2)}\n> **bold ${image(3)}** *${image(4)}*`,
+      `- one\n  ${image(5)}\n- > ${image(6)}`,
+      `\\!${image(7)} \\\\${image(7)}`,
+      `${"> ".repeat(10)}${image(8)}`,
+      image(9),
+    ].join("\n\n");
+    const outcomes = Object.fromEntries(
+      Array.from({ length: 9 }, (_, index) => [index + 1, picture(`${index + 1}.png`)]),
+    );
+    const found: string[] = [];
+    const collect = (nodes: readonly (MarkdownBlock | MarkdownInline)[]): void => {
+      for (const node of nodes) {
+        if (node.kind === "picture") found.push(node.description);
+        else if ("children" in node) collect(node.children);
+        else if ("items" in node) node.items.forEach(collect);
+      }
+    };
+    // `\\!![7]` is an escaped mark and an image, so 7 is there twice and moves the ones after it.
+    collect(
+      parseWith(answer, {
+        ...outcomes,
+        8: picture("7.png"),
+        9: picture("8.png"),
+        10: picture("9.png"),
+      }) ?? [],
+    );
+    expect(found).toEqual(["1", "2", "3", "4", "5", "6", "7", "7", "8", "9"]);
+  });
+
+  it("MD-22: an image is text when the service spoke of another one, or it is inside a link", () => {
+    const linked = "[![a](a.png)](https://example.com/)";
+    expect(parseWith("![a](a.png)", { 1: picture("b.png") })).toEqual([
+      paragraph(text("![a](a.png)")),
+    ]);
+    expect(plain(parseWith(linked, { 1: picture("a.png") }) ?? [])).toBe("![a](a.png)");
+  });
+
+  it("MD-22: an image that CommonMark ends elsewhere than the service is text", () => {
+    const answer = "![`](https://x.y/)!*\f<~~~_` #](d.png)";
+    const [mark] = pictureMarks(answer);
+    expect(mark?.source).toBe("https://x.y/");
+    expect(JSON.stringify(parseWith(answer, { 1: picture("https://x.y/") }))).not.toContain(
+      '"picture"',
+    );
+  });
+
+  it("MD-22: no text gets an address that the service did not give", () => {
+    for (const source of ["https://evil.example/a.png", "/pair", "//evil.example/a.png"]) {
+      const answer = `![a](${source})`;
+      for (const outcomes of [undefined, { 1: { source, problem: "missing" } as const }])
+        expect(JSON.stringify(parseWith(answer, outcomes))).not.toContain('"picture"');
+    }
+  });
+
+  it("MD-22: each picture is shown once and in the order of the images, whatever is around them", () => {
+    const parts = [
+      "![a](a.png)",
+      "`",
+      "\n",
+      "> ",
+      "- ",
+      "    ",
+      "\\",
+      "```",
+      "**",
+      "[",
+      "](b)",
+      "x ",
+      "# ",
+      "1. ",
+      "\t",
+      "<",
+    ];
+    let state = 7;
+    const next = (limit: number) => (state = (state * 48271) % 2147483647) % limit;
+    for (let run = 0; run < 3000; run++) {
+      let count = 0;
+      const answer = Array.from({ length: 1 + next(14) }, () => parts[next(parts.length)] ?? "")
+        .join("")
+        .replaceAll("a.png", () => `${++count}.png`);
+      const marks = pictureMarks(answer);
+      const outcomes = Object.fromEntries(
+        marks.map(({ source }, index) => [
+          index + 1,
+          { source, picture: { ...PICTURE, address: source } },
+        ]),
+      );
+      const check = (
+        nodes: readonly (MarkdownBlock | MarkdownInline)[],
+        before: string[],
+      ): void => {
+        for (const node of nodes) {
+          if (node.kind === "picture") before.push(node.picture.address ?? "");
+          else if ("children" in node) check(node.children, before);
+          else if ("items" in node) node.items.forEach((item) => check(item, before));
+        }
+      };
+      const found: string[] = [];
+      check(parseWith(answer, outcomes) ?? [], found);
+      const order = found.map((source) => marks.findIndex((mark) => mark.source === source));
+      expect(order, answer).toEqual([...new Set(order)].sort((a, b) => a - b));
+    }
   });
 });
 

@@ -3,6 +3,7 @@ import { parseAnswer, textsOf, type Texts } from "@crawdad/shared";
 import { browserTools, linesOf, type CodeTools, type TextEnd } from "./code-block";
 import { HighlightQueue } from "./highlighter";
 import { ShownBlocks } from "./markdown";
+import { TextPictures } from "./widgets/picture-view";
 
 /** Plays the browser: records what is copied, refuses when told to, and runs timers when told to. */
 class FakeTools implements CodeTools {
@@ -37,6 +38,7 @@ class FakeTools implements CodeTools {
 }
 
 let tools: FakeTools;
+const pictures = new TextPictures(document, textsOf("en"), () => {});
 let box: HTMLElement;
 let blocks: ShownBlocks;
 
@@ -65,7 +67,7 @@ const code = (): string | null | undefined => box.querySelector("pre > code")?.t
 
 beforeEach(() => {
   tools = new FakeTools();
-  blocks = new ShownBlocks(document, tools);
+  blocks = new ShownBlocks(document, tools, pictures);
   box = document.createElement("div");
   document.body.replaceChildren(box);
 });
@@ -545,7 +547,7 @@ describe("a block that grows", () => {
       show(text, "cut");
       expect(copy(), text).toBe(button);
       expect(words(), text).toBe("Copy 1 line of incomplete code");
-      blocks = new ShownBlocks(document, tools);
+      blocks = new ShownBlocks(document, tools, pictures);
     }
   });
 });
@@ -553,7 +555,7 @@ describe("a block that grows", () => {
 describe("the words of a block in another language", () => {
   it("LANG-14: have the forms of the language for their numbers", () => {
     tools.texts = textsOf("ru", "ru-RU");
-    blocks = new ShownBlocks(document, tools);
+    blocks = new ShownBlocks(document, tools, pictures);
     const block = (lines: number): string => "```\n" + "a\n".repeat(lines) + "```";
     for (const [lines, said] of [
       [1, "Скопировать 1 строку"],

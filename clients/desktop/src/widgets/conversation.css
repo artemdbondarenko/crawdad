@@ -366,6 +366,18 @@ li[data-kind="error"] {
   overflow-wrap: anywhere;
 }
 
+/* PIC-28: why a picture of an answer is not shown, on a line of its own under what the agent wrote. */
+[data-role="picture-problem"] {
+  display: block;
+  color: var(--cd-color-warning);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}
+
+/* A picture that stands between the texts of an answer. */
+[data-role="answer-picture"] {
+  margin-block: var(--cd-space);
+}
+
 [data-role="pictures-unseen"] {
   margin: calc(var(--cd-space) / 2) 0 0;
   color: var(--cd-color-warning);

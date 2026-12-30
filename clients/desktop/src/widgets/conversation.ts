@@ -8,6 +8,8 @@ import {
   type Conversation,
   type ConversationEntry,
   type Mode,
+  type PictureItem,
+  type PictureOutcomes,
   type ShownPicture,
   type Texts,
   type ToolCallItem,
@@ -22,7 +24,13 @@ import { pictureOf } from "./icons";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
-import { PictureWindow, picturesElement } from "./picture-view";
+import {
+  PictureWindow,
+  TextPictures,
+  pictureButton,
+  pictureProblem,
+  picturesElement,
+} from "./picture-view";
 import { PinnedQuestion, questionIndex } from "./pinned-question";
 import { EndOfScroll, scrollerOf } from "./scroll";
 import { PAIRING_STATES, Widget, type ChatConnection, type WidgetContext } from "./widget";
@@ -359,24 +367,36 @@ class ShownText {
   private blocks: ShownBlocks | undefined;
   private plain: Text | undefined;
   private end: TextEnd | undefined;
+  /** What the service said of the images of the text (`MD-22`). */
+  private outcomes: PictureOutcomes = {};
+  private readonly pictures: TextPictures;
 
   constructor(
     private readonly doc: Document,
     private readonly tools: CodeTools,
-  ) {}
+    openPicture: (picture: ShownPicture) => void,
+  ) {
+    this.pictures = new TextPictures(doc, tools.texts, openPicture);
+  }
 
-  update(text: string, version: string | undefined, end: TextEnd): void {
-    const known = this.text === text && this.version === version;
+  update(
+    text: string,
+    version: string | undefined,
+    end: TextEnd,
+    outcomes: PictureOutcomes = {},
+  ): void {
+    const known = this.text === text && this.version === version && same(this.outcomes, outcomes);
     if (known && this.end === end) return;
     // The state of a block is for the same block only: in a text that did not just grow, all of them are new.
     if (!text.startsWith(this.text ?? "") || this.version !== version) this.blocks = undefined;
     this.text = text;
     this.version = version;
     this.end = end;
-    const tree = parseAnswer(text, version);
+    this.outcomes = outcomes;
+    const tree = parseAnswer(text, version, outcomes);
     if (tree) {
       this.plain = undefined;
-      this.blocks ??= new ShownBlocks(this.doc, this.tools);
+      this.blocks ??= new ShownBlocks(this.doc, this.tools, this.pictures);
       this.blocks.update(tree, end);
       this.nodes = this.blocks.nodes;
     } else {
@@ -510,7 +530,7 @@ class EntryView {
   ) {
     this.element = doc.createElement("li");
     this.element.dataset["kind"] = kind;
-    this.text = new ShownText(doc, tools);
+    this.text = new ShownText(doc, tools, openPicture);
     this.loading = mark(doc, "answer-loading", texts.say("conversation.loading"));
     if (kind === "user" || kind === "agent") {
       // LANG-5: nobody knows the language of what they wrote; what the client says among it is in its own.
@@ -571,10 +591,15 @@ class EntryView {
       } else if (!entry.beginningMissing) {
         // The preceding action identifies a segment even when another segment has the same words.
         const segment = this.segments.get(key) ?? {
-          view: new ShownText(this.doc, this.tools),
+          view: new ShownText(this.doc, this.tools, this.openPicture),
           element: this.doc.createElement("div"),
         };
-        segment.view.update(part.text, dialect, part === parts.at(-1) ? textEnd(entry) : "whole");
+        segment.view.update(
+          part.text,
+          dialect,
+          part === parts.at(-1) ? textEnd(entry) : "whole",
+          part.pictures,
+        );
         segment.element.toggleAttribute("data-intermediate", part.intermediate);
         place(segment.element, segment.view.nodes);
         nodes.push(segment.element);
@@ -608,8 +633,10 @@ class EntryView {
 
   private showItems(parts: readonly AnswerItem[], choices: Choices, ended: boolean): void {
     let modes = 0;
+    let pictures = 0;
     const keys = parts.map((part) => {
       if (part.kind === "notice") return `mode ${modes++}`;
+      if (part.kind === "picture") return `picture ${part.picture?.address ?? pictures++}`;
       return part.kind === "tool" ? `tool ${part.toolId}` : `request ${part.requestId}`;
     });
     const was = align(
@@ -621,9 +648,26 @@ class EntryView {
       const from = [{ ...part, offset: undefined }, unfinished, ...choicesFor(part, choices)];
       const known = this.items[was[index] ?? -1];
       if (known && same(known.from, from)) return known;
-      const element = answerItemElement(this.doc, this.texts, part, choices, unfinished);
+      const element =
+        part.kind === "picture"
+          ? this.pictureElement(part)
+          : answerItemElement(this.doc, this.texts, part, choices, unfinished);
       return { key: keys[index] ?? "", from, element };
     });
+  }
+
+  /** A picture between the texts of the answer, or in its place the reason why it is not shown (`PIC-28`). */
+  private pictureElement({ picture, problem }: PictureItem): HTMLElement {
+    const { doc, texts } = this;
+    const box = doc.createElement("div");
+    box.dataset["role"] = "answer-picture";
+    box.lang = texts.language;
+    box.append(
+      picture
+        ? pictureButton(doc, texts, picture, texts.say("picture"), this.openPicture, true)
+        : pictureProblem(doc, texts, problem),
+    );
+    return box;
   }
 
   private showEnding(ending: "interrupted" | "stopped" | undefined): void {
@@ -684,7 +728,7 @@ function choicesFor(part: AnswerItem, { modes, confirming }: Choices): unknown[]
 function answerItemElement(
   doc: Document,
   texts: Texts,
-  part: AnswerItem,
+  part: Exclude<AnswerItem, PictureItem>,
   choices: Choices,
   unfinished: boolean,
 ): HTMLElement {

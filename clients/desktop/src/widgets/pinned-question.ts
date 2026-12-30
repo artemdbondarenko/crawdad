@@ -31,6 +31,8 @@ function words(parts: MarkdownInline[]): string {
   return parts
     .map((part) => {
       if ("text" in part) return part.text;
+      // A question has no pictures of the agent.
+      if (!("children" in part)) return "";
       const label = words(part.children);
       return part.kind === "link" ? label + " (" + part.href + ")" : label;
     })
