@@ -611,5 +611,4 @@ checked against Codex CLI `0.172.0`, and pictures and forks against `0.180.0`; i
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-27` | A generated picture is not reported. | #306 |
 | `CODEX-28` | The adapter does not fork threads. | #266 |

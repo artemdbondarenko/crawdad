@@ -1279,6 +1279,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-15`, `UI-3` | The client leaves `agent.picture` out. | #306 |
-| `FAKE-14` | The fake agent makes no pictures. | #306 |
 | `UI-66`–`UI-70`, and what `UI-16`, `UI-21`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60` and `UI-62`–`UI-64` say of subchats | The client has no subchats. The codes of [Subchats](sessions.md#subchats) join [Codes of errors](#codes-of-errors) together with the messages. | #266 |

@@ -337,7 +337,7 @@ Covers: `PIC-23`–`PIC-25`, `PIC-27`, `PIC-28`.
 - **PIC-27.** The service MUST tell what became of each image that names a file, and of each picture the adapter reports,
   with `agent.picture`, before the end of the answer, and only once. The timeline MUST keep the same
   ([Chats](sessions.md#timeline-entries)), also when the service is killed: what was told stays, and an image
-  whose file was not read yet gets the reason `missing`.
+  whose file was not read yet gets the reason `missing`, even one of a reported picture that is not shown.
 - **PIC-28.** The client MUST show a picture of an answer as `PIC-7` says, in its place in the text (`MD-22`) or, when
   it has
   no place, between the text segments. It MUST load it only as `GET /pictures/<session_id>/<id>` with the ids the service
@@ -388,5 +388,3 @@ An entry `user` of the [timeline](sessions.md#timeline-entries) with pictures ho
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PIC-26`, `PIC-27` | An adapter cannot report a picture. | #306 |
-| `PIC-28` | The client shows no pictures of an answer. | #306 |

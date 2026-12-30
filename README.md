@@ -213,6 +213,16 @@ are taken, up to 10 pictures in a message.
   the chat does: **Delete…** deletes them too. All chats together hold at most 2 GiB; past that, the page asks you
   to delete chats you do not need.
 
+The agent can show you pictures too. When it names a file in its answer as `![Login page](/tmp/shot.png)`, the picture
+is in the chat at that place, on every paired device. A picture Codex has generated appears by itself.
+
+- The service copies the picture into the chat, so it stays when the file is changed or deleted. It reads the file
+  with your rights, also where the agent itself may not look; only the places of device keys are closed.
+- Up to 10 pictures of an answer are shown, each up to 3840 pixels on a side and 7 MB. When one cannot be shown, the
+  chat says why, and the text stays as the agent wrote it.
+- All pictures of the agent together take at most 1 GiB of the 2 GiB.
+- A picture at an address on the internet is not loaded: it stays text.
+
 The rules are in [Pictures in the chat](specs/pictures.md).
 
 ## Device keys on this computer

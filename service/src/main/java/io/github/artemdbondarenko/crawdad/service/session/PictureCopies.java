@@ -20,7 +20,8 @@ import java.util.function.Consumer;
 
 /**
  * Copies files that answers name into their chats, each on a thread of its own: a disk that does not answer holds
- * nothing but that thread ({@code PIC-25}). Thread-safe.
+ * nothing but that thread ({@code PIC-25}). Pictures an agent has made are kept the same way, without a file to read.
+ * Thread-safe.
  */
 public final class PictureCopies {
 
@@ -61,6 +62,11 @@ public final class PictureCopies {
 
         private Attempt(Consumer<Copied> then) {
             this.then = then;
+        }
+
+        /** The keeping of a picture the agent has made; its outcome is that of {@link PictureCopies#keep}. */
+        static Attempt ofMade() {
+            return new Attempt(copied -> {});
         }
 
         /** Nothing is told any more, except of a picture that is on its way into the chat already. */
@@ -124,6 +130,12 @@ public final class PictureCopies {
             }
         });
         return attempt;
+    }
+
+    /** Keeps a picture the agent has made in the chat; it is {@code missing} without a content ({@code PIC-26}). */
+    Copied keep(String sessionId, byte[] content, Attempt attempt) {
+        return copied(sessionId, content == null ? AgentPictureFile.Problem.MISSING : AgentPictureFile.check(content),
+                attempt);
     }
 
     private Copied copied(String sessionId, AgentPictureFile.Outcome outcome, Attempt attempt) {

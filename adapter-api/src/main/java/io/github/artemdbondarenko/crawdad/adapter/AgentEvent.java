@@ -1,5 +1,6 @@
 package io.github.artemdbondarenko.crawdad.adapter;
 
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -7,9 +8,9 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * One event of an agent's answer. An answer is a {@link Start}, then any number of {@link Delta}
- * parts, {@link ToolCall}s, {@link ApprovalRequest}s, {@link ApprovalClosed} and {@link ModeChanged}, and ends with an
- * {@link End}, or with {@link Stopped} when the owner stopped it; all with the same message id.
+ * One event of an agent's answer. An answer is a {@link Start}, then any number of {@link Delta} parts,
+ * {@link ToolCall}s, {@link PictureMade}s, {@link ApprovalRequest}s, {@link ApprovalClosed} and {@link ModeChanged},
+ * and ends with an {@link End}, or with {@link Stopped} when the owner stopped it; all with the same message id.
  */
 public sealed interface AgentEvent {
 
@@ -41,6 +42,44 @@ public sealed interface AgentEvent {
             requirePresent(kind, "kind");
             requirePresent(title, "title");
             requirePresent(status, "status");
+        }
+    }
+
+    /**
+     * The agent has made a picture itself and reports it apart from its text ({@code ADAPTER-56}); optional.
+     * {@code content} is null when the agent gave none, {@code path} is the absolute path of its file, null when it is
+     * not known. Neither gets into a log, so {@link #toString()} leaves both out.
+     */
+    record PictureMade(String messageId, byte[] content, String path) implements AgentEvent {
+        public PictureMade {
+            requireNotEmpty(messageId, "messageId");
+            content = content == null ? null : content.clone();
+            if (path != null) {
+                requireNotEmpty(path, "path");
+            }
+        }
+
+        /** A copy: call it once and keep the result, since a picture may take megabytes. */
+        @Override
+        public byte[] content() {
+            return content == null ? null : content.clone();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof PictureMade made && messageId.equals(made.messageId)
+                    && Arrays.equals(content, made.content) && Objects.equals(path, made.path);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(messageId, Arrays.hashCode(content), path);
+        }
+
+        @Override
+        public String toString() {
+            return "PictureMade[messageId=" + messageId + ", "
+                    + (content == null ? "no content" : content.length + " bytes") + "]";
         }
     }
 

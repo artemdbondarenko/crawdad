@@ -103,7 +103,11 @@ public final class AgentPictureFile {
             return Problem.MISSING;
         }
         // One byte longer than a picture may be.
-        byte[] bytes = NativeFiles.content(descriptor, PictureStore.MAX_BYTES + 1);
+        return check(NativeFiles.content(descriptor, PictureStore.MAX_BYTES + 1));
+    }
+
+    /** Whether the content is a picture that may be shown; it may be cut after the most bytes one may have. */
+    public static Outcome check(byte[] bytes) {
         Optional<PictureHeader> header = PictureHeader.read(bytes);
         if (header.isEmpty()) {
             return Problem.UNSUPPORTED;

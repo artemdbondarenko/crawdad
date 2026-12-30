@@ -23,6 +23,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Stopped;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolCall;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolKind;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.ToolStatus;
+import io.github.artemdbondarenko.crawdad.service.pictures.PictureHeader;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
@@ -369,6 +370,24 @@ class FakeAgentAdapterTest {
         assertThatThrownBy(() -> adapter.givePictures("no-such-session", pictures))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("no-such-session");
+    }
+
+    @Test
+    @Tag("FAKE-14")
+    void reportsAPictureItHasMadeAndThenAnswers() {
+        String session = adapter.startSession("default").id();
+
+        List<AgentEvent> good = send(session, "draw: a disc");
+        List<AgentEvent> bad = send(session, "draw badly: a disc");
+
+        for (List<AgentEvent> events : List.of(good, bad)) {
+            assertThat(answer(events)).isEqualTo("You said: a disc");
+            assertThat(events.get(1)).isInstanceOfSatisfying(AgentEvent.PictureMade.class,
+                    made -> assertThat(made.path()).isEqualTo("/fake/picture.png"));
+        }
+        assertThat(PictureHeader.read(((AgentEvent.PictureMade) good.get(1)).content()).orElseThrow())
+                .returns(48, PictureHeader::width).returns(36, PictureHeader::height);
+        assertThat(PictureHeader.read(((AgentEvent.PictureMade) bad.get(1)).content())).isEmpty();
     }
 
     @ParameterizedTest

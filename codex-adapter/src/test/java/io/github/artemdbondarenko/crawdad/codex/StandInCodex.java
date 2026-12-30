@@ -314,6 +314,7 @@ public final class StandInCodex {
                 delta(thread, turnId, "msg-2", "It is ");
                 delta(thread, turnId, "msg-2", "done.");
             }
+            case "draw" -> draw(thread, turnId);
             case "tools" -> tools(thread, turnId);
             case "stoppable", "stoppable-plain", "stop-unheard" -> {
                 deafToStop = text.equals("stop-unheard");
@@ -510,6 +511,28 @@ public final class StandInCodex {
         if (mode.equals("busy-after-close")) {
             busy.add(thread);
         }
+    }
+
+    /** What Codex sends of pictures it has generated, has failed to generate and has looked at. */
+    private void draw(String thread, String turnId) throws IOException {
+        delta(thread, turnId, "msg-1", "Here it is.");
+        messageCompleted(thread, turnId, "msg-1");
+        item("item/started", thread, turnId, generated("inProgress", "").putNull("failure"));
+        item("item/completed", thread, turnId,
+                generated("completed", "AQID").putNull("failure").put("savedPath", "/codex/cat.png"));
+        item("item/completed", thread, turnId, generated("completed", "").put("fileId", "file-1"));
+        item("item/completed", thread, turnId, generated("completed", "no base64!").put("savedPath", "cat.png"));
+        ObjectNode failed = generated("failed", "");
+        failed.putObject("failure").put("message", "refused");
+        item("item/completed", thread, turnId, failed);
+        ObjectNode looked = object().put("type", "imageView").put("id", "view-1").put("path", "/work/shot.png");
+        item("item/started", thread, turnId, looked);
+        item("item/completed", thread, turnId, looked);
+    }
+
+    private static ObjectNode generated(String status, String result) {
+        return object().put("type", "imageGeneration").put("id", "image-1").put("status", status)
+                .put("result", result);
     }
 
     private void tools(String thread, String turnId) throws IOException {

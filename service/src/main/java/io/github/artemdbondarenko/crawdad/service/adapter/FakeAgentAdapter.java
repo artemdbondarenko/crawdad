@@ -14,8 +14,10 @@ import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,15 +31,16 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * A stand-in for a real agent: no process, no key, no network. It answers {@code You said: <text>},
- * streamed word by word, so tests can check that the whole answer arrives intact and in order. A text
- * {@code approve: <rest>} plays a tool call that waits for the owner's approval, and {@code refuse: <rest>} one
- * the agent declines by itself ({@code FAKE-5}–{@code FAKE-8}). A text {@code plan: <rest>} asks to go on in
- * another mode ({@code FAKE-10}); the modes change nothing else. A text {@code record: <outcome>} says how the agent's
- * record of the session answers when it is renamed, archived or deleted ({@code FAKE-12}). Pictures it names by their
- * type and size ({@code FAKE-13}). A text {@code recall: <rest>} is answered with the earlier texts, those of a session
- * this one was forked from too, and after {@code fork: fails} the session cannot be forked ({@code FAKE-15}). Built
- * into the service under the name {@value #NAME} ({@code FAKE-4}).
+ * A stand-in for a real agent: no process, no key, no network. It answers {@code You said: <text>}, streamed word by
+ * word, so tests can check that the whole answer arrives intact and in order. A text {@code approve: <rest>} plays a
+ * tool call that waits for the owner's approval, and {@code refuse: <rest>} one the agent declines by itself
+ * ({@code FAKE-5}–{@code FAKE-8}). A text {@code plan: <rest>} asks to go on in another mode ({@code FAKE-10}); the modes
+ * change nothing else. A text {@code record: <outcome>} says how the agent's record of the session answers when it is
+ * renamed, archived or deleted ({@code FAKE-12}). Pictures it names by their type and size ({@code FAKE-13}). For a
+ * text {@code draw: <rest>} it reports a picture it has made, for {@code draw badly: <rest>} one that is none
+ * ({@code FAKE-14}). A text {@code recall: <rest>} is answered with the earlier texts, those of a session this one was forked
+ * from too, and after {@code fork: fails} the session cannot be forked ({@code FAKE-15}). Built into the service
+ * under the name {@value #NAME} ({@code FAKE-4}).
  */
 public final class FakeAgentAdapter implements AgentAdapter {
 
@@ -52,10 +55,18 @@ public final class FakeAgentAdapter implements AgentAdapter {
     static final String RECORD = "record: ";
     static final String RECALL = "recall: ";
     static final String RECALLED_PREFIX = "I remember: ";
+    static final String DRAW = "draw: ";
+    static final String DRAW_BADLY = "draw badly: ";
+    static final String DRAWN_PATH = "/fake/picture.png";
     static final String FORK_FAILS = "fork: fails";
     static final String ALLOW_OPTION = "allow";
     static final String DECLINE_OPTION = "decline";
     static final String KEEP_OPTION = "keep";
+
+    /** A PNG of 48 x 36 pixels: a disc. */
+    private static final String DRAWN = """
+            iVBORw0KGgoAAAANSUhEUgAAADAAAAAkAQMAAAD1iytJAAAABlBMVEX06djSWgrDzGuGAAAARElEQVR42mNgIAGwPwBT9n/A
+            VP0/MPX/P4hk/P+/AUgx//9/AKTw//8HGBT///8fiKOwaocaDbUIai3MEVAnQR1IJAAA/jI5B4+6xlkAAAAASUVORK5CYII=""";
 
     /** The id of the mode, and of the option of a plan that goes on in it. */
     static final String SANDBOX = "sandbox";
@@ -295,6 +306,15 @@ public final class FakeAgentAdapter implements AgentAdapter {
             answer(listener, messageId, RECALLED_PREFIX + session.record.recall());
             return;
         }
+        if (text.startsWith(DRAW)) {
+            draw(listener, messageId, Base64.getMimeDecoder().decode(DRAWN), text.substring(DRAW.length()));
+            return;
+        }
+        if (text.startsWith(DRAW_BADLY)) {
+            draw(listener, messageId, "not a picture".getBytes(StandardCharsets.UTF_8),
+                    text.substring(DRAW_BADLY.length()));
+            return;
+        }
         if (text.equals(FORK_FAILS)) {
             session.record.failForks();
         }
@@ -305,6 +325,12 @@ public final class FakeAgentAdapter implements AgentAdapter {
             }
         }
         answer(listener, messageId, ANSWER_PREFIX + text);
+    }
+
+    /** Reports a picture, of which there is no file, and answers ({@code FAKE-14}). */
+    private static void draw(Consumer<AgentEvent> listener, String messageId, byte[] content, String rest) {
+        listener.accept(new AgentEvent.PictureMade(messageId, content, DRAWN_PATH));
+        answer(listener, messageId, ANSWER_PREFIX + rest);
     }
 
     /** The fake agent looks at no picture, but says which ones it got ({@code FAKE-13}). */

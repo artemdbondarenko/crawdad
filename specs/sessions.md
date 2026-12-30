@@ -745,5 +745,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-16` | No adapter reports a picture, so there is no entry `picture`. | #306 |
 | `SES-47`–`SES-55`, and what `SES-4`, `SES-20`, `SES-26`, `SES-27`, `SES-38`, `SES-39` and `SES-41` say of subchats | The service cannot create a subchat: `user.message` and `session.delete` do not have their fields, the summary has no `can_fork`, and the codes are not in the protocol. A link that is in the registry is kept and shown, but nothing acts on a group. `mode_reset_id` is sent and not compared yet. | #266 |

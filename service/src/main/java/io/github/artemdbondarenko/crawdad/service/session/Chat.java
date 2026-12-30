@@ -20,6 +20,7 @@ import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Attached;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore.Held;
+import io.github.artemdbondarenko.crawdad.service.session.PictureCopies.Copied;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.ChangedBy;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.End;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind;
@@ -611,11 +612,39 @@ final class Chat {
     }
 
     /** Passes one event of the answer {@code current} on and keeps track of it. */
-    private synchronized void report(Answer current, AgentEvent event) {
-        if (answer != current || current.completedId != null) {
-            // The answer was stopped here already, with its session (ADAPTER-14), or has all of its text.
-            return;
+    private void report(Answer current, AgentEvent event) {
+        // Not under the guard: nobody waits for the disk but the agent.
+        Copied kept = event instanceof AgentEvent.PictureMade made ? keep(current, made) : null;
+        synchronized (this) {
+            if (isOpen(current)) {
+                report(current, event, kept);
+                return;
+            }
         }
+        if (kept != null && kept.picture() != null) {
+            chats.copies().drop(id, kept.picture());
+        }
+    }
+
+    /** Whether the agent may add to the answer: not when it was stopped here (ADAPTER-14) or has all of its text. */
+    private boolean isOpen(Answer current) {
+        return answer == current && current.completedId == null;
+    }
+
+    /** Keeps a picture the agent has made; null when its answer is over. */
+    private Copied keep(Answer current, AgentEvent.PictureMade made) {
+        Optional<PictureCopies.Attempt> attempt;
+        synchronized (this) {
+            if (!isOpen(current)) {
+                return null;
+            }
+            attempt = current.pictures.making();
+        }
+        return attempt.map(place -> chats.copies().keep(id, made.content(), place))
+                .orElse(Copied.not(TimelineEntry.PictureProblem.TOO_MANY));
+    }
+
+    private void report(Answer current, AgentEvent event, Copied kept) {
         switch (event) {
             case AgentEvent.Start start -> {
                 if (current.resetMeanwhile) {
@@ -646,6 +675,18 @@ final class Chat {
                 tellViewers(new ProtocolMessage.AgentTool(id, call.messageId(), call.toolId(),
                         call.kind().wireName(), call.title(), call.status().wireName()));
             }
+            case AgentEvent.PictureMade made -> {
+                Copied copied = current.pictures.made(kept);
+                TimelineEntry.AgentPicture picture = new TimelineEntry.AgentPicture(made.messageId(), copied.picture(),
+                        copied.problem());
+                // First: images before the picture do not mean its file.
+                current.add(picture);
+                if (made.path() != null) {
+                    current.pictures.mean(made.path(), copied.picture() != null);
+                }
+                tellViewers(TimelineMessages.message(id, picture));
+                notShown(copied.problem());
+            }
             case AgentEvent.ApprovalRequest request -> asked(current, request);
             case AgentEvent.ApprovalClosed closed -> {
                 current.close(closed.requestId(), CLOSED);
@@ -662,7 +703,7 @@ final class Chat {
 
     /** The images of {@code current}, whose files are copied while the chat goes on ({@code PIC-25}). */
     private AnswerPictures pictures(Answer current) {
-        current.pictures = new AnswerPictures(
+        current.pictures = new AnswerPictures(chats.workingDirectory(),
                 (path, then) -> chats.copies().copy(id, path, chats.workingDirectory(), copied -> {
                     synchronized (this) {
                         then.accept(copied);
@@ -674,12 +715,16 @@ final class Chat {
                 image -> {
                     current.add(image);
                     tellViewers(TimelineMessages.message(id, current.messageId(), image));
-                    if (image.problem() != null) {
-                        chats.limits().pictureNotShown(id, TimelineMessages.wireName(image.problem()));
-                    }
+                    notShown(image.problem());
                 },
                 late -> chats.copies().drop(id, late));
         return current.pictures;
+    }
+
+    private void notShown(TimelineEntry.PictureProblem problem) {
+        if (problem != null) {
+            chats.limits().pictureNotShown(id, TimelineMessages.wireName(problem));
+        }
     }
 
     /** The agent has completed the answer: it ends once each of its images has a picture or a reason. */

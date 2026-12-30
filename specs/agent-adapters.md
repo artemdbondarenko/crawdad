@@ -633,7 +633,7 @@ The adapter interface is the Maven module `adapter-api` (artifact
 | `SessionBusyException`, `SessionGoneException` | checked exceptions of `resumeSession`: the session is held by another writer, or cannot be found (`ADAPTER-27`) |
 | `SessionForkException` | a checked exception of `forkSession`: there is no fork (`ADAPTER-59`) |
 | `DeleteOutcome`, `ChangeOutcome` | what became of a change of the agent's record ([Outcomes](#outcomes-of-a-change-of-a-record)) |
-| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`); `PictureMade` with the content of a picture, which may be absent, and the path of its file, `Optional` (`ADAPTER-56`) |
+| `AgentEvent` | the events of an answer: `Start`, `Delta`, `End`, `Stopped` ([`MSG-4`](conversation.md)); `ToolCall`, `ApprovalRequest` with its options, an option with the id of a mode where it has one (`ADAPTER-37`), and `ApprovalClosed` ([`MSG-15`–`MSG-17`, `MSG-21`](conversation.md)); `ModeChanged` with the request and the id of the mode (`ADAPTER-37`); `PictureMade` with the content of a picture and the path of its file, each `null` when there is none (`ADAPTER-56`) |
 
 Any change of these types that an adapter built for the previous version cannot run with is a new
 major version of the contract ([Contract versions](#contract-versions)). Until the first release of
@@ -716,5 +716,4 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
-| `ADAPTER-56` | There is no such event. | #306 |
 | `ADAPTER-58`, `ADAPTER-59`, and what `ADAPTER-47` says of forks, in the adapter `codex` | It does not fork sessions. The service asks no adapter for a fork yet. | #266 |

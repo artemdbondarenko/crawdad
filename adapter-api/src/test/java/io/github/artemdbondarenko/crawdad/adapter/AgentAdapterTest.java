@@ -39,6 +39,22 @@ class AgentAdapterTest {
                 .hasMessageNotContaining("external");
     }
 
+    @Test
+    @Tag("ADAPTER-56")
+    void aPictureTheAgentHasMadeKeepsItsContentAndNamesNeitherItNorItsFile() {
+        byte[] content = {1, 2, 3};
+        var made = new AgentEvent.PictureMade("m1", content, "/tmp/cat.png");
+        content[0] = 9;
+        made.content()[1] = 9;
+
+        assertThat(made.content()).containsExactly(1, 2, 3);
+        assertThat(made).hasToString("PictureMade[messageId=m1, 3 bytes]")
+                .isEqualTo(new AgentEvent.PictureMade("m1", new byte[] {1, 2, 3}, "/tmp/cat.png"))
+                .isNotEqualTo(new AgentEvent.PictureMade("m1", new byte[] {1, 2, 3}, null));
+        assertThat(new AgentEvent.PictureMade("m1", null, null).content()).isNull();
+        assertThatThrownBy(() -> new AgentEvent.PictureMade("m1", null, "")).hasMessage("Empty path");
+    }
+
     /** Only what every adapter has to have. */
     private static final class Bare implements AgentAdapter {
 

@@ -1,5 +1,6 @@
-// Pastes pictures in the window and sends them to the agent `fake` (S-PIC-1, S-PIC-5). The unit tests have neither a
-// clipboard nor a canvas, and the policy of the page decides what of a picture is shown.
+// Pastes pictures in the window and sends them to the agent `fake` (S-PIC-1, S-PIC-5), which
+// makes one too (S-PIC-8). The unit tests have neither a clipboard nor a canvas, and the policy
+// of the page decides what of a picture is shown.
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { after, before, test } from "node:test";
@@ -52,7 +53,7 @@ const loaded = (page: Page) =>
       return [image.naturalWidth, image.naturalHeight];
     });
 
-test("PIC-1, PIC-5, PIC-6, PIC-7: pastes pictures, sends them and shows them", async () => {
+test("PIC-1, PIC-5, PIC-6, PIC-7, PIC-28: sends pasted pictures, shows them and one of the agent", async () => {
   const { app, page } = await openApp(address);
   await pair(page);
   await press(page, "Trust");
@@ -74,5 +75,18 @@ test("PIC-1, PIC-5, PIC-6, PIC-7: pastes pictures, sends them and shows them", a
   await page.locator('[data-kind="user"]').nth(1).waitFor();
   await page.getByText(/You said:\s+Pictures: image\/png \d+ bytes/).waitFor();
   assert.deepEqual(await loaded(page), [3840, 2304]);
+
+  await page.locator("textarea:enabled").fill("draw: ![A disc](/fake/picture.png)");
+  await press(page, "Send");
+  const answer = page.locator('[data-kind="agent"]').last();
+  // The text names the same picture: only its description is there.
+  await answer.getByText("A disc").waitFor();
+  assert.equal(await answer.locator("img").count(), 1);
+  assert.doesNotMatch(await answer.innerText(), /fake/);
+  const made = await answer.locator("img").evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  });
+  assert.deepEqual(made, [48, 36]);
   await closeApp(app);
 });
