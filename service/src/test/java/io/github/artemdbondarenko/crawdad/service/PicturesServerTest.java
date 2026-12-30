@@ -10,8 +10,11 @@ import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureFiles;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry;
 import io.github.artemdbondarenko.crawdad.service.speech.Speech;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.HttpCookie;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,11 +22,13 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.junit.jupiter.api.AfterEach;
@@ -84,15 +89,21 @@ class PicturesServerTest {
 
     /** Creates a chat with the picture alone and returns its id. */
     private String newChatWithThePicture() throws Exception {
+        assertThat(newChat("", List.of(ID)))
+                .isEqualTo("You said: \nPictures: image/png " + PICTURE.length + " bytes");
+        return stores.registry().snapshot().getFirst().sessionId();
+    }
+
+    /** Creates a chat with a message and returns the answer. */
+    private String newChat(String text, List<String> pictures) throws Exception {
         String authority = server.address().getAuthority();
         ClientUpgradeRequest upgrade = new ClientUpgradeRequest(URI.create("ws://" + authority + "/ws"));
         upgrade.setHeader("Origin", "http://" + authority);
         upgrade.setCookies(List.of(new HttpCookie("crawdad_device_" + server.address().getPort(), laptop.key())));
         Inbox chat = new Inbox();
         chat.session = webSocketClient.connect(chat, upgrade).get(5, TimeUnit.SECONDS);
-        chat.send(new UserMessage(null, "draft", "", "ask", List.of(ID)));
-        assertThat(chat.answerText()).isEqualTo("You said: \nPictures: image/png " + PICTURE.length + " bytes");
-        return stores.registry().snapshot().getFirst().sessionId();
+        chat.send(new UserMessage(null, "draft", text, "ask", pictures.isEmpty() ? null : pictures));
+        return chat.answerText();
     }
 
     @Test
@@ -119,6 +130,47 @@ class PicturesServerTest {
             assertThat(answer.headers().firstValue("Content-Security-Policy")).isPresent();
             assertThat(answer.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
             assertThat(answer.headers().allValues("Cache-Control")).containsExactly("no-store");
+        }
+    }
+
+    /** The fake agent repeats the text, so the picture is one that an answer names. */
+    @Test
+    @Tag("PIC-1")
+    @Tag("PIC-10")
+    @Tag("PIC-23")
+    void aPictureOfAnAnswerIsForPairedDevicesAndNeverFromTheDataDirectory() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PICTURE);
+        Path closed = Files.write(data.data().resolve("closed.png"), PICTURE);
+
+        newChat("![a](" + shot + ") ![b](" + closed + ")", List.of());
+
+        String chat = stores.registry().snapshot().getFirst().sessionId();
+        await(() -> answerOf(chat).isPresent());
+        List<TimelineEntry.AnswerPicture> pictures = answerOf(chat).orElseThrow().pictures();
+        assertThat(pictures.getLast().problem()).isEqualTo(TimelineEntry.PictureProblem.MISSING);
+        String path = "/pictures/" + chat + "/" + pictures.getFirst().picture().id();
+        assertThat(http.send(request(path).build(), BodyHandlers.ofByteArray()).body()).isEqualTo(PICTURE);
+        HttpRequest stranger = HttpRequest.newBuilder(URI.create("http://" + server.address().getAuthority() + path))
+                .build();
+        HttpResponse<byte[]> refused = http.send(stranger, BodyHandlers.ofByteArray());
+        assertThat(refused.statusCode()).isEqualTo(401);
+        assertThat(refused.body()).isNotEqualTo(PICTURE);
+    }
+
+    private Optional<TimelineEntry.Agent> answerOf(String chat) {
+        try {
+            return stores.timelines().page(chat, null, Integer.MAX_VALUE).entries().stream()
+                    .filter(TimelineEntry.Agent.class::isInstance).map(TimelineEntry.Agent.class::cast).findFirst();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void await(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("the condition within 5 s").isLessThan(deadline);
+            Thread.sleep(5);
         }
     }
 

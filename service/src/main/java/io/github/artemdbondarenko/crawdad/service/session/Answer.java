@@ -1,5 +1,9 @@
 package io.github.artemdbondarenko.crawdad.service.session;
 
+import io.github.artemdbondarenko.crawdad.service.pictures.AgentPictureFile;
+import io.github.artemdbondarenko.crawdad.service.session.PictureMarks.Mark;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.AnswerPicture;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.PictureProblem;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore.Draft;
 import java.io.IOException;
 import java.time.Instant;
@@ -9,7 +13,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 /**
@@ -32,11 +39,25 @@ final class Answer {
     final Map<String, String> agreedModes = new HashMap<>();
     /** The mode was reset meanwhile, so the answer must not go on ({@code SES-35}). */
     boolean resetMeanwhile;
+    /** The id the agent completed the answer with, while it waits for its last pictures ({@code PIC-25}), or null. */
+    volatile String completedId;
+    /** Its images, for as long as the chat reads their files. */
+    AnswerPictures pictures;
+    /** Completes when the answer is over for the chat. */
+    final CompletableFuture<Void> over = new CompletableFuture<>();
 
     private final Instant startedAt;
     private final StringBuilder text = new StringBuilder();
     /** Completed text segments and events in the order they first appeared. */
     private final Map<String, TimelineEntry> items = new LinkedHashMap<>();
+    /** The number of images up to the end of each completed text segment, in their order. */
+    private final List<Integer> segmentEnds = new ArrayList<>();
+    private final PictureMarks marks = new PictureMarks();
+    private int images;
+    /** What became of the images, by their places in the answer. */
+    private final NavigableMap<Integer, AnswerPicture> told = new TreeMap<>();
+    /** Is told of every image, at once. */
+    private Consumer<Mark> onImage = image -> {};
     /** Null until the agent has started. */
     private String messageId;
     /** Null when there is none, or it could not be written. */
@@ -59,11 +80,19 @@ final class Answer {
      */
     static List<TimelineEntry> interrupted(List<TimelineEntry> parts, Instant now) {
         Answer answer = new Answer(null, now, null, null);
+        // The same images as the service that was killed has found.
+        List<Mark> unread = new ArrayList<>();
+        answer.onImage(image -> {
+            if (AgentPictureFile.pathOf(image.source()).isPresent() && unread.size() < AnswerPictures.MAX_IMAGES) {
+                unread.add(image);
+            }
+        });
         for (TimelineEntry part : parts) {
             switch (part) {
                 case TimelineEntry.Agent agent -> {
                     answer.messageId = agent.messageId();
-                    answer.text.append(agent.text());
+                    answer.add(agent.text());
+                    agent.pictures().forEach(answer::add);
                 }
                 case TimelineEntry.Tool call -> answer.add(call);
                 case TimelineEntry.Approval request -> answer.event("request " + request.requestId(),
@@ -74,6 +103,12 @@ final class Answer {
                     // No part of an answer, and neither is a note: somebody else wrote it there.
                 }
                 case TimelineEntry.Note note -> {}
+            }
+        }
+        answer.endText();
+        for (Mark image : unread) {
+            if (!answer.told.containsKey(image.place())) {
+                answer.add(new AnswerPicture(image.place(), image.source(), null, PictureProblem.MISSING, null));
             }
         }
         return answer.entries(TimelineEntry.End.INTERRUPTED, now);
@@ -117,9 +152,30 @@ final class Answer {
         keep(to -> to.keep(new TimelineEntry.Agent(id, "", null, startedAt)));
     }
 
+    void onImage(Consumer<Mark> listener) {
+        onImage = listener;
+    }
+
     void add(String part) {
         text.append(part);
         keep(to -> to.keep(part));
+        found(marks.add(part));
+    }
+
+    /** What became of an image, with its place in the answer; its text segment may have ended by now. */
+    void add(AnswerPicture picture) {
+        told.put(picture.place(), picture);
+        keep(to -> to.keep(new TimelineEntry.Agent(messageId, "", null, startedAt, List.of(picture))));
+    }
+
+    /** No more text comes in this segment; may be called again. */
+    void endText() {
+        found(marks.endSegment());
+    }
+
+    private void found(List<Mark> found) {
+        images += found.size();
+        found.forEach(onImage);
     }
 
     /** Only a new event ends a segment. A status update keeps the original position. */
@@ -127,6 +183,8 @@ final class Answer {
         if (!text.isEmpty() && !items.containsKey(key)) {
             items.put("text " + items.size(), new TimelineEntry.Agent(messageId, text.toString(), null, startedAt));
             text.setLength(0);
+            endText();
+            segmentEnds.add(images);
         }
         items.put(key, entry);
     }
@@ -165,9 +223,13 @@ final class Answer {
         List<TimelineEntry> entries = new ArrayList<>(items.size() + 1);
         Instant at = end == null ? startedAt : now;
         boolean hasText = false;
+        int segment = 0;
+        int before = 0;
         for (TimelineEntry item : items.values()) {
-            if (item instanceof TimelineEntry.Agent segment) {
-                entries.add(new TimelineEntry.Agent(messageId, segment.text(), end, at));
+            if (item instanceof TimelineEntry.Agent ended) {
+                int last = segmentEnds.get(segment++);
+                entries.add(new TimelineEntry.Agent(messageId, ended.text(), end, at, picturesOf(before, last)));
+                before = last;
                 hasText = true;
             } else {
                 entries.add(item);
@@ -175,8 +237,16 @@ final class Answer {
         }
         // A turn with only actions still needs an entry carrying its end.
         if (messageId != null && (!hasText || !text.isEmpty())) {
-            entries.add(new TimelineEntry.Agent(messageId, text.toString(), end, at));
+            entries.add(new TimelineEntry.Agent(messageId, text.toString(), end, at,
+                    picturesOf(before, Integer.MAX_VALUE)));
         }
         return entries;
+    }
+
+    /** The pictures of the segment whose images are those after {@code before} up to {@code last}. */
+    private List<AnswerPicture> picturesOf(int before, int last) {
+        return told.subMap(before, false, last, true).values().stream()
+                .map(picture -> new AnswerPicture(picture.place() - before, picture.source(), picture.picture(),
+                        picture.problem(), picture.shown())).toList();
     }
 }

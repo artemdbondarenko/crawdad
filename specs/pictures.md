@@ -323,7 +323,9 @@ Covers: `PIC-23`–`PIC-25`, `PIC-27`, `PIC-28`.
   NOT make
   the text, a request or **Stop** wait for them. When a file is not read in time (`PIC-18`), the service MUST go on
   with the next one. An answer the agent has completed MUST end only when each of its images has its picture or
-  its reason, or the time for all of them is over. An answer that is stopped or fails MUST NOT wait. An image that
+  its reason, or the time for all of them is over. An answer that is stopped or fails MUST NOT wait. When an
+  answer the agent has completed is stopped while it waits, by the owner or by the service, it MUST end at once and as
+  completed: with `agent.message.end`, and without a note in the timeline. An image that
   has no picture then gets the reason `missing`. When the chat is deleted meanwhile, no picture may stay.
 - **PIC-26.** A picture the adapter reports ([`ADAPTER-56`](agent-adapters.md)) MUST be checked and kept as one from a
   file,
@@ -386,5 +388,5 @@ An entry `user` of the [timeline](sessions.md#timeline-entries) with pictures ho
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `PIC-18` | There are no limits for the pictures of the agent. | #306 |
-| `PIC-21`–`PIC-27` | The service does nothing with the images of an answer. | #306 |
+| `PIC-26`, `PIC-27` | An adapter cannot report a picture. | #306 |
+| `PIC-28` | The client shows no pictures of an answer. | #306 |

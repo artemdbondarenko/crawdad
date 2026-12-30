@@ -464,6 +464,15 @@ public final class PictureStore {
         DataDirectory.sync(chat);
     }
 
+    /** Deletes a picture that {@link #keepOfAgent} put into the chat, if it is there still. */
+    public synchronized void detachOfAgent(String sessionId, String id) throws IOException {
+        Path file = folderOf(sessionId).resolve(AGENT).resolve(id);
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            agentTotal -= deleteFile(file);
+            DataDirectory.sync(file.getParent());
+        }
+    }
+
     /** Deletes every picture of the chat; what is left after a failure can be deleted again. */
     public synchronized void deleteChat(String sessionId) throws IOException {
         deleteFolder(folderOf(sessionId));

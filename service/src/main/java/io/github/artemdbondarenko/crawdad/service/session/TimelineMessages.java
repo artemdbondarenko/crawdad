@@ -80,6 +80,13 @@ final class TimelineMessages {
         return problem == null ? null : wireName(problem);
     }
 
+    /** What became of an image of an answer; the place is the one in the whole answer. */
+    static ProtocolMessage.AgentPicture message(String sessionId, String messageId,
+            TimelineEntry.AnswerPicture image) {
+        return new ProtocolMessage.AgentPicture(sessionId, messageId, image.place(), image.source(),
+                picture(image.picture()), problem(image.problem()), image.shown());
+    }
+
     private static ProtocolMessage.TimelineEntry message(TimelineEntry entry) {
         return switch (entry) {
             case TimelineEntry.User user -> new ProtocolMessage.TimelineEntry.User(user.text(), user.at().toString(),
