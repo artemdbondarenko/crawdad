@@ -2584,6 +2584,112 @@ class ChatsTest {
         assertThat(kinds(laptop.history(one))).last().isEqualTo("Agent  and more end");
     }
 
+    /** {@code S-PIC-8}. */
+    @Test
+    @Tag("PIC-26")
+    @Tag("PIC-27")
+    @Tag("SES-16")
+    @Tag("LOG-10")
+    void aPictureTheAgentHasMadeStandsWhereItCameAndIsShownOnce() throws Exception {
+        String cat = temp.resolve("cat.png").toString();
+        String dog = temp.resolve("dog.png").toString();
+        Files.write(Path.of(cat), PNG);
+        Files.write(Path.of(dog), PNG);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "Here it is:"));
+            listener.accept(new AgentEvent.PictureMade("m1", WIDE, cat));
+            listener.accept(new AgentEvent.PictureMade("m1", "no picture".getBytes(StandardCharsets.UTF_8), dog));
+            listener.accept(new AgentEvent.PictureMade("m1", null, null));
+            listener.accept(new AgentEvent.Delta("m1", "![a cat](" + cat + ") ![a dog](" + dog + ")"));
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("draw");
+        AgentPicture made = laptop.next(AgentPicture.class);
+        assertThat(made).returns(null, AgentPicture::place).returns(null, AgentPicture::source);
+        assertThat(made.picture()).returns(1000, ProtocolMessage.Picture::width);
+        assertThat(laptop.next(AgentPicture.class)).returns(null, AgentPicture::place)
+                .returns("unsupported", AgentPicture::problem);
+        assertThat(laptop.next(AgentPicture.class).problem()).isEqualTo("missing");
+        assertThat(laptop.next(AgentPicture.class)).returns(1, AgentPicture::place).returns(true, AgentPicture::shown);
+        laptop.idle(one);
+        assertThat(laptop.all).filteredOn(AgentPicture.class::isInstance).hasSize(4);
+
+        // In another answer the file is read as any other.
+        answerWith("![a dog](" + dog + ")", () -> {});
+        laptop.send(new UserMessage(one, "again", "ask"));
+        AgentPicture named = laptop.next(AgentPicture.class);
+        assertThat(named.picture()).returns(40, ProtocolMessage.Picture::width);
+        laptop.idle(one);
+        restart(A);
+
+        laptop = connect("laptop");
+        laptop.open(one);
+        List<TimelineEntry> history = laptop.history(one);
+        assertThat(kinds(history)).startsWith("User draw", "Agent Here it is: end", "Picture null",
+                "Picture unsupported", "Picture missing");
+        assertThat(((TimelineEntry.AgentPicture) history.get(2)).picture()).isEqualTo(made.picture());
+        assertThat(((TimelineEntry.Agent) history.get(5)).pictures()).singleElement()
+                .returns(true, ProtocolMessage.AnswerPicture::shown);
+        assertThat(keptOfAgent(one)).extracting(file -> file.getFileName().toString())
+                .containsExactlyInAnyOrder(made.picture().id(), named.picture().id());
+    }
+
+    @Test
+    @Tag("PIC-26")
+    void aPictureMadeForAnAnswerThatIsOverIsNotKept() throws Exception {
+        CountDownLatch reported = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.PictureMade("m1", PNG, null));
+            reported.countDown();
+        };
+        Client phone = connect("phone");
+        String one = phone.newChat("draw");
+        phone.next(ProtocolMessage.AgentMessageStart.class);
+
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+        assertThat(reported.await(5, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(keptOfAgent(one)).isEmpty();
+        assertThat(phone.all).noneMatch(AgentPicture.class::isInstance);
+    }
+
+    @Test
+    @Tag("PIC-25")
+    @Tag("PIC-26")
+    // On a thread of its own: a wait for a lock cannot be interrupted.
+    @org.junit.jupiter.api.Timeout(value = 20,
+            threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
+    void anAnswerThatIsCutDoesNotWaitForAPictureThatIsBeingKept() throws Exception {
+        BlockingQueue<Thread> reporting = new LinkedBlockingQueue<>();
+        CountDownLatch reported = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            agent.waitForAWord();
+            reporting.add(Thread.currentThread());
+            listener.accept(new AgentEvent.PictureMade("m1", PNG, null));
+            reported.countDown();
+        };
+        Client phone = connect("phone");
+        String one = phone.newChat("draw");
+        phone.next(ProtocolMessage.AgentMessageStart.class);
+
+        // Whoever holds the store holds the picture back.
+        synchronized (pictures) {
+            agent.wake.add("report");
+            Thread agentThread = reporting.poll(5, TimeUnit.SECONDS);
+            await(() -> agentThread.getState() == Thread.State.BLOCKED);
+            chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+            phone.next(AgentMessageStopped.class);
+        }
+
+        assertThat(reported.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(keptOfAgent(one)).isEmpty();
+    }
+
     @Test
     @Tag("PIC-25")
     void anAnswerEndsAsSoonAsItsLastPictureIsThere() throws Exception {

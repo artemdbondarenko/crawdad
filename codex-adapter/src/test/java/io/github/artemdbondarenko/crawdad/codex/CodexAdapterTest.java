@@ -885,6 +885,24 @@ class CodexAdapterTest {
         assertThat(events.getLast()).isInstanceOf(AgentEvent.End.class);
     }
 
+    /** {@code S-PIC-8}. */
+    @Test
+    @Tag("CODEX-27")
+    @Tag("ADAPTER-56")
+    void aGeneratedPictureIsReportedWhereItCameAndAFailedOrViewedOneIsNot() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        List<AgentEvent> events = ask(adapter, adapter.startSession("default").id(), "draw");
+
+        String messageId = events.getFirst().messageId();
+        assertThat(events).containsExactly(new AgentEvent.Start(messageId),
+                new AgentEvent.Delta(messageId, "Here it is."),
+                new AgentEvent.PictureMade(messageId, new byte[] {1, 2, 3}, "/codex/cat.png"),
+                new AgentEvent.PictureMade(messageId, null, null),
+                new AgentEvent.PictureMade(messageId, null, null),
+                new AgentEvent.End(messageId));
+    }
+
     /** Runs {@code text} on another thread; returns once the answer has started, or its request is shown. */
     private static java.util.concurrent.CompletableFuture<Void> inBackground(CodexAdapter adapter, String session,
             String text, List<AgentEvent> events, Class<? extends AgentEvent> until) throws InterruptedException {

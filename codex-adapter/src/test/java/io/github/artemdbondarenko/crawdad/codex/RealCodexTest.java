@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -97,6 +98,24 @@ class RealCodexTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         assertThat(ImageIO.write(image, format, out)).isTrue();
         return new Picture("image/" + format, out.toByteArray());
+    }
+
+    @Test
+    @Tag("CODEX-27")
+    void codexGeneratesAPicture() throws Exception {
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
+        try {
+            List<AgentEvent> events = new ArrayList<>();
+            adapter.sendMessage(adapter.startSession("default").id(),
+                    "Generate a small picture of a red circle with your image generation tool.", "default",
+                    events::add);
+
+            assertThat(events).filteredOn(AgentEvent.PictureMade.class::isInstance).isNotEmpty().allSatisfy(event ->
+                    assertThat(ImageIO.read(new ByteArrayInputStream(((AgentEvent.PictureMade) event).content())))
+                            .isNotNull());
+        } finally {
+            adapter.close();
+        }
     }
 
     @Test

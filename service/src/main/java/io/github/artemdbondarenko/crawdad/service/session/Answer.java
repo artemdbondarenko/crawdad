@@ -205,6 +205,12 @@ final class Answer {
         keep(to -> to.keep(change));
     }
 
+    /** A picture the agent has made stands where it came, as a tool call does ({@code PIC-26}). */
+    void add(TimelineEntry.AgentPicture picture) {
+        event("picture " + items.size(), picture);
+        keep(to -> to.keep(picture));
+    }
+
     /** The request is not open any more; nothing happens when it was not. */
     void close(String requestId, String outcome) {
         if (open.remove(requestId) != null) {

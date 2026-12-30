@@ -43,7 +43,9 @@ The adapter `codex` of this repository is a complete example: its specification 
 3. **Answer.** `sendMessage(sessionId, text, modeId, listener)` starts an answer in the mode of the chat,
    which the adapter checks the agent took (`ADAPTER-35`); the adapter reports it
    through the listener as `Start`, any number of `Delta` and `End` (`MSG-4`, `MSG-5`), or fails it
-   (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`). A message of the owner may hold
+   (`MSG-9`). Tool calls of the agent are `ToolCall` events (`MSG-15`, `MSG-21`). A picture the agent has made and
+   reports apart from its text, such as a generated one, may go to the service as `PictureMade` (`ADAPTER-56`); the event
+   is optional. The pictures that the text names the service finds by itself (`ADAPTER-57`). A message of the owner may hold
    pictures ([Pictures in the chat](../specs/pictures.md)). The service gives them to the adapter just before the text,
    with `givePictures(sessionId, pictures)`, and the adapter answers `TAKEN` or `NOT_SUPPORTED`
    (`ADAPTER-52`–`ADAPTER-54`). Pictures that are taken go to the agent with that text. By default they are not supported,
@@ -164,6 +166,8 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-52` | the adapter answers at once whether it takes the pictures of the next text; "not supported" by default | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-53` | the agent gets all pictures taken, in their order, with the next text only, or the text fails | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-54` | no picture is written to a disk or to the log of the adapter | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-56` | a picture the agent has made itself may be reported with its content and path, never one it only looked at or failed to make | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-57` | an image in the text of an answer is passed on as the agent wrote it | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-58` | forking a session is optional; a fork remembers up to the last answer that has ended, takes over neither mode nor grants, and leaves the other session alone | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-59` | no fork, or none in time, is a failure; nothing is started instead, and a late fork is let go of | [agent-adapters.md](../specs/agent-adapters.md) |
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |

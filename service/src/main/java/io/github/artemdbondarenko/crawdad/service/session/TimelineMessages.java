@@ -80,6 +80,12 @@ final class TimelineMessages {
         return problem == null ? null : wireName(problem);
     }
 
+    /** What became of a picture the agent has made; it has no place in the text. */
+    static ProtocolMessage.AgentPicture message(String sessionId, TimelineEntry.AgentPicture made) {
+        return new ProtocolMessage.AgentPicture(sessionId, made.messageId(), null, null, picture(made.picture()),
+                problem(made.problem()), null);
+    }
+
     /** What became of an image of an answer; the place is the one in the whole answer. */
     static ProtocolMessage.AgentPicture message(String sessionId, String messageId,
             TimelineEntry.AnswerPicture image) {

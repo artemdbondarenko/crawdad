@@ -157,6 +157,9 @@ final class CodexAdapter implements AgentAdapter {
         record Tool(String turnId, String toolId, AgentEvent.ToolKind kind, String title, AgentEvent.ToolStatus status)
                 implements TurnEvent {}
 
+        /** Codex has generated a picture ({@code CODEX-27}); {@code content} and {@code path} may be null. */
+        record Generated(String turnId, byte[] content, String path) implements TurnEvent {}
+
         /** Codex asks the owner ({@code CODEX-8}). */
         record Asked(String turnId, Request request) implements TurnEvent {}
 
@@ -587,6 +590,13 @@ final class CodexAdapter implements AgentAdapter {
                     turn.add(new TurnEvent.MessageEnded(turnId, item.path("id").asString("")));
                     return;
                 }
+                if (method.equals("item/completed") && item.path("type").asString("").equals("imageGeneration")
+                        && !item.hasNonNull("failure")) {
+                    String path = item.path("savedPath").asString("");
+                    turn.add(new TurnEvent.Generated(turnId, decoded(item.path("result").asString("")),
+                            path.startsWith("/") ? path : null));
+                    return;
+                }
                 TurnEvent.Tool tool = tool(turnId, item, method.equals("item/started"));
                 // Any other item is not a tool call (CODEX-14), but Codex is at work on the turn (CODEX-11).
                 turn.add(tool != null ? tool : new TurnEvent.Activity(turnId));
@@ -610,6 +620,15 @@ final class CodexAdapter implements AgentAdapter {
                     params.path("turn").path("status").asString("")));
             // Nothing of it reaches the answer (CODEX-9), but Codex is at work on the turn (CODEX-11).
             default -> turn.add(new TurnEvent.Activity(params.path("turnId").asString("")));
+        }
+    }
+
+    /** The content of a picture; null when there is none, or it is not base64. */
+    private static byte[] decoded(String base64) {
+        try {
+            return base64.isEmpty() ? null : Base64.getDecoder().decode(base64);
+        } catch (IllegalArgumentException e) {
+            return null;
         }
     }
 
@@ -1046,6 +1065,8 @@ final class CodexAdapter implements AgentAdapter {
                     }
                     case TurnEvent.Tool tool -> listener.accept(new AgentEvent.ToolCall(messageId, tool.toolId(),
                             tool.kind(), tool.title(), tool.status()));
+                    case TurnEvent.Generated generated -> listener.accept(new AgentEvent.PictureMade(messageId,
+                            generated.content(), generated.path()));
                     case TurnEvent.Asked asked -> {
                         AgentEvent.ApprovalRequest request = asked.request().event();
                         open.add(request.requestId());

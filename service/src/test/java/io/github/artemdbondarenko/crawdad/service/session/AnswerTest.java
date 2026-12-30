@@ -3,6 +3,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Agent;
+import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.AgentPicture;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.AnswerPicture;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.Approval;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.End;
@@ -134,6 +135,26 @@ class AnswerTest {
         assertThat(answer.entries(null, START)).containsExactly(
                 new Agent("m", "![a](a.png) ![b](b.png)", null, START, List.of(shown(1, "a.png"), shown(2, "b.png"))),
                 RUNNING, new Agent("m", "![c](c.png)", null, START, List.of(missing(1, "c.png"))));
+    }
+
+    @Test
+    @Tag("PIC-26")
+    @Tag("SES-10")
+    void aPictureTheAgentHasMadeEndsASegmentAlsoInADraft() {
+        AgentPicture made = new AgentPicture("m", new Picture("id", "image/png", 40, 30), null);
+        Answer answer = new Answer(null, START, null, null);
+        answer.started("m");
+        answer.add("before");
+        answer.add(made);
+        answer.add(made);
+        answer.add("after");
+        Agent start = new Agent("m", "", null, START);
+
+        assertThat(answer.entries(End.INTERRUPTED, FINISH)).containsExactly(
+                new Agent("m", "before", End.INTERRUPTED, FINISH), made, made,
+                new Agent("m", "after", End.INTERRUPTED, FINISH));
+        assertThat(Answer.interrupted(List.of(start, start.withText("before"), made, made, start.withText("after")),
+                FINISH)).isEqualTo(answer.entries(End.INTERRUPTED, FINISH));
     }
 
     @Test
