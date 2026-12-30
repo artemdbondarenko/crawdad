@@ -68,6 +68,24 @@ final class FolderFiles implements AutoCloseable {
         }
     }
 
+    /** What the system knows about what is at {@code path}, whatever it is; {@code null} when nothing is there. */
+    Status status(byte[] path) throws IOException {
+        int descriptor;
+        try {
+            descriptor = NativeFiles.open(folder, path, NativeFiles.FIND | NativeFiles.LINK_ITSELF, REFUSED);
+        } catch (RefusedException e) {
+            if (e.missing()) {
+                return null;
+            }
+            throw e;
+        }
+        try {
+            return NativeFiles.status(descriptor);
+        } finally {
+            NativeFiles.close(descriptor);
+        }
+    }
+
     private static Found read(int descriptor, int limit) throws IOException {
         Status status = NativeFiles.status(descriptor);
         if (status.isLink()) {
