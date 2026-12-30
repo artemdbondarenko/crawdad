@@ -204,6 +204,49 @@ class FolderTrustServerTest {
                 .extracting(entry -> ((Note) entry).note()).containsExactly("context_lost");
     }
 
+    @Test
+    @Tag("TRUST-5")
+    @Tag("SES-49")
+    void aSubchatWhoseSessionStartsWhileTheTrustIsLostIsNotCreated() throws Exception {
+        write("FAKE.md", "Be brief.\n");
+        Inbox laptop = trustingLaptop();
+        Inbox phone = connect(phoneKey);
+        String resetId = phone.next(ServiceReady.class).modeResetId();
+        String main = phone.newChat("hello");
+        phone.next(AgentMessageEnd.class);
+        phone.idle();
+        agent.duringStart = () -> {
+            write("FAKE.md", "Be kind.\n");
+            phone.send(new UserMessage(main, "hi", "ask"));
+            phone.next(FolderTrustChanged.class);
+        };
+
+        laptop.send(new UserMessage(null, "draft", "sub", "ask", null, main, resetId, null));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class))
+                .isEqualTo(new ProtocolMessage.Error(null, "draft", ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
+        agent.await("end", "end");
+        assertThat(agent.calls).containsExactlyInAnyOrder("start ask", "start ask", "end", "end");
+    }
+
+    @Test
+    @Tag("TRUST-3")
+    @Tag("SES-49")
+    void aFolderThatChangesWhileTheSessionOfASubchatStartsIsNoticedBeforeItsText() throws Exception {
+        write("FAKE.md", "Be brief.\n");
+        Inbox laptop = trustingLaptop();
+        String main = laptop.newChat("hello");
+        laptop.next(AgentMessageEnd.class);
+        laptop.idle();
+        agent.duringStart = () -> write("FAKE.md", "Be kind.\n");
+
+        laptop.send(new UserMessage(null, "draft", "sub", "ask", null, main, "r", null));
+
+        assertThat(laptop.next(FolderTrustChanged.class)).isEqualTo(new FolderTrustChanged(false));
+        assertThat(laptop.next(ProtocolMessage.Error.class))
+                .isEqualTo(new ProtocolMessage.Error(null, "draft", ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
+    }
+
     /** {@code S-TRUST-3}. */
     @Test
     @Tag("TRUST-3")

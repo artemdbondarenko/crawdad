@@ -136,6 +136,7 @@ const SUMMARY: SessionSummary = {
   mode_id: "ask",
   pinned: false,
   archived: false,
+  can_fork: false,
 };
 
 const UNKNOWN_MODE: Mode = {

@@ -1,11 +1,15 @@
 package io.github.artemdbondarenko.crawdad.service.session;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
+import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
+import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.log.WarningAggregator;
@@ -58,11 +62,20 @@ public final class Chats {
     /** How many characters of the first text make the title ({@code SES-6}). */
     private static final int TITLE_LENGTH = 40;
 
+    /** Why a chat is not created: for the client, and for the log. */
+    record Refusal(ErrorCode code, String text, String why) {
+
+        static Refusal noMainChat(String id) {
+            return new Refusal(ErrorCode.UNKNOWN_CHAT, "Unknown session: " + id, "there is no main chat any more");
+        }
+    }
+
     private static final Pattern CURSOR = Pattern.compile("[1-9][0-9]{0,8}");
     private static final String LONGEST_CURSOR = "999999999";
 
     private final AgentAdapter adapter;
     private final boolean canStop;
+    private final boolean canFork;
     private final SessionRegistry registry;
     private final TimelineStore timelines;
     private final PictureStore pictures;
@@ -75,6 +88,13 @@ public final class Chats {
     private final Set<ChatClient> clients = new CopyOnWriteArraySet<>();
     /** In the order of creation; guarded by itself. */
     private final NumberedMap<Chat> chats = new NumberedMap<>();
+    /**
+     * Held while a subchat is added and while a chat begins to be deleted, so that no subchat is left without its main
+     * chat. It comes before the monitors of the chats and of {@link #chats}; the agent is never called under it.
+     */
+    private final Object groups = new Object();
+    /** Free modes are being reset: no subchat is added in one ({@code SES-50}). */
+    private volatile boolean resetting;
     private volatile boolean stopped;
 
     /**
@@ -87,6 +107,7 @@ public final class Chats {
             InstantSource clock, Executor threads) {
         this.adapter = adapter;
         this.canStop = adapter.canStop();
+        this.canFork = adapter.canForkSessions();
         this.registry = registry;
         this.timelines = timelines;
         this.pictures = pictures;
@@ -109,8 +130,18 @@ public final class Chats {
         for (SessionEntry entry : registry.snapshot()) {
             if (entry.adapter().equals(newChats.adapter())
                     && entry.workdir().equals(newChats.workingDirectory().toString())) {
-                chats.add(entry.sessionId(), new Chat(this, entry, false));
+                chats.add(entry.sessionId(), new Chat(this, entry, false, hasMessage(entry.sessionId())));
             }
+        }
+    }
+
+    /** Whether an earlier run took a text in the chat; its answer has ended by now, in whatever way. */
+    private boolean hasMessage(String id) {
+        try {
+            return canFork && timelines.hasMessage(id);
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.log(Level.WARNING, "The timeline of chat " + LogText.safe(id) + " cannot be read: " + LogText.cause(e));
+            return false;
         }
     }
 
@@ -225,6 +256,11 @@ public final class Chats {
     /** Whether the agent can stop an answer ({@code MSG-18}). */
     public boolean canStop() {
         return canStop;
+    }
+
+    /** Whether the agent can fork a session ({@code ADAPTER-58}). */
+    boolean canFork() {
+        return canFork;
     }
 
     SessionRegistry registry() {
@@ -413,7 +449,11 @@ public final class Chats {
      * {@code shownState} and {@code shownTurnAt} ({@code SES-41}); the connection need not have it open.
      */
     public void delete(ChatClient client, String sessionId, String shownState, String shownTurnAt) {
-        with(client, sessionId, chat -> chat.delete(client, shownState, shownTurnAt));
+        with(client, sessionId, chat -> {
+            synchronized (groups) {
+                chat.delete(client, shownState, shownTurnAt);
+            }
+        });
     }
 
     /** The files of the chat are deleted: from now on it does not exist ({@code SES-44}). */
@@ -425,11 +465,14 @@ public final class Chats {
         tellAll(new ProtocolMessage.SessionDeleted(chat.id(), agentRecordLeft));
     }
 
-    private void with(ChatClient client, String sessionId, Consumer<Chat> action) {
-        Chat chat;
+    private Chat find(String sessionId) {
         synchronized (chats) {
-            chat = chats.get(sessionId);
+            return chats.get(sessionId);
         }
+    }
+
+    private void with(ChatClient client, String sessionId, Consumer<Chat> action) {
+        Chat chat = find(sessionId);
         if (chat == null) {
             client.send(new ProtocolMessage.Error(sessionId, ErrorCode.UNKNOWN_CHAT,
                     "Unknown session: " + sessionId));
@@ -445,11 +488,7 @@ public final class Chats {
     public void create(ChatClient client, String draftId, String text, List<String> pictureIds, String shownMode) {
         Instant at = clock.instant();
         folder.check();
-        if (client.gone() || stopped) {
-            return;
-        }
-        if (!folder.trusted()) {
-            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
+        if (client.gone() || stopped || refuseUntrusted(client, draftId)) {
             return;
         }
         String modeId = newChats.id();
@@ -458,20 +497,12 @@ public final class Chats {
                     "The mode of new chats has changed; check it and send the text again"));
             return;
         }
-        if (!limits.mayCreate(client, at)) {
-            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.TOO_MANY_NEW_CHATS,
-                    "Too many new chats; try again in a minute"));
-            return;
-        }
-        Optional<Held> held = pictures.hold(client.device().id(), pictureIds);
+        Optional<Held> held = place(client, draftId, pictureIds, at);
         if (held.isEmpty()) {
-            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.PICTURE_GONE, PICTURE_GONE));
             return;
         }
-        SessionEntry entry = new SessionEntry(UUID.randomUUID().toString(), newChats.adapter(),
-                newChats.workingDirectory().toString(), null, title(text), at, at, SessionState.ANSWERING,
-                new ChosenMode(modeId, client.device().id(), at));
-        Chat chat = new Chat(this, entry, true);
+        SessionEntry entry = newEntry(client, text, modeId, at);
+        Chat chat = new Chat(this, entry, true, false);
         synchronized (chats) {
             if (stopped) {
                 // Since the check above; shutDown() may not see this chat.
@@ -497,6 +528,185 @@ public final class Chats {
         open(client, chat, () -> chat.begin(client, draftId, new Chat.Sent(text, held.get()), shownMode, at));
     }
 
+    private boolean refuseUntrusted(ChatClient client, String draftId) {
+        if (folder.trusted()) {
+            return false;
+        }
+        client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED));
+        return true;
+    }
+
+    /** Counts a new chat of the device and holds the pictures of its first message; empty, after an error, if not. */
+    private Optional<Held> place(ChatClient client, String draftId, List<String> pictureIds, Instant at) {
+        if (!limits.mayCreate(client, at)) {
+            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.TOO_MANY_NEW_CHATS,
+                    "Too many new chats; try again in a minute"));
+            return Optional.empty();
+        }
+        Optional<Held> held = pictures.hold(client.device().id(), pictureIds);
+        if (held.isEmpty()) {
+            client.send(new ProtocolMessage.Error(null, draftId, ErrorCode.PICTURE_GONE, PICTURE_GONE));
+        }
+        return held;
+    }
+
+    private SessionEntry newEntry(ChatClient client, String text, String modeId, Instant at) {
+        return new SessionEntry(UUID.randomUUID().toString(), newChats.adapter(),
+                newChats.workingDirectory().toString(), null, title(text), at, at, SessionState.ANSWERING,
+                new ChosenMode(modeId, client.device().id(), at));
+    }
+
+    // Subchats
+
+    /**
+     * Creates a subchat for its first text and answers the text ({@code SES-47}), or answers with an error and creates
+     * none. Its session is started on a thread of its own, so that the connection goes on meanwhile.
+     */
+    public void createSubchat(ChatClient client, UserMessage first) {
+        Instant at = clock.instant();
+        folder.check();
+        if (client.gone() || stopped || refuseUntrusted(client, first.draftId())) {
+            return;
+        }
+        Chat main = find(first.mainSessionId());
+        Refusal refusal = main == null ? Refusal.noMainChat(first.mainSessionId()) : main.refusesSubchat();
+        if (refusal == null) {
+            refusal = refusesMode(first);
+        }
+        if (refusal != null) {
+            refuse(client, first, refusal);
+            return;
+        }
+        place(client, first.draftId(), first.pictures(), at)
+                .ifPresent(held -> threads.execute(() -> startSubchat(client, first, main, held, at)));
+    }
+
+    private static void refuse(ChatClient client, UserMessage first, Refusal refusal) {
+        client.send(new ProtocolMessage.Error(null, first.draftId(), refusal.code(), refusal.text()));
+    }
+
+    /** Why a subchat may not start in the mode of its first message now, null when it may ({@code SES-50}). */
+    private Refusal refusesMode(UserMessage first) {
+        String modeId = first.modeId();
+        if (!newChats.available(modeId)) {
+            return new Refusal(ErrorCode.MODE_UNAVAILABLE, "The mode is not available: " + modeId,
+                    "its mode is not available");
+        }
+        boolean free = modes().inForce(modeId).free() && !modeId.equals(modes().safe().id());
+        if (!free || !resetting && first.modeResetId().equals(newChats.resetId())) {
+            return null;
+        }
+        return new Refusal(ErrorCode.CHAT_MODE_CHANGED,
+                "Free modes were reset; check the mode and send the text again", "free modes were reset");
+    }
+
+    /** Starts the session of a subchat, as a fork of that of {@code main} if it can be, and then adds the chat. */
+    private void startSubchat(ChatClient client, UserMessage first, Chat main, Held held, Instant at) {
+        Chat chat = new Chat(this, newEntry(client, first.text(), first.modeId(), at), true, false);
+        if (!makeRoomFor(chat)) {
+            pictures.release(held);
+            refuse(client, first, new Refusal(ErrorCode.TOO_MANY_ANSWERS,
+                    "Too many chats have an answer under way; send the text again when one has ended", null));
+            return;
+        }
+        Optional<String> source = Boolean.TRUE.equals(first.withoutFork()) ? Optional.empty() : main.forkable();
+        SessionStart start = null;
+        Refusal refusal;
+        try {
+            start = source.isPresent() ? adapter.forkSession(source.get(), first.modeId())
+                    : adapter.startSession(first.modeId());
+            // The agent may have taken its time, and the first turn does not look at the folder again.
+            folder.check();
+            refusal = add(client, first, main, chat.startedAsSubchat(main.id(), start, source.isEmpty()), chat);
+        } catch (SessionForkException | RuntimeException e) {
+            if (source.isEmpty()) {
+                // That of a fork may hold the external id (SES-26).
+                LOG.log(Level.WARNING, "The agent failed to start a session for a subchat", e);
+            }
+            refusal = source.isPresent()
+                    ? new Refusal(ErrorCode.FORK_UNAVAILABLE, "The agent could not fork the main chat", "no fork")
+                    : new Refusal(ErrorCode.AGENT_FAILED, "The agent could not answer", "the agent failed to start");
+        }
+        if (refusal == null) {
+            LOG.log(Level.INFO, "Subchat {0} of chat {1} is created on {2}: mode {3}, that of the main chat {4}, {5}",
+                    chat.id(), main.id(), LogText.safe(client.device().name()), first.modeId(), main.modeId(),
+                    source.isPresent() ? "with a fork" : "without a fork");
+            open(client, chat, () -> chat.begin(client, first.draftId(), new Chat.Sent(first.text(), held),
+                    first.modeId(), at));
+            return;
+        }
+        limits.releaseLive(chat);
+        pictures.release(held);
+        refuse(client, first, refusal);
+        String fork = "";
+        if (start != null) {
+            fork = letGo(start, source.isPresent());
+        }
+        if (source.isPresent()) {
+            main.archiveRecordAgain();
+        }
+        LOG.log(Level.WARNING, "A subchat of chat {0} could not be created on {1}: {2}{3}", main.id(),
+                LogText.safe(client.device().name()), refusal.why(), fork);
+    }
+
+    /**
+     * Adds a subchat whose session has started, or says why there can be none any more: while the agent was asked, the
+     * main chat may have been deleted, a device revoked or the trust taken back ({@code SES-49}).
+     */
+    private Refusal add(ChatClient client, UserMessage first, Chat main, SessionEntry entry, Chat chat) {
+        synchronized (groups) {
+            Refusal refusal = main.refusesSubchat();
+            if (refusal != null) {
+                return refusal;
+            }
+            synchronized (chats) {
+                // Whoever ends chats marks why before it looks at them all, and so sees this one or is seen here.
+                if (stopped) {
+                    return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The service stops", "the service stops");
+                }
+                if (client.gone()) {
+                    return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The connection is gone",
+                            "the device was revoked or has left");
+                }
+                if (!folder.trusted()) {
+                    return new Refusal(ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED, "the folder is not trusted any more");
+                }
+                refusal = refusesMode(first);
+                if (refusal != null) {
+                    return refusal;
+                }
+                try {
+                    registry.add(entry);
+                } catch (IOException e) {
+                    return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The chat could not be created",
+                            "it cannot be saved: " + LogText.cause(e));
+                }
+                chats.add(chat.id(), chat);
+                return null;
+            }
+        }
+    }
+
+    /** Ends the session of a subchat that is not created; a fork is also deleted, and the log hears whether it was. */
+    private String letGo(SessionStart start, boolean fork) {
+        try {
+            adapter.endSession(start.id());
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "The agent failed to end a session that is not used");
+        }
+        if (!fork || start.externalId().isEmpty()) {
+            return "";
+        }
+        DeleteOutcome outcome;
+        try {
+            outcome = adapter.deleteSession(start.externalId().get());
+        } catch (RuntimeException e) {
+            outcome = DeleteOutcome.FAILED;
+        }
+        return outcome == DeleteOutcome.DELETED || outcome == DeleteOutcome.GONE ? "; the record of its fork is deleted"
+                : "; the record of its fork is left";
+    }
+
     /** The first characters of the text on one line ({@code SES-6}). */
     static String title(String text) {
         String line = text.replace("\r\n", " ").replaceAll("[\\n\\r\\t\\u000B\\f\\u0085\\u2028\\u2029]", " ");
@@ -513,10 +723,24 @@ public final class Chats {
 
     /**
      * A device was revoked: the answers to its texts stop ({@code SES-14}) and every free mode goes back to the safe
-     * one, in every folder ({@code SES-35}). Returns how many modes were reset.
+     * one, in every folder ({@code SES-35}). Returns how many modes were reset. The id of the last reset is another
+     * one afterwards: a connection opened meanwhile knows an id by which it may have seen a chat in its old mode.
      */
     public int deviceRevoked(Predicate<Device> revoked, Instant revokedAt) {
-        List<Chat> own = all();
+        List<Chat> own;
+        synchronized (chats) {
+            resetting = true;
+            own = chats.values();
+        }
+        try {
+            return deviceRevoked(own, revoked, revokedAt);
+        } finally {
+            newChats.renewResetId();
+            resetting = false;
+        }
+    }
+
+    private int deviceRevoked(List<Chat> own, Predicate<Device> revoked, Instant revokedAt) {
         own.forEach(chat -> chat.deviceRevoked(revoked));
         int reset = (int) own.stream().filter(Chat::resetMode).count();
         Set<String> done;

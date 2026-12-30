@@ -391,7 +391,7 @@ class ProtocolSchemaTest {
     }
 
     static final String SUMMARY =
-            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false,\"archived\":false}";
+            "{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false,\"archived\":false,\"can_fork\":true}";
 
     /** The same text with {@code SUMMARY} put in place of each {@code %s}. */
     static String withSummary(String message) {
@@ -462,11 +462,25 @@ class ProtocolSchemaTest {
     }
 
     @Test
+    @Tag("SES-47")
+    void theFirstMessageOfASubchatNamesItsMainChatTogetherWithAReset() {
+        String first = "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hello\",\"mode_id\":\"ask\"%s}";
+        String both = ",\"main_session_id\":\"s1\",\"mode_reset_id\":\"r1\"";
+
+        assertThat(validate(first.formatted(both))).isEmpty();
+        assertThat(validate(first.formatted(both + ",\"without_fork\":true"))).isEmpty();
+        assertThat(validate(first.formatted(",\"main_session_id\":\"s1\""))).isNotEmpty();
+        assertThat(validate(first.formatted(",\"mode_reset_id\":\"r1\""))).isNotEmpty();
+        assertThat(validate(first.formatted(",\"without_fork\":false"))).isNotEmpty();
+        assertThat(validate(first.formatted(both).replace("draft_id", "session_id"))).isNotEmpty();
+    }
+
+    @Test
     @Tag("SES-46")
     void aSummaryNamesTheMainChatTogetherWithWhetherTheSubchatStartedWithoutAFork() {
         String summary = "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\","
                 + "\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false,"
-                + "\"archived\":false%s}}";
+                + "\"archived\":false,\"can_fork\":true%s}}";
 
         assertThat(validate(summary.formatted(""))).isEmpty();
         assertThat(validate(summary.formatted(",\"main_session_id\":\"s0\",\"without_fork\":true"))).isEmpty();

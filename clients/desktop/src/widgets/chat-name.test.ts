@@ -84,6 +84,7 @@ const chat = (id: string, title: string): SessionSummary => ({
   mode_id: "ask",
   pinned: false,
   archived: false,
+  can_fork: false,
 });
 
 let connection: FakeConnection;

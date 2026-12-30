@@ -287,6 +287,8 @@ export const ENGLISH = {
   "error.folder_replaced": "The working folder became another one while it was read.",
   "error.folder_unreadable": "The working folder cannot be read.",
   "error.folder_untrusted": "You have not trusted the working folder.",
+  "error.fork_unavailable":
+    "The agent could not copy the conversation of the main chat, so no subchat was created.",
   "error.invalid_message":
     "The service did not understand a message of this page. Load the page again.",
   "error.mode_changes_too_often": "The mode of the chat changes too often. Try again in a minute.",
@@ -298,6 +300,7 @@ export const ENGLISH = {
   "error.pairing_request_closed": "The request to confirm a new device is closed.",
   "error.picture_gone":
     "A picture of the message is no longer on the service, so nothing was sent to the agent. Send the message again.",
+  "error.subchat_not_pinned": "A subchat cannot be pinned. Pin its main chat.",
   "error.text_not_kept": "The text could not be kept in the chat and was not sent to the agent.",
   "error.timeline_unreadable": "The conversation of this chat could not be read.",
   "error.too_many_answers":

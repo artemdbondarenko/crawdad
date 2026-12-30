@@ -3,7 +3,9 @@ package io.github.artemdbondarenko.crawdad.service.session;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
 import io.github.artemdbondarenko.crawdad.service.storage.JsonText;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.nio.ByteBuffer;
@@ -188,6 +190,26 @@ public final class JsonlTimelineStore implements TimelineStore {
         }
         List<TimelineEntry> entries = pieces.subList(start, end).stream().map(Piece::entry).toList();
         return new TimelinePage(entries, start > 0 ? pieces.get(start).cursor() : null);
+    }
+
+    @Override
+    public synchronized boolean hasMessage(String sessionId) throws IOException {
+        // Not Files.newBufferedReader, which fails at bytes that are no UTF-8, such as those of a line cut by a crash.
+        try (BufferedReader lines = new BufferedReader(new InputStreamReader(
+                Files.newInputStream(fileOf(sessionId)), StandardCharsets.UTF_8))) {
+            for (String line = lines.readLine(); line != null; line = lines.readLine()) {
+                try {
+                    if (JSON.readValue(line, TimelineEntry.class) instanceof TimelineEntry.User) {
+                        return true;
+                    }
+                } catch (JacksonException e) {
+                    // A page tells the log of it (SES-18).
+                }
+            }
+            return false;
+        } catch (NoSuchFileException e) {
+            return false;
+        }
     }
 
     /** The lines of the timeline; none when it does not exist, or cannot be read, which is told in the log. */

@@ -127,11 +127,11 @@
       "enum": [
         "invalid_message", "unknown_cursor", "unknown_chat", "chat_not_open", "unknown_request",
         "unknown_option", "cannot_stop", "folder_untrusted", "new_chat_mode_changed", "chat_mode_changed",
-        "too_many_new_chats", "too_many_answers", "chat_not_created", "timeline_unreadable", "text_not_kept",
-        "picture_gone", "agent_not_released", "agent_failed", "agent_mode_not_changed", "mode_unavailable",
+        "too_many_new_chats", "too_many_answers", "chat_not_created", "fork_unavailable", "timeline_unreadable",
+        "text_not_kept", "picture_gone", "agent_not_released", "agent_failed", "agent_mode_not_changed", "mode_unavailable",
         "mode_changes_too_often", "mode_not_saved", "new_chat_mode_not_saved", "chat_not_saved",
-        "chat_busy", "chat_archived", "chat_changed", "chat_deleting", "agent_record_busy", "agent_delete_failed",
-        "agent_delete_unknown", "chat_not_deleted", "device_unpaired",
+        "chat_busy", "chat_archived", "subchat_not_pinned", "chat_changed", "chat_deleting", "agent_record_busy",
+        "agent_delete_failed", "agent_delete_unknown", "chat_not_deleted", "device_unpaired",
         "folder_changed", "folder_replaced", "folder_unreadable", "trust_not_saved",
         "configuration_unlisted", "configuration_item_too_long", "adapter_message", "pairing_request_closed"
       ]
@@ -152,7 +152,7 @@
       "minLength": 1
     },
     "SessionSummary": {
-      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state, its mode and whether it is pinned or archived; for a subchat, and only for it, also its main chat and whether it started without a fork of the session of that chat.",
+      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state, its mode, whether it is pinned or archived and whether a subchat of it can start with a fork of its session now; for a subchat, and only for it, also its main chat and whether it started without a fork of the session of that chat.",
       "type": "object",
       "properties": {
         "session_id": { "$ref": "#/$defs/SessionId" },
@@ -163,10 +163,11 @@
         "mode_id": { "$ref": "#/$defs/ModeId" },
         "pinned": { "type": "boolean" },
         "archived": { "type": "boolean" },
+        "can_fork": { "type": "boolean" },
         "main_session_id": { "$ref": "#/$defs/SessionId" },
         "without_fork": { "type": "boolean" }
       },
-      "required": ["session_id", "title", "created_at", "last_turn_at", "state", "mode_id", "pinned", "archived"],
+      "required": ["session_id", "title", "created_at", "last_turn_at", "state", "mode_id", "pinned", "archived", "can_fork"],
       "dependentRequired": { "main_session_id": ["without_fork"], "without_fork": ["main_session_id"] },
       "additionalProperties": false
     },
@@ -443,7 +444,8 @@
               "state": "idle",
               "mode_id": "ask",
               "pinned": false,
-              "archived": false
+              "archived": false,
+              "can_fork": true
             }
           ],
           "next_cursor": "c2"
@@ -485,7 +487,8 @@
             "state": "answering",
             "mode_id": "ask",
             "pinned": false,
-            "archived": false
+            "archived": false,
+            "can_fork": true
           }
         }
       ]
@@ -594,7 +597,8 @@
             "state": "waiting",
             "mode_id": "ask",
             "pinned": false,
-            "archived": false
+            "archived": false,
+            "can_fork": true
           }
         }
       ]
@@ -794,6 +798,15 @@
         { "type": "user.message", "draft_id": "5d0c41a7", "text": "hello world", "mode_id": "ask" },
         {
           "type": "user.message",
+          "draft_id": "7b1e02c4",
+          "text": "Export it to CSV",
+          "mode_id": "ask",
+          "main_session_id": "3f2b9c1e",
+          "mode_reset_id": "c41d7a90",
+          "without_fork": true
+        },
+        {
+          "type": "user.message",
           "session_id": "3f2b9c1e",
           "text": "",
           "mode_id": "ask",
@@ -817,16 +830,24 @@
       "additionalProperties": false
     },
     "UserMessageInNewChat": {
-      "description": "Client to service: the first text of a new chat; the service answers with session.opened carrying the same draft_id.",
+      "description": "Client to service: the first text of a new chat; the service answers with session.opened carrying the same draft_id. For a subchat it also names its main chat and the last mode_reset_id the client was told; without_fork is true when the owner agreed that the agent will not know the main chat.",
       "type": "object",
       "properties": {
         "type": { "const": "user.message" },
         "draft_id": { "$ref": "#/$defs/DraftId" },
         "text": { "type": "string" },
         "mode_id": { "$ref": "#/$defs/ModeId" },
-        "pictures": { "$ref": "#/$defs/PictureIds" }
+        "pictures": { "$ref": "#/$defs/PictureIds" },
+        "main_session_id": { "$ref": "#/$defs/SessionId" },
+        "mode_reset_id": { "$ref": "#/$defs/ModeResetId" },
+        "without_fork": { "type": "boolean" }
       },
       "required": ["type", "draft_id", "text", "mode_id"],
+      "dependentRequired": {
+        "main_session_id": ["mode_reset_id"],
+        "mode_reset_id": ["main_session_id"],
+        "without_fork": ["main_session_id"]
+      },
       "if": { "required": ["pictures"] },
       "else": { "properties": { "text": { "minLength": 1 } } },
       "additionalProperties": false

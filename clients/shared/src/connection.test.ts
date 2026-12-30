@@ -190,6 +190,7 @@ function summary(state: State, mode = "ask"): SessionSummary {
     mode_id: mode,
     pinned: false,
     archived: false,
+    can_fork: false,
   };
 }
 

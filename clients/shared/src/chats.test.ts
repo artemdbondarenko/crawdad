@@ -15,6 +15,7 @@ function chat(id: string, lastTurn: string, more: Partial<SessionSummary> = {}):
     mode_id: "ask",
     pinned: false,
     archived: false,
+    can_fork: false,
     ...more,
   };
 }

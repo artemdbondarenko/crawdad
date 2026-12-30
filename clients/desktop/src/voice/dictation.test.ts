@@ -446,6 +446,7 @@ describe("the signs that the microphone is on", () => {
     mode_id: "ask",
     pinned: false,
     archived: false,
+    can_fork: false,
   });
   const listening = () =>
     [...root.querySelectorAll('[data-role="chat-listening"]')].map(

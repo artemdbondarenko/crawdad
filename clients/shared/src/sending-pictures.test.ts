@@ -20,6 +20,7 @@ const summary = (state: SessionSummary["state"], mode = "ask"): SessionSummary =
   mode_id: mode,
   pinned: false,
   archived: false,
+  can_fork: false,
 });
 const chatIs = (state: SessionSummary["state"], mode?: string): ProtocolMessage => ({
   type: "session.changed",

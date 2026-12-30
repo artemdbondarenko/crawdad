@@ -34,6 +34,8 @@ public enum ErrorCode {
     TOO_MANY_ANSWERS,
     /** The chat could not be written. */
     CHAT_NOT_CREATED,
+    /** The agent could not fork the session of the main chat, or did not in time; no subchat was created. */
+    FORK_UNAVAILABLE,
     /** The timeline of the chat could not be read. */
     TIMELINE_UNREADABLE,
     /** The text could not be written to the timeline and was not sent to the agent. */
@@ -60,6 +62,8 @@ public enum ErrorCode {
     CHAT_BUSY,
     /** An archived chat is to be pinned. */
     CHAT_ARCHIVED,
+    /** A subchat is to be pinned. */
+    SUBCHAT_NOT_PINNED,
     /** A turn has started since the owner was shown the chat that is to be deleted. */
     CHAT_CHANGED,
     /** The chat is being deleted. */

@@ -105,6 +105,8 @@ final class Chat {
     private boolean starting;
     /** No session was raised for the chat yet, so there is nothing for the agent to forget. */
     private boolean fresh;
+    /** An answer has ended in the chat, in whatever way ({@code SES-54}). */
+    private boolean answered;
     /** The live session does not know the chat, and the timeline does not say so yet ({@code SES-9}). */
     private boolean contextLost;
     private SessionSummary lastTold;
@@ -119,8 +121,8 @@ final class Chat {
     /** The files of the chat are deleted; nothing may write them again. */
     private boolean deleted;
 
-    /** {@code fresh} is for a chat its first text creates now. */
-    Chat(Chats chats, SessionEntry entry, boolean fresh) {
+    /** {@code fresh} is for a chat its first text creates now; in another one an answer may have {@code answered}. */
+    Chat(Chats chats, SessionEntry entry, boolean fresh, boolean answered) {
         this.chats = chats;
         this.adapter = chats.adapter();
         this.turns = new SerialTasks(chats.threads());
@@ -134,12 +136,61 @@ final class Chat {
         }
         this.fresh = fresh;
         this.starting = fresh;
+        this.answered = answered;
         this.turnStartedAt = entry.lastTurnAt();
         this.lastTold = summary();
     }
 
     String id() {
         return id;
+    }
+
+    // Subchats
+
+    /** Why no subchat of this chat may be created now, null when one may ({@code SES-47}). */
+    synchronized Chats.Refusal refusesSubchat() {
+        if (deleted) {
+            return Chats.Refusal.noMainChat(id);
+        }
+        if (deleting != null) {
+            return new Chats.Refusal(ErrorCode.CHAT_DELETING, "The chat is being deleted",
+                    "the main chat is being deleted");
+        }
+        return entry.isSubchat() ? new Chats.Refusal(ErrorCode.INVALID_MESSAGE, "A subchat has no subchats",
+                "the main chat is a subchat") : null;
+    }
+
+    /** The id of the session a subchat may be started from as a fork now, if one may ({@code SES-54}). */
+    synchronized Optional<String> forkable() {
+        return canFork() ? Optional.of(entry.externalId()) : Optional.empty();
+    }
+
+    private boolean canFork() {
+        return answered && chats.canFork() && entry.externalId() != null;
+    }
+
+    synchronized String modeId() {
+        return mode.id();
+    }
+
+    /**
+     * Makes this new chat, which nobody has seen yet, a subchat of the chat {@code mainId} with the live session
+     * {@code start}; its first text is on its way, so the session stays. Returns the entry to be saved.
+     */
+    synchronized SessionEntry startedAsSubchat(String mainId, SessionStart start, boolean withoutFork) {
+        entry = entry.withExternalId(start.externalId().orElse(null)).asSubchatOf(mainId, withoutFork);
+        live = start.id();
+        fresh = false;
+        turning = true;
+        lastTold = summary();
+        return entry;
+    }
+
+    /** Has the agent archive its record of an archived chat once more: a fork may have taken it out. */
+    synchronized void archiveRecordAgain() {
+        if (entry.isArchived() && deleting == null && !deleted) {
+            tellAgentThePlace();
+        }
     }
 
     // The connections
@@ -157,7 +208,9 @@ final class Chat {
     /** Opens the new chat for the connection its first text came from and answers the text ({@code SES-2}). */
     void begin(ChatClient client, String draftId, Sent sent, String shownMode, Instant at) {
         synchronized (this) {
-            viewers.add(client);
+            if (!client.gone()) {
+                viewers.add(client);
+            }
             client.send(new ProtocolMessage.SessionOpened(id, draftId, summary()));
             chats.tellAll(new ProtocolMessage.SessionChanged(summary()));
         }
@@ -230,7 +283,7 @@ final class Chat {
     synchronized SessionSummary summary() {
         return new SessionSummary(id, entry.shownTitle(), entry.createdAt().toString(), entry.lastTurnAt().toString(),
                 TimelineMessages.wireName(state()), mode.id(), entry.isPinned(), entry.isArchived(),
-                entry.mainSessionId(), entry.isSubchat() ? entry.withoutFork() != null : null);
+                canFork(), entry.mainSessionId(), entry.isSubchat() ? entry.withoutFork() != null : null);
     }
 
     private SessionState state() {
@@ -831,6 +884,7 @@ final class Chat {
     private void write(Answer current, End end, String outcome, NoteKind note, SessionState after) {
         settle(current);
         answer = null;
+        answered = true;
         // The session is free from now on, though the agent may take a moment to return from the turn.
         turning = false;
         current.closeAll(outcome);
@@ -1106,9 +1160,16 @@ final class Chat {
         }
     }
 
-    /** Pins the chat or unpins it ({@code SES-38}). */
+    /** Pins the chat or unpins it, never a subchat ({@code SES-38}, {@code SES-51}). */
     synchronized void pin(ChatClient from, boolean pinned) {
-        if (from.gone() || refuseDeleting(from) || pinned == entry.isPinned()) {
+        if (from.gone() || refuseDeleting(from)) {
+            return;
+        }
+        if (entry.isSubchat()) {
+            error(from, ErrorCode.SUBCHAT_NOT_PINNED, "A subchat cannot be pinned; pin its main chat");
+            return;
+        }
+        if (pinned == entry.isPinned()) {
             return;
         }
         if (entry.isArchived()) {

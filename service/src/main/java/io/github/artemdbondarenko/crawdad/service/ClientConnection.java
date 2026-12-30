@@ -176,7 +176,9 @@ final class ClientConnection implements ChatClient {
             case ProtocolMessage.SessionHistory history ->
                     work.accept(() -> chats.history(this, history.sessionId(), history.before()));
             case ProtocolMessage.UserMessage user -> work.accept(() -> {
-                if (user.draftId() != null) {
+                if (user.mainSessionId() != null) {
+                    chats.createSubchat(this, user);
+                } else if (user.draftId() != null) {
                     chats.create(this, user.draftId(), user.text(), user.pictures(), user.modeId());
                 } else {
                     chats.text(this, user.sessionId(), user.text(), user.pictures(), user.modeId());

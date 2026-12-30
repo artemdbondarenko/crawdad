@@ -598,14 +598,7 @@ Covers: `SES-53`.
 - **SES-55.** `turn.stop` MUST NOT wait for anything another chat of the group does, also when the agent of that chat
   does not answer.
 
-Two reasons of an `error` are new here:
-
-| `code` | When |
-|---|---|
-| `subchat_not_pinned` | a subchat is to be pinned (`SES-51`) |
-| `fork_unavailable` | the agent could not fork the session of the main chat, or did not in time; no subchat was created (`SES-48`) |
-
-The other reasons of an `error` are in [Codes of errors](conversation.md#codes-of-errors).
+The reasons of an `error` are in [Codes of errors](conversation.md#codes-of-errors).
 
 ### Modes
 
@@ -745,4 +738,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-47`–`SES-55`, and what `SES-4`, `SES-20`, `SES-26`, `SES-27`, `SES-38`, `SES-39` and `SES-41` say of subchats | The service cannot create a subchat: `user.message` and `session.delete` do not have their fields, the summary has no `can_fork`, and the codes are not in the protocol. A link that is in the registry is kept and shown, but nothing acts on a group. `mode_reset_id` is sent and not compared yet. | #266 |
+| `SES-52`, `SES-53`, and what `SES-39` and `SES-41` say of subchats | Archiving, taking out of the archive and deleting act on one chat, not on its group, and `session.delete` has no `subchats`. A new subchat leaves an archived main chat in the archive, though the agent may have taken its record out for the fork. After its main chat is deleted, a subchat keeps the link until the next start, which drops it. | #266 |
