@@ -116,6 +116,8 @@ Covers: `LOG-3`.
   of an exception that may contain any of them.
 - **LOG-10.** An entry about a picture MUST hold only the device or the chat, the number of bytes and, for a failure, its
   kind. It MUST NOT hold the picture, its id, its address, its description, or the name or the path of its file.
+- **LOG-11.** An entry about the changes in the working folder MUST hold only numbers, the time a count took, the device and
+  the state of `CHG-1`. It MUST NOT hold a path, a content or anything git printed.
 
 ## Messages
 
@@ -151,6 +153,8 @@ Covers: `LOG-3`.
 | Trust taken back cannot be saved | WARNING | the failure | — | `TRUST-10` |
 | A device is revoked | INFO | device name, number of connections closed | — | `MSG-14`, `DEV-6` |
 | A recording is recognized | INFO | device name, seconds of sound, milliseconds it took | — | `SPEECH-9`, `LOG-9` |
+| A device reads changed files | INFO | device name, number of files; written at the first one, and then once a minute with the number since | — | `CHG-14`, `LOG-11` |
+| The changes can be counted, for the first time or again | INFO | number of files, milliseconds it took | — | `CHG-14`, `LOG-11` |
 | A renewed certificate is taken | INFO | certificate file, valid until | — | `TLS-5` |
 | The UI package is chosen at start | INFO | package name, or that the built-in one is used | — | `UIPKG-3` |
 | `POST /pair` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `PAIR-7` |
@@ -162,6 +166,7 @@ Covers: `LOG-3`.
 | Several UI packages and no `current` | WARNING | the folder of packages | — | `UIPKG-2` |
 | A file of the UI package is a link or too large | WARNING | package, path, why | yes | `UIPKG-5` |
 | The layout of the UI package is not valid | WARNING | package, file, reason | yes | `UIPKG-8` |
+| The changes cannot be counted | WARNING | the state: `no_git`, `foreign_repository`, `unreadable` or `too_slow`; milliseconds it took; written when the state changes | — | `CHG-14`, `LOG-11` |
 | A request to `/speech` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `SPEECH-4` |
 | A request to `/speech` is refused for its key | WARNING | address | yes | `SPEECH-4` |
 | A recording is not recognized | WARNING | device name, seconds of sound, why: the process ended, time limit, not started | — | `SPEECH-13`, `LOG-9` |
@@ -193,3 +198,4 @@ Covers: `LOG-3`.
 |---|---|---|
 | `LOG-10` | There is no entry about the pictures of an answer. | #306 |
 | `LOG-2` for subchats | A subchat cannot be created yet. | #266 |
+| `LOG-11` | There is no entry about the changes in the working folder. | #209 |

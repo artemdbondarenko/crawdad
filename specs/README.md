@@ -77,6 +77,9 @@ the same pull request.
   what happens when no client is connected, and the limits.
 - [Trust in the working folder](folder-trust.md) — the owner is asked whether they trust the folder before
   the agent works in it; what the question shows; when it is asked again; what happens without trust.
+- [The changes in the working folder](changes.md) — the files that differ from the last commit and the code of each, next to
+  the chat; what the service compares and how it keeps a repository from running programs; files that are not in git; what is hidden
+  and the sign of recent changes; its messages.
 - [Addresses and TLS](network.md) — where the service listens; the network address, served only
   over TLS; certificates from files and the service's own root certificate.
 - [The client page](client-ui.md) — the page built from widgets by a layout and dressed by a

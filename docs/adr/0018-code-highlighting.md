@@ -1,6 +1,6 @@
 # ADR-0018: The client highlights code with `highlight.js` and kinds of its own
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 6 refined by [ADR-0028](0028-changes-of-the-working-folder.md) (whole files)
 - **Date:** 2026-12-22
 - **Refines:** [ADR-0016](0016-markdown-rendering.md)
 

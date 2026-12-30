@@ -555,7 +555,8 @@ Covers: `HTTP-3`.
   - a `user.message` while the agent has not let go of an answer the service stopped
     ([`SES-36`](sessions.md));
   - a `pairing.answer` for a request this connection was never sent, or for one that is closed
-    already (`MSG-23`).
+    already (`MSG-23`);
+  - a `changes.list` or a `changes.file` that [`CHG-9`, `CHG-12`, `CHG-13`](changes.md) refuse.
 
   The `error` MUST carry the `session_id` or the `draft_id` of the message it answers, when that
   message had one.
@@ -778,7 +779,7 @@ How the page is put together from widgets, and what a UI package may change, is 
   texts. The line of a tool call (`UI-14`) MUST look different from the text of the answer and from a request. Buttons that allow something MUST look
   different from those that decline it, also **Trust** and **Don't trust**.
 - **UI-42.** The text field and its buttons MUST always be in sight at the bottom of the page of a chat, and nothing
-  may cover them. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
+  may cover them. The one exception is a chat the owner folded ([`LAYOUT-7`](client-ui.md)): its strip says when the agent waits. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
   is under way, and **Answer the question above first** when the folder is not trusted.
 
 #### A new device
@@ -1191,7 +1192,8 @@ The exact format of each message is the JSON Schema
 
 The messages of the list of chats, of the timeline and of the mode of a chat are in
 [Chats](sessions.md#messages); those of trust in the folder are in
-[Trust in the working folder](folder-trust.md#messages); those of pictures, `agent.picture` among them, are
+[Trust in the working folder](folder-trust.md#messages); those of the changed files are in
+[The changes in the working folder](changes.md#messages); those of pictures, `agent.picture` among them, are
 in [Pictures in the chat](pictures.md#messages).
 
 ### Mode
@@ -1212,7 +1214,7 @@ in [Pictures in the chat](pictures.md#messages).
 | `code` | When |
 |---|---|
 | `invalid_message` | the text is not a message a client may send |
-| `unknown_cursor` | the cursor of a list, a timeline or the question about trust is not one the service gave |
+| `unknown_cursor` | the cursor of a list, a timeline, the question about trust or the changes is not one the service gave |
 | `unknown_chat` | no chat has this `session_id` |
 | `chat_not_open` | this connection does not have the chat open |
 | `unknown_request` | the request was never sent to this connection, or is closed |

@@ -1,7 +1,7 @@
 # The client page: widgets, layouts and styles
 
 The client page is put together from **widgets** — the title, the connection status, **New chat**,
-the list of chats, the pairing form, the conversation, the mode of the chat, the message field — placed by a **layout** and dressed by a
+the list of chats, the pairing form, the conversation, the mode of the chat, the message field, the changed files and the code of one of them — placed by a **layout** and dressed by a
 **style**. A layout and a style come together in a **UI package**, a folder of files that the
 service serves to the page. The service has a built-in package, `default`; the owner can put a
 package of their own next to the service's data and change the arrangement and the look of the page
@@ -120,6 +120,9 @@ Covers: `PAGE-3`.
   | `conversation` | the entries of the conversation with tool calls, requests, blocks of code and the pictures of the owner and of the agent ([`PIC-7`, `PIC-28`](pictures.md), `UI-3`, `UI-12`–`UI-14`, `UI-19`, `UI-43`–`UI-51`); the line a subchat begins with (`UI-67`) | see `STYLE-4` |
   | `mode` | the switch with the mode of the chat and the pop-up with the list to change it (`UI-27`–`UI-30`), and the mode of new chats (`UI-32`) | `data-role="mode"`, see `STYLE-4` |
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); inside the frame of the field, the pasted pictures ([`PIC-4`](pictures.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
+  | `changes` | the changed files as a tree, what is not shown and the sign of recent changes ([`VIEW-3`, `VIEW-6`, `VIEW-9`](changes.md)) | `data-role="changes"`, see `STYLE-4` |
+  | `change` | the code of the chosen file with its changes ([`VIEW-4`](changes.md)) | `data-role="change"`, see `STYLE-4` |
+  | `changes-button` | the button that opens the changes where the layout has no columns, with their number ([`VIEW-1`](changes.md)) | `data-role="changes-button"`, `data-role="changes-count"` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
   What a widget builds inside itself is its own business, except for the hooks it lists.
@@ -147,7 +150,8 @@ Covers: `PAGE-3`.
 - **LAYOUT-3.** A layout MUST be refused when it has a key the format does not have, a `format` the
   reader does not know, a name that does not match `^[a-z][a-z0-9-]{0,31}$`, the id of a widget the
   client does not have, the same widget twice in one variant and sub-screen, more than 4 levels of
-  regions, more than 64 regions and slots in all, or a last variant with `media`.
+  regions, more than 64 regions and slots in all, a last variant with `media`, the same column twice in one variant, `folded`
+  without `column`, or a `one_of` that names a column the variant does not have.
 - **LAYOUT-4.** The client MUST use the first variant whose `media` matches, or the last variant,
   which has no `media`, and MUST switch variants when the match changes.
 - **LAYOUT-5.** A slot MAY hold sub-screens instead of widgets: `pairing`, shown while the client
@@ -155,6 +159,18 @@ Covers: `PAGE-3`.
   shown with `hidden` and every sub-screen with `data-screen="<name>"`.
 - **LAYOUT-6.** Names from `layout.json` MUST reach the page only as values of `data-region`,
   `data-slot` and `data-widget`. The client MUST NOT put them into a selector, markup or a URL.
+- **LAYOUT-7.** A slot MAY be a **column**: `column` says which one, `chats`, `chat`, `changes` or `file`. The client MUST give a column a
+  title and a button that folds it, and MUST show a folded one as a strip with its title, which unfolds it. A slot without `column` never folds, so a layout
+  without columns is shown as it was before there were any. Chats and the chat fold to the left, the files and the code to the right.
+- **LAYOUT-8.** A column with `folded` is folded at first. `one_of` of a variant names columns of which one is unfolded at a time: unfolding one MUST
+  fold the others, and at first the first one without `folded` is unfolded. The last unfolded column of the page MUST NOT be folded.
+- **LAYOUT-9.** Folding MUST hide the content of the column, for a screen reader too, and MUST NOT create a widget again: typed text, the unfolded
+  archive (`UI-62`) and the place of reading are kept. What the owner folded and unfolded MUST last as long as the page, also in another variant
+  as far as its `one_of` allows. The client marks the slot with `data-column` and `data-folded`; the widths are in `layout.css` (`PAGE-5`).
+  The button and the strip MUST work with the keyboard and say with `aria-expanded` which they are. On the pairing screen the client MUST show no strip and no button that folds.
+- **LAYOUT-10.** The strip of the chat MUST carry a sign, with a text, while the chat waits for the owner's answer; the strip of the chats while
+  another chat waits; the strip of the files has the number and the sign of [`VIEW-1`, `VIEW-6`](changes.md). Folding the chat hides the message
+  field, so it ends a recording as [`VOICE-9`](voice-input.md) says.
 
 ### The style
 
@@ -282,6 +298,19 @@ Covers: `PAGE-3`.
   | `data-role="mode-unavailable"` | why a mode of the list is not available | — |
   | `data-free` | the label or the button of a mode | present for a free mode |
   | `data-role="mode-confirm"`, `"mode-confirm-title"`, `"mode-warnings"`, `"mode-confirm-yes"`, `"mode-confirm-no"` | the warning before a free mode (`UI-29`) and its parts | — |
+  | `data-column`, `data-folded` | a slot that is a column (`LAYOUT-7`) | `chats`, `chat`, `changes`, `file`; present while it is folded |
+  | `data-role="column-head"`, `"column-title"`, `"column-fold"` | the line above a column, its title, the button that folds it | — |
+  | `data-role="column-strip"`, `"column-sign"`, `"column-count"` | the strip of a folded column, the sign that something waits, the number of changed files | — |
+  | `data-role="changes"`, `"change"`, `data-changes-state` | the files, the code of one | the state of [`CHG-1`](changes.md) |
+  | `data-role="changes-back"`, `"changes-waiting"` | the way back to the chat where there are no columns, the line that the chat waits for an answer | — |
+  | `data-role="changes-untracked"` | the checkbox of [`VIEW-9`](changes.md) | — |
+  | `data-role="changes-message"` | the text in place of the tree or of the code | — |
+  | `data-role="changes-tree"`, `"changes-folder"`, `"changes-file"` | the tree, a folder and a file in it; `aria-selected` marks the chosen file | — |
+  | `data-change` | a file in the tree; a line of code | `new`, `changed`, `deleted`, `renamed`; `same`, `added`, `removed` |
+  | `data-role="file-icon"`, `data-file-type` | the icon of a file | `java`, `javascript`, `typescript`, `python`, `bash`, `json`, `yaml`, `diff`, `markdown`, `picture`, `settings`, `link`, `binary`, `other` |
+  | `data-role="change-mark"`, `"old-path"` | the mark at the corner of the icon, the path before a rename | — |
+  | `data-role="changes-hidden"`, `"recent-sign"`, `"recent-list"` | the line about what is not shown, the sign of recent changes, the list it opens ([`VIEW-6`](changes.md)) | — |
+  | `data-role="file-path"`, `"file-note"`, `"file-code"`, `"file-line"`, `"file-fold"` | the path above the code, a note about the content, the code, a line of it, the button of a folded part | — |
 
   The look of a kind of entry MUST come only from `data-kind`, so that a style can show the owner's
   texts and the agent's answers differently.
@@ -345,7 +374,7 @@ Covers: `PAGE-3`.
   never mixed, and write a WARNING with the package, the file and the reason, without the content
   of the file.
 - **UIPKG-9.** `default` MUST look like a usual desktop chat. It MUST give the page a column on the left with
-  **New chat** and the list of chats under it; a line above the conversation with the title of the chat
+  **New chat** and the list of chats under it, the archive with its own fold inside; a line above the conversation with the title of the chat
   (`UI-40`) and the state of the connection; the conversation, which scrolls on its own; and at the bottom the
   message field and the mode of the chat under it: small muted text at the right edge, underlined for a free mode,
   with the notes about it on the same line while they fit. The list of modes opens over the conversation, above
@@ -353,9 +382,11 @@ Covers: `PAGE-3`.
   five and then scroll, where the browser can size a field by its text; both numbers are tokens. The
   microphone, **Send** and **Stop** MUST be icons inside the field at its lower right, with their names for a
   screen reader and as a tooltip; the line about a recording is directly above the field. What is at the bottom MUST NOT take more than half of the height of the window: the question about
-  trust scrolls, the field does not; the pictures in it scroll when there are many. In a narrow window the list of chats MUST be above the
-  conversation, limited in height, and scroll on its own. Either way the list MUST stay in sight while the
-  conversation is scrolled. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
+  trust scrolls, the field does not; the pictures in it scroll when there are many. From 48rem on the page MUST have
+  the columns of `LAYOUT-7`, in the order chats, chat, files, code, each of which scrolls on its own. From 70rem on only the code is folded at first.
+  Below that the chat has one of the other three beside it (`one_of`), at first the files. In a window narrower than 48rem the list of chats MUST be above the
+  conversation, limited in height, and scroll on its own, and `changes-button` MUST be in the line above the conversation. In both the list MUST stay in
+  sight while the conversation is scrolled, unless the owner folded it. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
   width of the conversation. The pairing screen shows the name of the application.
 - **UIPKG-10.** The colours of `default` MUST be those of Solarized Dark, on every screen, with shades of them for the
   backgrounds of `UI-41`, of added and removed lines and of the mark of an invisible character, and lighter shades
@@ -378,9 +409,12 @@ that a schema does not express are checked by the reader. This table is the form
 | `variants` | the object | a list of 1 to 8 variants |
 | `media` | a variant | a media query; absent in the last variant |
 | `root` | a variant | a region |
+| `one_of` | a variant | a list of 2 to 4 columns of which one is unfolded at a time (`LAYOUT-8`); may be absent |
 | `region` | a region | its name |
 | `slots` | a region | a list of slots |
 | `slot` | a slot | its name |
+| `column` | a slot | `chats`, `chat`, `changes` or `file` (`LAYOUT-7`); may be absent |
+| `folded` | a slot with `column` | `true` when it is folded at first; may be absent |
 | `widgets` | a slot | a list of ids of widgets (`PAGE-2`) |
 | `regions` | a slot | a list of regions inside the slot |
 | `screens` | a slot | an object with `pairing` and `chat`, each a list of ids of widgets |
@@ -425,6 +459,30 @@ And the `layout.css` that places its slots:
 [data-slot="main"] { grid-area: main; }
 ```
 
+A variant with columns, as the one of `default` for a window of medium width; the slot of the chat holds a region of its own:
+
+```json
+{
+  "media": "(min-width: 48rem)",
+  "one_of": ["chats", "changes", "file"],
+  "root": {
+    "region": "app",
+    "slots": [
+      { "slot": "side", "column": "chats", "folded": true, "widgets": ["new-chat", "chat-list"] },
+      { "slot": "talk", "column": "chat", "regions": [
+        { "region": "talk", "slots": [
+          { "slot": "head", "screens": { "pairing": ["title", "status"], "chat": ["chat-name", "status"] } },
+          { "slot": "main", "screens": { "pairing": ["pairing"], "chat": ["pairing-request", "conversation"] } },
+          { "slot": "foot", "widgets": ["composer", "mode"] }
+        ] }
+      ] },
+      { "slot": "files", "column": "changes", "widgets": ["changes"] },
+      { "slot": "code", "column": "file", "folded": true, "widgets": ["change"] }
+    ]
+  }
+}
+```
+
 ### Files of a package
 
 | File | What it is | Needed |
@@ -440,3 +498,4 @@ And the `layout.css` that places its slots:
 |---|---|---|
 | `STYLE-4`, `STYLE-5` | The client shows no pictures of an answer. | #306 |
 | `STYLE-4`, for the hooks of subchats (`subchats`, `subchats-toggle`, `subchats-mark`, `main-chat`, `subchat-line`, the action `subchat`) | The client has no subchats. | #266 |
+| `PAGE-2`, `LAYOUT-3`, `LAYOUT-7`–`LAYOUT-10`, `STYLE-4`, `UIPKG-9` | There are no columns and no changed files: the layout refuses `column`, `folded` and `one_of`, and the list of chats is always in sight. | #209 |
