@@ -87,7 +87,7 @@ public final class NativeFiles {
     }
 
     /** What the system knows about a file. {@code changed} is the time of the last change of its status. */
-    public record Status(int mode, long inode, long size, Instant changed) {
+    public record Status(int mode, long inode, long size, Instant modified, Instant changed) {
 
         private static final int KIND = 0170000;
 
@@ -141,6 +141,7 @@ public final class NativeFiles {
                     STATX_BASIC_STATS, status), state);
             return new Status(Short.toUnsignedInt(status.get(JAVA_SHORT, 28)), status.get(JAVA_LONG, 32),
                     status.get(JAVA_LONG, 40),
+                    Instant.ofEpochSecond(status.get(JAVA_LONG, 112), status.get(JAVA_INT, 120)),
                     Instant.ofEpochSecond(status.get(JAVA_LONG, 96), status.get(JAVA_INT, 104)));
         } catch (Throwable e) {
             throw failed(e);
