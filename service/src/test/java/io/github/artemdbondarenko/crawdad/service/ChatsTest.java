@@ -13,6 +13,7 @@ import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
@@ -84,6 +85,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -2153,6 +2155,517 @@ class ChatsTest {
     }
 
     /** Each entry in a few words: its kind and what tells it apart. */
+    // Subchats
+
+    /** From now on the agent forks and resumes sessions. */
+    private void forkingAgent() throws Exception {
+        agent.resumes = true;
+        agent.forks = true;
+        restart(A);
+    }
+
+    /** {@code S-SES-18}. */
+    @Test
+    @Tag("SES-46")
+    @Tag("SES-47")
+    @Tag("SES-48")
+    @Tag("SES-49")
+    @Tag("SES-4")
+    @Tag("SES-20")
+    @Tag("SES-26")
+    void aSubchatKnowsTheConversationAndTheMainChatGoesOn() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String main = laptop.newChat("dates as agreed");
+        laptop.idle(main);
+        laptop.send(new SessionModeSet(main, "sandbox"));
+        laptop.send(new UserMessage(main, "approve: more", "sandbox"));
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+
+        SessionSummary[] subchat = new SessionSummary[1];
+        List<String> logged = logged(() -> {
+            subchat[0] = laptop.subchat(main, "recall: Export it");
+            laptop.idle(subchat[0].sessionId());
+        });
+
+        String id = subchat[0].sessionId();
+        assertThat(subchat[0]).returns(main, SessionSummary::mainSessionId).returns(false, SessionSummary::withoutFork)
+                .returns("recall: Export it", SessionSummary::title).returns("ask", SessionSummary::modeId)
+                .returns("answering", SessionSummary::state);
+        assertThat(agent.forked).containsExactly("external-1");
+        assertThat(kinds(laptop.history(id))).containsExactly("User recall: Export it",
+                "Agent I remember: dates as agreed end");
+        assertThat(phone.next(SessionChanged.class)).isNotNull();
+        assertThat(phone.list()).extracting(SessionSummary::sessionId, SessionSummary::mainSessionId,
+                SessionSummary::state).containsExactly(tuple(main, null, "waiting"), tuple(id, main, "idle"));
+        assertThat(logged).contains("Subchat " + id + " of chat " + main
+                + " is created on laptop: mode ask, that of the main chat sandbox, with a fork");
+        assertThat(String.join("\n", logged)).doesNotContain("Export", "agreed", "external-", "fork-");
+
+        laptop.answer(main, request, "allow");
+        laptop.idle(main);
+        assertThat(kinds(laptop.history(main))).last().isEqualTo("Agent You said: more end");
+        // Each chat has a session of its own, also after a restart.
+        restart(A);
+        Client again = connect("laptop");
+        again.open(id);
+        again.send(new UserMessage(id, "go on", "ask"));
+        again.idle(id);
+        assertThat(agent.resumed).containsExactly("fork-1");
+    }
+
+    /** {@code S-SES-19}, step 4. */
+    @Test
+    @Tag("SES-48")
+    @Tag("SES-54")
+    void withoutAnEndedAnswerOrAForkASubchatStartsAnew() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String waiting = laptop.newChat("approve: hello");
+        laptop.next(AgentApprovalRequest.class);
+
+        SessionSummary early = laptop.subchat(waiting, "recall: it");
+        laptop.idle(early.sessionId());
+        String ended = laptop.newChat("hello");
+        laptop.idle(ended);
+        laptop.sendSubchat(ended, "recall: it", "ask", true);
+        SessionSummary asked = laptop.next(SessionOpened.class).summary();
+        laptop.idle(asked.sessionId());
+        agent.forks = false;
+        restart(A);
+        laptop = connect("laptop");
+        SessionSummary unable = laptop.subchat(ended, "recall: it");
+        laptop.idle(unable.sessionId());
+
+        assertThat(List.of(early, asked, unable)).extracting(SessionSummary::mainSessionId,
+                SessionSummary::withoutFork).containsExactly(tuple(waiting, true), tuple(ended, true),
+                        tuple(ended, true));
+        assertThat(agent.forked).isEmpty();
+        assertThat(kinds(laptop.history(unable.sessionId()))).last().isEqualTo("Agent I remember:  end");
+        assertThat(laptop.list()).filteredOn(chat -> Boolean.TRUE.equals(chat.withoutFork())).hasSize(3);
+    }
+
+    @Test
+    @Tag("SES-54")
+    @Tag("SES-20")
+    void aChatCanBeForkedOnceAnAnswerHasEndedInWhateverWay() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("approve: one");
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        assertThat(laptop.list().getFirst().canFork()).isFalse();
+        laptop.answer(one, request, "allow");
+        SessionSummary summary;
+        do {
+            summary = laptop.next(SessionChanged.class).summary();
+        } while (!summary.state().equals("idle"));
+        assertThat(summary.canFork()).isTrue();
+        String stopped = laptop.newChat("approve: two");
+        laptop.next(AgentApprovalRequest.class);
+        laptop.send(new TurnStop(stopped));
+        laptop.idle(stopped);
+        String cut = laptop.newChat("approve: three");
+        laptop.next(AgentApprovalRequest.class);
+        assertThat(laptop.list()).extracting(SessionSummary::sessionId, SessionSummary::canFork)
+                .containsExactly(tuple(one, true), tuple(stopped, true), tuple(cut, false));
+
+        restart(A);
+        assertThat(connect("laptop").list()).extracting(SessionSummary::canFork).containsOnly(true);
+        agent.forks = false;
+        restart(A);
+        assertThat(connect("laptop").list()).extracting(SessionSummary::canFork).containsOnly(false);
+    }
+
+    /** {@code S-SES-19}, steps 1 to 3. */
+    @Test
+    @Tag("SES-48")
+    @Tag("SES-26")
+    void aForkThatFailsCreatesNoChatAndLetsThePicturesGo() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("fork: fails");
+        laptop.idle(main);
+        picture("laptop", 1, PNG);
+
+        List<String> logged = logged(() -> {
+            laptop.sendSubchat(main, "look", "ask", null, pictureId(1));
+            assertThat(laptop.refusal()).isEqualTo(ErrorCode.FORK_UNAVAILABLE);
+            everyThreadEnds();
+        });
+        agent.whileForking = () -> {
+            throw new IllegalStateException("external-1 is silent");
+        };
+        logged.addAll(logged(() -> {
+            laptop.sendSubchat(main, "look", "ask", null, pictureId(1));
+            assertThat(laptop.refusal()).isEqualTo(ErrorCode.FORK_UNAVAILABLE);
+            everyThreadEnds();
+        }));
+
+        assertThat(logged).containsOnly("A subchat of chat " + main + " could not be created on laptop: no fork");
+        assertThat(laptop.list()).extracting(SessionSummary::sessionId).containsExactly(main);
+        assertThat(agent.started).hasValue(1);
+        laptop.sendSubchat(main, "look", "ask", true, pictureId(1));
+        SessionSummary subchat = laptop.next(SessionOpened.class).summary();
+        laptop.idle(subchat.sessionId());
+        assertThat(subchat.withoutFork()).isTrue();
+        assertThat(kinds(laptop.history(subchat.sessionId()))).hasSize(2);
+    }
+
+    @Test
+    @Tag("SES-47")
+    @Tag("SES-46")
+    @Tag("SES-50")
+    @Tag("SES-3")
+    void aSubchatIsRefusedAtOnceWhereThereCanBeNone() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String elsewhere = laptop.newChat("in a");
+        laptop.idle(elsewhere);
+        restart(B);
+        laptop = connect("laptop");
+        String main = laptop.newChat("in b");
+        laptop.idle(main);
+        String subchat = laptop.subchat(main, "sub").sessionId();
+        laptop.idle(subchat);
+
+        laptop.sendSubchat(elsewhere, "hi", "ask", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.UNKNOWN_CHAT);
+        laptop.sendSubchat(subchat, "hi", "ask", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.INVALID_MESSAGE);
+        laptop.sendSubchat(main, "hi", "of-nobody", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.MODE_UNAVAILABLE);
+        laptop.sendSubchat(main, "hi", "ask", null, pictureId(7));
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.PICTURE_GONE);
+        laptop.send(new UserMessage(null, "draft", "hi", "sandbox", null, main, "an-old-one", null));
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.CHAT_MODE_CHANGED);
+        assertThat(agent.forked).hasSize(1);
+        assertThat(laptop.list()).hasSize(2);
+
+        // The safe mode needs no choice of the owner, so an old reset does not matter.
+        laptop.send(new UserMessage(null, "draft", "hi", "ask", null, main, "an-old-one", null));
+        laptop.idle(laptop.next(SessionOpened.class).sessionId());
+    }
+
+    @Test
+    @Tag("SES-50")
+    @Tag("SES-27")
+    void aSubchatStartsInTheModeOfItsMessageAndLeavesTheOthersAlone() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+
+        laptop.sendSubchat(main, "sub", "sandbox", null);
+        String subchat = laptop.next(SessionOpened.class).sessionId();
+        laptop.idle(subchat);
+
+        assertThat(laptop.list()).extracting(SessionSummary::modeId).containsExactly("ask", "sandbox");
+        assertThat(newChats.id()).isEqualTo("ask");
+        restart(A);
+        assertThat(connect("laptop").list()).extracting(SessionSummary::modeId).containsExactly("ask", "sandbox");
+    }
+
+    @Test
+    @Tag("SES-48")
+    @Tag("SES-49")
+    void anAgentThatDoesNotStartLeavesNoSubchat() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        agent.whileStarting = () -> {
+            throw new IllegalStateException("no");
+        };
+
+        laptop.sendSubchat(main, "sub", "ask", true);
+
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.AGENT_FAILED);
+        assertThat(laptop.list()).hasSize(1);
+    }
+
+    /** What happens while the agent forks the session, and what then becomes of the subchat. */
+    private List<String> whileForking(Client client, String main, String modeId, Step step) throws Exception {
+        CountDownLatch forking = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileForking = () -> {
+            forking.countDown();
+            waitFor(release);
+        };
+        return logged(() -> {
+            client.sendSubchat(main, "secret", modeId, null);
+            assertThat(forking.await(5, TimeUnit.SECONDS)).isTrue();
+            try {
+                step.run();
+            } finally {
+                release.countDown();
+            }
+            everyThreadEnds();
+        });
+    }
+
+    @Test
+    @Tag("SES-55")
+    @Tag("SES-47")
+    void whileTheAgentForksTheConnectionGoesOn() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        laptop.send(new UserMessage(main, "approve: more", "ask"));
+        laptop.next(AgentApprovalRequest.class);
+
+        whileForking(laptop, main, "ask", () -> {
+            laptop.send(new TurnStop(main));
+            assertThat(laptop.next(AgentMessageStopped.class).sessionId()).isEqualTo(main);
+        });
+
+        assertThat(laptop.next(SessionOpened.class).summary().mainSessionId()).isEqualTo(main);
+    }
+
+    @Test
+    @Tag("SES-49")
+    @Tag("SES-47")
+    @Tag("SES-26")
+    void aMainChatDeletedMeanwhileLeavesNoSubchatAndNoFork() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+
+        List<String> logged = whileForking(laptop, main, "ask", () -> {
+            laptop.delete(main);
+            assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(main);
+        });
+
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.UNKNOWN_CHAT);
+        assertThat(laptop.list()).isEmpty();
+        assertThat(agent.steps).endsWith("end", "delete fork-1");
+        assertThat(logged).contains("A subchat of chat " + main + " could not be created on laptop: "
+                + "there is no main chat any more; the record of its fork is deleted");
+        assertThat(String.join("\n", logged)).doesNotContain("secret", "fork-1", "external-");
+    }
+
+    @Test
+    @Tag("SES-49")
+    @Tag("SES-47")
+    @Tag("SES-42")
+    void noSubchatIsCreatedFromAChatThatIsBeingDeleted() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        CountDownLatch release = new CountDownLatch(1);
+
+        whileForking(laptop, main, "ask", () -> {
+            agent.deleting = () -> {
+                waitFor(release);
+                return DeleteOutcome.BUSY;
+            };
+            laptop.delete(main);
+            laptop.sendSubchat(main, "hi", "ask", null);
+            assertThat(laptop.refusal()).isEqualTo(ErrorCode.CHAT_DELETING);
+            // The other one gets its fork while the deletion waits for the agent.
+            Thread.ofVirtual().start(() -> {
+                try {
+                    laptop.refusal();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    release.countDown();
+                }
+            });
+        });
+
+        assertThat(laptop.list()).extracting(SessionSummary::sessionId).containsExactly(main);
+    }
+
+    /** {@code S-SES-20}, step 3. */
+    @Test
+    @Tag("SES-50")
+    @Tag("SES-49")
+    @Tag("SES-35")
+    void aResetMeanwhileLetsOnlyTheSafeModeThrough() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        Step revocation = () -> chats.deviceRevoked(device -> false, Instant.now());
+
+        List<String> logged = whileForking(laptop, main, "sandbox", revocation);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.CHAT_MODE_CHANGED);
+        assertThat(laptop.list()).hasSize(1);
+        assertThat(agent.steps).containsExactly("end", "delete fork-1");
+        assertThat(logged).contains("A subchat of chat " + main + " could not be created on laptop: "
+                + "free modes were reset; the record of its fork is deleted");
+
+        whileForking(laptop, main, "ask", revocation);
+        assertThat(laptop.next(SessionOpened.class).summary().modeId()).isEqualTo("ask");
+    }
+
+    /** A client may learn the new id of the reset before every chat is in the safe mode. */
+    @Test
+    @Tag("SES-50")
+    @Tag("SES-35")
+    void inTheMiddleOfAResetNoSubchatStartsInAFreeMode() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        String free = laptop.newChat("in a free mode");
+        laptop.idle(free);
+        laptop.send(new SessionModeSet(free, "sandbox"));
+        laptop.next(SessionChanged.class);
+        String before = newChats.resetId();
+        AtomicReference<ProtocolMessage> reply = new AtomicReference<>();
+        // The reset goes on only once the phone has its answer.
+        laptop.meanwhile = message -> {
+            if (message instanceof SessionChanged && reply.get() == null) {
+                phone.received.clear();
+                phone.sendSubchat(main, "hi", "sandbox", null);
+                try {
+                    reply.set(phone.received.poll(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+
+        chats.deviceRevoked(device -> false, Instant.now());
+
+        assertThat(reply.get()).isInstanceOfSatisfying(ProtocolMessage.Error.class,
+                error -> assertThat(error.code()).isEqualTo(ErrorCode.CHAT_MODE_CHANGED));
+        assertThat(newChats.resetId()).isNotEqualTo(before);
+        assertThat(connect("tablet").list()).extracting(SessionSummary::modeId).containsExactly("ask", "ask");
+    }
+
+    @Test
+    @Tag("SES-49")
+    void aDeviceRevokedMeanwhileCreatesNoSubchat() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+
+        List<String> logged = whileForking(phone, main, "ask", phone.connection::revoke);
+
+        assertThat(laptop.list()).extracting(SessionSummary::sessionId).containsExactly(main);
+        assertThat(agent.steps).containsExactly("end", "delete fork-1");
+        assertThat(logged).contains("A subchat of chat " + main + " could not be created on phone: "
+                + "the device was revoked or has left; the record of its fork is deleted");
+    }
+
+    @Test
+    @Tag("SES-49")
+    void aSubchatThatCannotBeSavedIsNotCreatedAndItsForkIsDeleted() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+
+        whileForking(laptop, main, "ask", () -> Files.move(data.data(), temp.resolve("moved")));
+
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.CHAT_NOT_CREATED);
+        assertThat(laptop.list()).hasSize(1);
+        assertThat(agent.steps).containsExactly("end", "delete fork-1");
+        Files.move(temp.resolve("moved"), data.data());
+    }
+
+    /** The fork may have taken the record of the main chat out of the archive of the agent. */
+    @Test
+    @Tag("SES-49")
+    @Tag("SES-47")
+    void theRecordOfAnArchivedMainChatGoesBackWhenThereIsNoSubchat() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("fork: fails");
+        laptop.idle(main);
+        laptop.send(new SessionArchiveSet(main, true));
+        laptop.next(SessionChanged.class);
+        everyThreadEnds();
+        agent.moved.clear();
+
+        laptop.sendSubchat(main, "hi", "ask", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.FORK_UNAVAILABLE);
+        await(() -> !agent.moved.isEmpty());
+
+        assertThat(agent.moved).containsExactly("archive external-1");
+    }
+
+    @Test
+    @Tag("SES-25")
+    @Tag("SES-47")
+    @Tag("SES-48")
+    void aSubchatNeedsAPlaceAmongTheLiveSessions() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        List<AgentApprovalRequest> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            laptop.newChat("approve: " + i);
+            requests.add(laptop.next(AgentApprovalRequest.class));
+        }
+
+        laptop.sendSubchat(main, "sub", "ask", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.TOO_MANY_ANSWERS);
+        assertThat(agent.forked).isEmpty();
+        laptop.answer(requests.getFirst().sessionId(), requests.getFirst(), "allow");
+        laptop.idle(requests.getFirst().sessionId());
+        // Each refusal gives its place back.
+        for (int i = 0; i < 2; i++) {
+            agent.whileForking = () -> {
+                throw new IllegalStateException("no");
+            };
+            laptop.sendSubchat(main, "sub", "ask", null);
+            assertThat(laptop.refusal()).isEqualTo(ErrorCode.FORK_UNAVAILABLE);
+        }
+        agent.whileForking = () -> {};
+        laptop.idle(laptop.subchat(main, "sub").sessionId());
+    }
+
+    @Test
+    @Tag("SES-25")
+    @Tag("SES-47")
+    void subchatsCountAmongTheNewChatsOfADevice() throws Exception {
+        forkingAgent();
+        now = Instant.now();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        for (int i = 0; i < 29; i++) {
+            laptop.idle(laptop.subchat(main, "sub").sessionId());
+        }
+
+        laptop.sendSubchat(main, "sub", "ask", null);
+
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.TOO_MANY_NEW_CHATS);
+    }
+
+    @Test
+    @Tag("SES-51")
+    @Tag("SES-38")
+    void aSubchatIsNotPinned() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        String main = laptop.newChat("hello");
+        laptop.idle(main);
+        String subchat = laptop.subchat(main, "sub").sessionId();
+        laptop.idle(subchat);
+
+        for (boolean pinned : List.of(true, false)) {
+            laptop.send(new SessionPinSet(subchat, pinned));
+            assertThat(laptop.next(ProtocolMessage.Error.class)).returns(subchat, ProtocolMessage.Error::sessionId)
+                    .returns(ErrorCode.SUBCHAT_NOT_PINNED, ProtocolMessage.Error::code);
+        }
+
+        laptop.send(new SessionPinSet(main, true));
+        laptop.next(SessionChanged.class);
+        assertThat(laptop.list()).extracting(SessionSummary::pinned).containsExactly(true, false);
+    }
+
     // Pictures
 
     private static final byte[] PNG = PictureFiles.png(40, 30);
@@ -3005,6 +3518,25 @@ class ChatsTest {
             return next(SessionOpened.class).sessionId();
         }
 
+        /** Sends the first text of a subchat under the present reset of modes. */
+        void sendSubchat(String mainId, String text, String modeId, Boolean withoutFork, String... pictures) {
+            send(new UserMessage(null, "draft", text, modeId, pictures.length == 0 ? null : List.of(pictures), mainId,
+                    newChats.resetId(), withoutFork));
+        }
+
+        /** Creates a subchat and gives its summary. */
+        SessionSummary subchat(String mainId, String text) throws InterruptedException {
+            sendSubchat(mainId, text, "ask", null);
+            return next(SessionOpened.class).summary();
+        }
+
+        /** The code of the next error, which is about the new chat. */
+        ErrorCode refusal() throws InterruptedException {
+            ProtocolMessage.Error error = next(ProtocolMessage.Error.class);
+            assertThat(error.draftId()).isEqualTo("draft");
+            return error.code();
+        }
+
         /** Waits until the list says that the chat has no answer under way. */
         void idle(String sessionId) throws InterruptedException {
             SessionSummary summary;
@@ -3099,10 +3631,15 @@ class ChatsTest {
         private final BlockingQueue<String> wake = new LinkedBlockingQueue<>();
         private volatile List<Mode> modes = fake.modes();
         private volatile boolean resumes;
+        private volatile boolean forks;
         private volatile boolean busy;
         private volatile boolean gone;
         private volatile Consumer<Consumer<AgentEvent>> script;
         private volatile Runnable whileStarting = () -> {};
+        private volatile Runnable whileForking = () -> {};
+        /** The external ids the fake agent has given for those of this one. */
+        private final Map<String, String> records = new ConcurrentHashMap<>();
+        private final List<String> forked = new CopyOnWriteArrayList<>();
         private volatile Runnable whileEnding = () -> {};
         private volatile Runnable whileSending = () -> {};
         private volatile Supplier<PicturesOutcome> pictures = () -> PicturesOutcome.TAKEN;
@@ -3130,8 +3667,24 @@ class ChatsTest {
             int number = started.incrementAndGet();
             whileStarting.run();
             SessionStart start = fake.startSession(modeId);
+            records.put("external-" + number, start.externalId().orElseThrow());
             return resumes ? SessionStart.resumable(start.id(), "external-" + number)
                     : SessionStart.withoutExternalId(start.id());
+        }
+
+        @Override
+        public boolean canForkSessions() {
+            return forks;
+        }
+
+        @Override
+        public SessionStart forkSession(String externalId, String modeId) throws SessionForkException {
+            forked.add(externalId);
+            whileForking.run();
+            SessionStart start = fake.forkSession(records.get(externalId), modeId);
+            String fork = "fork-" + forked.size();
+            records.put(fork, start.externalId().orElseThrow());
+            return SessionStart.resumable(start.id(), fork);
         }
 
         @Override

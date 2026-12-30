@@ -126,7 +126,7 @@ class ModeConversationTest {
         say("again", "sandbox");
 
         assertThat(sent).contains(new SessionChanged(new ProtocolMessage.SessionSummary(session, session,
-                "2026-12-12T10:00:00Z", AT.toString(), "idle", "sandbox", false, false)));
+                "2026-12-12T10:00:00Z", AT.toString(), "idle", "sandbox", false, false, false)));
         assertThat(agent.calls).containsExactly("drop", "turn", "turn");
         assertThat(agent.turnModes).containsExactly("sandbox", "sandbox");
         assertThat(logged).containsExactly(

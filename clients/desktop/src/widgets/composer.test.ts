@@ -526,6 +526,7 @@ describe("texts and marks in the field", () => {
       mode_id: "ask",
       pinned: false,
       archived: false,
+      can_fork: false,
     };
     connection.chats.update(chat);
     connection.chats.show("a");

@@ -114,6 +114,7 @@ const chatOf = (id: string, state: SessionSummary["state"]): SessionSummary => (
   state,
   mode_id: "ask",
   pinned: false,
+  can_fork: false,
   archived: false,
 });
 

@@ -437,12 +437,13 @@ public sealed interface ProtocolMessage {
             String modeId,
             Boolean pinned,
             Boolean archived,
+            Boolean canFork,
             @JsonInclude(JsonInclude.Include.NON_NULL) String mainSessionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean withoutFork) {
         /** A chat that is not a subchat. */
         public SessionSummary(String sessionId, String title, String createdAt, String lastTurnAt, String state,
-                String modeId, Boolean pinned, Boolean archived) {
-            this(sessionId, title, createdAt, lastTurnAt, state, modeId, pinned, archived, null, null);
+                String modeId, Boolean pinned, Boolean archived, Boolean canFork) {
+            this(sessionId, title, createdAt, lastTurnAt, state, modeId, pinned, archived, canFork, null, null);
         }
 
         public SessionSummary {
@@ -454,6 +455,7 @@ public sealed interface ProtocolMessage {
             requireMatching(modeId, "mode_id", MODE_ID);
             requirePresent(pinned, "pinned");
             requirePresent(archived, "archived");
+            requirePresent(canFork, "can_fork");
             if (mainSessionId != null) {
                 requireNotEmpty(mainSessionId, "main_session_id");
                 requirePresent(withoutFork, "without_fork");
@@ -634,23 +636,40 @@ public sealed interface ProtocolMessage {
     /**
      * Client to service: a text for the agent, in the chat of {@code sessionId} or a new chat named by {@code draftId};
      * {@code modeId} is the mode the client showed, or null. {@code pictures} is null or left out when there are none,
-     * which reads as an empty list.
+     * which reads as an empty list. The first text of a subchat also names its main chat and, as {@code modeResetId},
+     * the last reset of modes the client was told; {@code withoutFork} is true when the owner agreed that the agent
+     * will not know the main chat, and may be null.
      */
     record UserMessage(
             @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String draftId,
             String text,
             String modeId,
-            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> pictures)
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> pictures,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String mainSessionId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String modeResetId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean withoutFork)
             implements ProtocolMessage {
         public UserMessage {
             requireExactlyOne(sessionId, draftId);
+            if (mainSessionId != null) {
+                requireNotEmpty(draftId, "draft_id");
+                requireNotEmpty(mainSessionId, "main_session_id");
+                requireNotEmpty(modeResetId, "mode_reset_id");
+            } else if (modeResetId != null || withoutFork != null) {
+                throw new IllegalArgumentException("Missing field: main_session_id");
+            }
             requireNotEmptyIfPresent(sessionId, "session_id");
             requireNotEmptyIfPresent(draftId, "draft_id");
             pictures = requirePictures(pictures);
             pictures.forEach(id -> requireMatching(id, "pictures", PICTURE_ID));
             requireTextOrPictures(text, pictures);
             requireMatching(modeId, "mode_id", MODE_ID);
+        }
+
+        /** A message in a chat, or the first one of a chat that is not a subchat. */
+        public UserMessage(String sessionId, String draftId, String text, String modeId, List<String> pictures) {
+            this(sessionId, draftId, text, modeId, pictures, null, null, null);
         }
 
         /** A message without pictures. */

@@ -94,6 +94,7 @@ const chat = (id: string, hour: number, more: Partial<SessionSummary> = {}): Ses
   mode_id: "ask",
   pinned: false,
   archived: false,
+  can_fork: false,
   ...more,
 });
 

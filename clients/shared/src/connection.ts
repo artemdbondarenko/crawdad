@@ -416,6 +416,7 @@ const LONGEST_PAUSE_MS = 30_000;
 const LIST_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   "chat_not_saved",
   "chat_archived",
+  "subchat_not_pinned",
   "chat_busy",
   "chat_changed",
   "agent_record_busy",

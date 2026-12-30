@@ -134,6 +134,20 @@ class JsonlTimelineStoreTest {
     }
 
     @Test
+    @Tag("SES-54")
+    void aTimelineSaysWhetherTheOwnerWroteInTheChat() throws IOException {
+        assertThat(store.hasMessage(CHAT)).isFalse();
+        store.append(CHAT, new Mode("sandbox", ChangedBy.OWNER, "Phone", AT));
+        Files.write(directory.resolve(CHAT + ".jsonl"), new byte[] {'{', (byte) 0xff, '\n', '\n'},
+                StandardOpenOption.APPEND);
+        assertThat(store.hasMessage(CHAT)).isFalse();
+
+        store.append(CHAT, new User("hello", AT));
+
+        assertThat(store.hasMessage(CHAT)).isTrue();
+    }
+
+    @Test
     @Tag("SES-16")
     @Tag("PIC-16")
     void aLineNamesPicturesOnlyWhenThereAreSome() throws IOException {

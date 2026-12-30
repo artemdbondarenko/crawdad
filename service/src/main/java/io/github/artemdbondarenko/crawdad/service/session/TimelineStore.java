@@ -30,6 +30,9 @@ public interface TimelineStore {
         return page(sessionId, List.of(), before, maxBytes);
     }
 
+    /** Whether the timeline has a message of the owner; reads it only up to the first one. */
+    boolean hasMessage(String sessionId) throws IOException;
+
     /**
      * Starts the draft of the answer under way in the chat, in the place of one that is there. It keeps what has come
      * of the answer should the service be killed ({@code SES-10}); the pages do not show it.

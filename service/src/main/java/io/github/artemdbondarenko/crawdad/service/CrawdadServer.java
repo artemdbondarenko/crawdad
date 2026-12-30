@@ -855,8 +855,6 @@ public final class CrawdadServer {
     private void resetModes(Instant revokedAt) {
         int settings = newChats.reset(revokedAt);
         int reset = chats.deviceRevoked(device -> !devices.isActive(device.id()), revokedAt);
-        // A connection opened meanwhile knows an id by which it may have seen a chat in its old mode.
-        newChats.renewResetId();
         settingsChanged();
         if (reset + settings > 0) {
             LOG.log(Level.INFO, "Free modes were reset after a device was revoked: {0} chats, {1} settings",

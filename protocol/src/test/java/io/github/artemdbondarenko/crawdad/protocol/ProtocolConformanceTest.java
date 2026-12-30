@@ -107,6 +107,8 @@ class ProtocolConformanceTest {
             new Error(null, null, ErrorCode.CONFIGURATION_ITEM_TOO_LONG, "hook", "Too long to show"),
             new Error(null, "d1", ErrorCode.TOO_MANY_NEW_CHATS, "Too many new chats"),
             UserMessage.ofDraft("d1", "hello world", "ask"),
+            new UserMessage(null, "d1", "export", "ask", null, "s1", "r1", null),
+            new UserMessage(null, "d1", "export", "ask", null, "s1", "r1", true),
             new SessionList(null),
             new SessionList("c2"),
             new SessionListPage(List.of(), null),
@@ -145,8 +147,8 @@ class ProtocolConformanceTest {
                             "nobody", "none", false, false, false, "data_directory"),
                     new Mode("auto-2", "Auto", "A model decides.", List.of(), "model", "agent_rules", false, false, true, null),
                     new Mode("default", "Default", "Not known.", null, null, null, false, false, true, null)), "ask", "r1", false),
-            new SessionChanged(new SessionSummary("s2", "export", AT, AT, "idle", "ask", false, false, "s1", true)),
-            new SessionChanged(new SessionSummary("s1", "hello world", AT, AT, "idle", "ask", false, false)),
+            new SessionChanged(new SessionSummary("s2", "export", AT, AT, "idle", "ask", false, false, false, "s1", true)),
+            new SessionChanged(new SessionSummary("s1", "hello world", AT, AT, "idle", "ask", false, false, false)),
             new AgentApprovalRequest("s1", "m1", "r3", null, "edit", "Edit", "",
                     List.of(new ApprovalOption("mode", "Allow all edits", "allow_always", "edit"))),
             new SessionHistoryPage("s1", List.of(
@@ -179,7 +181,7 @@ class ProtocolConformanceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static SessionSummary summary(String session, String state) {
-        return new SessionSummary(session, "hello world", AT, AT, state, "ask", false, false);
+        return new SessionSummary(session, "hello world", AT, AT, state, "ask", false, false, false);
     }
 
     private static JsonNode schemaJson;

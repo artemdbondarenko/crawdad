@@ -187,7 +187,7 @@ Covers: `LOG-3`.
 | A limit of chats is reached; that of live sessions, when none of them can be ended | WARNING | the limit, the chat or the device | yes | `SES-25` |
 | A timeline cannot be read, or an entry cannot be written | WARNING | chat, cause | — | `SES-18`, `SES-25` |
 | The adapter could not rename or archive the agent's record of a chat | WARNING | chat, what was asked | — | `SES-40`, `SES-26` |
-| A subchat could not be created | WARNING | main chat, device, why: no fork, no main chat any more, free modes reset, the device was revoked, or the registry; for a fork that was made, whether its record was deleted | — | `SES-48`, `SES-49`, `SES-26` |
+| A subchat could not be created | WARNING | main chat, device, why: no fork, no main chat any more, free modes reset, the device was revoked or left, the folder is not trusted any more, the agent failed, or the registry; for a fork that was made, whether its record was deleted | — | `SES-48`, `SES-49`, `SES-26` |
 | A chat could not be deleted | WARNING | chat, device, why: busy, failed, no answer in time, a file or the registry; the device was revoked | — | `SES-43`, `SES-26` |
 | A paired device cannot be saved | ERROR | address, cause | — | `PAIR-9` |
 | A revocation cannot be saved | ERROR | device name, cause | — | `DEV-8` |
@@ -196,5 +196,4 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-2` for subchats | A subchat cannot be created yet. | #266 |
 | `LOG-11` | There is no entry about the changes in the working folder. | #209 |

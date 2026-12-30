@@ -1227,6 +1227,7 @@ in [Pictures in the chat](pictures.md#messages).
 | `too_many_new_chats` | the limit of new chats from one device |
 | `too_many_answers` | every live session is busy |
 | `chat_not_created` | the chat could not be written |
+| `fork_unavailable` | the agent could not fork the session of the main chat, or did not in time; no subchat was created ([`SES-48`](sessions.md)) |
 | `timeline_unreadable` | the timeline of the chat could not be read |
 | `text_not_kept` | the text could not be written to the timeline and was not sent to the agent |
 | `picture_gone` | a picture of the message is not there for this device; the message was not sent to the agent |
@@ -1240,6 +1241,7 @@ in [Pictures in the chat](pictures.md#messages).
 | `chat_not_saved` | the name of the chat, or that it is pinned or archived, could not be written |
 | `chat_busy` | the chat is to be archived while an answer is under way in it, or in a subchat that goes with it |
 | `chat_archived` | an archived chat is to be pinned |
+| `subchat_not_pinned` | a subchat is to be pinned ([`SES-51`](sessions.md)) |
 | `chat_changed` | a turn has started since the owner was shown the chat that is to be deleted, or its subchats are not those the owner was shown |
 | `chat_deleting` | the chat is being deleted |
 | `agent_record_busy` | another program holds the agent's record of the chat, which was not deleted |
@@ -1279,4 +1281,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-66`–`UI-70`, and what `UI-16`, `UI-21`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60` and `UI-62`–`UI-64` say of subchats | The client has no subchats. The codes of [Subchats](sessions.md#subchats) join [Codes of errors](#codes-of-errors) together with the messages. | #266 |
+| `UI-66`–`UI-70`, and what `UI-16`, `UI-21`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60` and `UI-62`–`UI-64` say of subchats | The client has no subchats. | #266 |
