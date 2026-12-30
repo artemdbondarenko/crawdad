@@ -1,6 +1,7 @@
 # ADR-0010: The client page is built from widgets by a loaded layout and dressed by a loaded style
 
-- **Status:** Accepted; decision 1 refined by [ADR-0015](0015-desktop-app.md)
+- **Status:** Accepted; decision 1 refined by [ADR-0015](0015-desktop-app.md),
+  decision 3 by [ADR-0028](0028-changes-of-the-working-folder.md) (columns that fold)
 - **Date:** 2026-12-10
 - **Refines:** decision 3 of [ADR-0002](0002-service-and-thin-clients.md)
 

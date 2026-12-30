@@ -436,6 +436,8 @@ Covers: `CA-5`.
   and its private key in `tls/`.
   The engine and the model of voice input are in `speech/`, put there by `crawdad speech install`
   ([`SPEECH-16`](voice-input.md)); the owner may delete that folder.
+  What the changed files are compared with is in `changes/`, with the contents of changed files; the service deletes it when
+  it starts, when it stops and when trust in the folder is taken back ([`CHG-15`](changes.md)).
   Deleting `tls/` deletes the root ([`TLS-10`](network.md)). The format of the files and the names
   of the files are not part of the contract.
 - **FILE-4.** Every directory of the service — the data directory, the directory of the socket and
