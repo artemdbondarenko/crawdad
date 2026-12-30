@@ -2,6 +2,48 @@
   "format": 1,
   "variants": [
     {
+      "media": "(min-width: 48rem)",
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "side",
+            "column": "chats",
+            "widgets": ["new-chat", "chat-list"]
+          },
+          {
+            "slot": "talk",
+            "column": "chat",
+            "regions": [
+              {
+                "region": "talk",
+                "slots": [
+                  {
+                    "slot": "head",
+                    "screens": {
+                      "pairing": ["title", "status"],
+                      "chat": ["chat-name", "status"]
+                    }
+                  },
+                  {
+                    "slot": "main",
+                    "screens": {
+                      "pairing": ["pairing"],
+                      "chat": ["pairing-request", "conversation"]
+                    }
+                  },
+                  {
+                    "slot": "foot",
+                    "widgets": ["composer", "mode"]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "root": {
         "region": "app",
         "slots": [

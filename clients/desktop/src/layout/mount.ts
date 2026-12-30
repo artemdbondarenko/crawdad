@@ -1,4 +1,11 @@
-import { appTitle, textsOf, type PairFetch, type Texts } from "@crawdad/shared";
+import {
+  appTitle,
+  textsOf,
+  type ChatList,
+  type Conversation,
+  type PairFetch,
+  type Texts,
+} from "@crawdad/shared";
 import { browserPictures, type PictureTools } from "../pictures/tools";
 import { Dictation, isMicrophoneOn } from "../voice/dictation";
 import { ButtonGuard } from "../widgets/guard";
@@ -10,7 +17,7 @@ import {
   type WidgetContext,
 } from "../widgets/widget";
 import { Columns } from "./columns";
-import type { Layout, Region, WidgetId } from "./format";
+import type { ColumnId, Layout, Region, WidgetId } from "./format";
 
 /** What the page needs; everything but the connection defaults to the browser's own. */
 export interface PageOptions {
@@ -165,6 +172,10 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     if (!field?.isConnected || field.closest("[hidden]")) dictation.drop();
   };
 
+  const showWaiting = (): void => {
+    columns.wait(waitingColumns(connection.conversation, connection.chats.list));
+  };
+
   let current = -1;
   const build = (): void => {
     const index = pick();
@@ -175,15 +186,19 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     columns.start(variant.one_of);
     const tree = region(variant.root);
     showScreens();
-    root.replaceChildren(tree);
+    // Folded before it is in the page: a widget looks there for its place as soon as it is connected.
     columns.show(!pairingShown);
+    root.replaceChildren(tree);
     checkField();
   };
 
+  showWaiting();
   build();
+  connection.chats.subscribe(showWaiting);
   for (const query of queries) query?.addEventListener("change", build);
   connection.subscribe((conversation) => {
     guard.changed();
+    showWaiting();
     const shown = PAIRING_STATES.has(conversation.state);
     if (shown === pairingShown) return;
     pairingShown = shown;
@@ -191,4 +206,19 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     columns.show(!pairingShown);
     checkField();
   });
+}
+
+/** The columns in which something waits for the owner's answer: the chat that is shown, or another one (`LAYOUT-10`). */
+function waitingColumns(shown: Conversation, list: ChatList): ReadonlySet<ColumnId> {
+  const waiting = [...list.chats, ...list.archive].filter(({ state }) => state === "waiting");
+  const columns = new Set<ColumnId>();
+  if (
+    waiting.some(({ session_id }) => session_id === list.current) ||
+    shown.trust ||
+    shown.pairingRequest?.state === "open"
+  ) {
+    columns.add("chat");
+  }
+  if (waiting.some(({ session_id }) => session_id !== list.current)) columns.add("chats");
+  return columns;
 }

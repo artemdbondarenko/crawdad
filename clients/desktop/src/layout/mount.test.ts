@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatRegistry, type Conversation } from "@crawdad/shared";
+import { ChatRegistry, type Conversation, type SessionSummary } from "@crawdad/shared";
 import { Dictation } from "../voice/dictation";
 import type { ChatConnection } from "../widgets/widget";
 import { BUILTIN_LAYOUT } from "./builtin";
@@ -105,6 +105,17 @@ class FakeMedia {
 }
 
 const WIDE = "(min-width: 48rem)";
+
+const chatOf = (id: string, state: SessionSummary["state"]): SessionSummary => ({
+  session_id: id,
+  title: `Chat ${id}`,
+  created_at: "2026-12-01T10:00:00Z",
+  last_turn_at: "2026-12-01T10:00:00Z",
+  state,
+  mode_id: "ask",
+  pinned: false,
+  archived: false,
+});
 
 /** The example of the spec: the header only on a wide screen, the status inside the chat otherwise. */
 const TWO_VARIANTS: Layout = {
@@ -371,9 +382,102 @@ describe("mountPage", () => {
     expect(drop).toHaveBeenCalledOnce();
   });
 
-  it("LAYOUT-7: a layout without columns has nothing that folds", () => {
+  it("UIPKG-9, LAYOUT-7: default has the chats and the chat as columns in a wide window, and none in a narrow one", () => {
+    const columns = (): (string | undefined)[] =>
+      [...root.querySelectorAll<HTMLElement>("[data-column]")].map(
+        (slot) => slot.dataset["column"],
+      );
     mount(BUILTIN_LAYOUT);
     expect(root.querySelector("[data-column], [data-role^=column]")).toBeNull();
+
+    media.set(WIDE, true);
+    expect(columns()).toEqual(["chats", "chat"]);
+    expect(root.querySelector("[data-folded]")).toBeNull();
+    const inside = (column: string): (string | undefined)[] =>
+      [...root.querySelectorAll<HTMLElement>(`[data-column=${column}] [data-widget]`)]
+        .filter((widget) => !widget.closest("[hidden]"))
+        .map((widget) => widget.dataset["widget"]);
+    expect(inside("chats")).toEqual(["new-chat", "chat-list"]);
+    expect(inside("chat")).toEqual([
+      "chat-name",
+      "status",
+      "pairing-request",
+      "conversation",
+      "composer",
+      "mode",
+    ]);
+    click("chats", "column-fold");
+    media.set(WIDE, false);
+    expect(columns()).toEqual([]);
+    expect(one("cd-chat-list").closest("[hidden]")).toBeNull();
+  });
+
+  it("LAYOUT-7, UI-38: the strips are hidden before a widget is in the page and looks for its place", () => {
+    media.matchMedia(WIDE);
+    media.set(WIDE, true);
+    const replace = root.replaceChildren.bind(root);
+    const strips: boolean[] = [];
+    root.replaceChildren = (...nodes) => {
+      for (const node of nodes) {
+        if (!(node instanceof HTMLElement)) continue;
+        const found = node.querySelectorAll<HTMLElement>("[data-role=column-strip]");
+        strips.push(...[...found].map((strip) => strip.hasAttribute("hidden")));
+      }
+      replace(...nodes);
+    };
+    mount(BUILTIN_LAYOUT);
+    expect(strips).toEqual([true, true]);
+  });
+
+  it("LAYOUT-9, UI-62: the archive stays unfolded in the list while the chats are folded", () => {
+    media.matchMedia(WIDE);
+    media.set(WIDE, true);
+    connection.chats.update({ ...chatOf("1", "idle"), archived: true });
+    mount(BUILTIN_LAYOUT);
+    // jsdom does not scroll.
+    one("[data-role=archive-list]").scrollIntoView = () => {};
+    one("[data-role=archive-toggle]").click();
+    expect(one("[data-role=archive-list]").hidden).toBe(false);
+    click("chats", "column-fold");
+    expect(one("[data-role=archive-list]").closest("[hidden]")).not.toBeNull();
+    click("chats", "column-strip");
+    expect(one("[data-role=archive-list]").closest("[hidden]")).toBeNull();
+    expect(one("[data-role=archive-toggle]").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("LAYOUT-10: a strip says that the chat or another one waits for the owner, until the answer", () => {
+    media.matchMedia(WIDE);
+    media.set(WIDE, true);
+    connection.chats.show("1");
+    connection.chats.update(chatOf("1", "waiting"));
+    mount(COLUMNS);
+    const waiting = (): string[] =>
+      [...root.querySelectorAll<HTMLElement>("[data-role=column-sign]")]
+        .filter((sign) => !sign.hidden)
+        .map((sign) => sign.closest<HTMLElement>("[data-column]")?.dataset["column"] ?? "");
+    expect(waiting()).toEqual(["chat"]);
+    connection.chats.update({ ...chatOf("2", "waiting"), archived: true });
+    expect(waiting()).toEqual(["chats", "chat"]);
+    connection.chats.update(chatOf("1", "answering"));
+    expect(waiting()).toEqual(["chats"]);
+    connection.chats.show("2");
+    expect(waiting()).toEqual(["chat"]);
+    connection.chats.update(chatOf("2", "idle"));
+    expect(waiting()).toEqual([]);
+
+    // What else asks the owner in the chat.
+    const asked = connection.conversation;
+    connection.change({ trust: { items: [], unchanged: 0, canTrust: true } });
+    expect(waiting()).toEqual(["chat"]);
+    connection.conversation = asked;
+    const request = {
+      ...{ requestId: "r", name: "Phone", check: "1", address: "192.0.2.1" },
+      ...{ userAgent: null, endsAt: 0 },
+    };
+    connection.change({ pairingRequest: { ...request, state: "open" } });
+    expect(waiting()).toEqual(["chat"]);
+    connection.change({ pairingRequest: { ...request, state: "closed" } });
+    expect(waiting()).toEqual([]);
   });
 
   it("PAGE-2: sets the window title even without the title widget", () => {

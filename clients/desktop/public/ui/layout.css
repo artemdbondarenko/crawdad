@@ -1,12 +1,11 @@
 /*
- * The layout of default, that of a usual desktop chat: New chat and the list of chats in a column on the left; next
- * to it the title of the chat with the state of the connection, the conversation, and the message field with the mode
- * under it at the bottom. In a narrow window the list is above the conversation and limited in height. The list and the
- * conversation scroll on their own, so everything else is always in sight. No @layer here (STYLE-2).
+ * The layout of default, that of a usual desktop chat. In a wide window two columns stand side by side, and each folds
+ * into a strip: New chat with the list of chats, and the chat. The chat has its title with the state of the connection,
+ * the conversation, and the message field with the mode under it at the bottom. In a narrow window the list is above
+ * the conversation and limited in height. The list and the conversation scroll on their own, so everything else is
+ * always in sight. No @layer here (STYLE-2).
  */
 [data-region="app"] {
-  display: grid;
-  grid-template: "side head" auto "side main" minmax(0, 1fr) "side foot" auto / auto minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
 }
@@ -43,12 +42,10 @@
   overflow-y: auto;
   /* What is scrolled into sight, also by the focus, is not under the two that stay. */
   scroll-padding-block: calc(var(--cd-space) * 7) calc(var(--cd-space) * 6);
-  border-right: var(--cd-border-width) solid var(--cd-color-border);
 }
 
 /* The room is the widgets', so that nothing is left of the column while they are hidden. */
-[data-slot="side"] > [data-widget] {
-  width: 17rem;
+[data-slot="side"] [data-widget] {
   padding: 0 var(--cd-space);
 }
 
@@ -57,7 +54,7 @@
 }
 
 /* New chat stays in sight while the list scrolls under it. */
-[data-slot="side"] > [data-widget="new-chat"] {
+[data-slot="side"] [data-widget="new-chat"] {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -151,19 +148,84 @@
   max-height: calc(50dvh - var(--cd-space));
 }
 
-@media (max-width: 48rem) {
+@media not all and (min-width: 48rem) {
   [data-region="app"] {
+    display: grid;
     grid-template: "head" auto "side" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
   }
 
   [data-slot="side"] {
     max-height: 30vh;
     max-height: 30dvh;
-    border-right: 0;
     border-bottom: var(--cd-border-width) solid var(--cd-color-border);
   }
+}
 
-  [data-slot="side"] > [data-widget] {
-    width: auto;
+@media (min-width: 48rem) {
+  [data-region="app"] {
+    display: flex;
+  }
+
+  [data-column] {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  [data-column] > [data-role="column-body"] {
+    flex: 1;
+    min-height: 0;
+  }
+
+  [data-slot="side"] {
+    flex: 0 0 17rem;
+    border-right: var(--cd-border-width) solid var(--cd-color-border);
+  }
+
+  [data-slot="side"] > [data-role="column-body"] {
+    overflow-y: auto;
+    scroll-padding-block: inherit;
+  }
+
+  [data-slot="talk"] {
+    position: relative;
+    flex: 1;
+  }
+
+  [data-region="talk"] {
+    display: grid;
+    grid-template: "head" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
+    height: 100%;
+  }
+
+  /* The title of the chat is title enough: the button that folds the chat is on its line, at the right. */
+  [data-slot="talk"] > [data-role="column-head"] {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    z-index: 1;
+  }
+
+  [data-slot="talk"] [data-role="column-title"] {
+    display: none;
+  }
+
+  [data-slot="talk"] > [data-role="column-head"]:not([hidden]) ~ * [data-slot="head"] {
+    padding-inline-end: calc(var(--cd-space) * 2 + 2lh);
+  }
+
+  /* A strip is as wide as it needs, and what is beside it takes the room. */
+  [data-column][data-folded] {
+    flex: none;
+    border-right: var(--cd-border-width) solid var(--cd-color-border);
+  }
+
+  [data-column]:last-child {
+    border-right: 0;
+  }
+
+  [data-slot="side"]:not([data-folded]):has(+ [data-folded]) {
+    flex: 1;
   }
 }

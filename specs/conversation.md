@@ -779,7 +779,7 @@ How the page is put together from widgets, and what a UI package may change, is 
   texts. The line of a tool call (`UI-14`) MUST look different from the text of the answer and from a request. Buttons that allow something MUST look
   different from those that decline it, also **Trust** and **Don't trust**.
 - **UI-42.** The text field and its buttons MUST always be in sight at the bottom of the page of a chat, and nothing
-  may cover them. The one exception is a chat the owner folded ([`LAYOUT-7`](client-ui.md)): its strip says when the agent waits. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
+  may cover them. The one exception is a chat the owner folded ([`LAYOUT-7`](client-ui.md)): its strip says when the chat waits for the owner. While the field is empty and disabled, it MUST say **The agent is answering…** when an answer
   is under way, and **Answer the question above first** when the folder is not trusted.
 
 #### A new device

@@ -53,6 +53,25 @@ describe("Columns", () => {
     expect(part("chats", "column-body").parentElement?.hasAttribute("data-folded")).toBe(false);
   });
 
+  it("LAYOUT-10: the strips of the chat and of the chats say that something waits, also in the next variant", () => {
+    const said = (id: ColumnId): [boolean, string | null] => [
+      !part(id, "column-strip").querySelector<HTMLElement>("[data-role=column-sign]")?.hidden,
+      part(id, "column-strip").querySelector("[data-role=column-words]")?.textContent ?? null,
+    ];
+    variant(["chats"]);
+    expect(said("chats")).toEqual([false, "Chats"]);
+    columns.wait(new Set<ColumnId>(["chats"]));
+    expect(said("chats")).toEqual([true, "Chats: another one is waiting for your answer"]);
+    expect(said("chat")).toEqual([false, "Chat"]);
+    columns.wait(new Set<ColumnId>(["chat"]));
+    expect(said("chats")).toEqual([false, "Chats"]);
+    variant(["chat"]);
+    expect(said("chat")).toEqual([true, "Chat: waiting for your answer"]);
+    // The sign is for the eye; a screen reader has the words.
+    const sign = part("chat", "column-strip").querySelector("[data-role=column-sign]");
+    expect(sign?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("LAYOUT-7: chats and the chat fold to the left, the files and the code to the right", () => {
     variant([]);
     const picture = (element: HTMLElement): string | null | undefined =>

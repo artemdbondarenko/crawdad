@@ -169,6 +169,9 @@ The rules are in [Voice input](specs/voice-input.md).
 In the default chat, your messages appear on the right. A vertical line marks a quote within a reply.
 Only notices and errors carry a label.
 
+In a window at least 768 pixels wide, the button with an arrow folds the list of chats or the chat into a strip at
+the side, and a click on the strip unfolds it. An orange sign on a strip says that a chat waits for your answer.
+
 Crawdad keeps every chat with the agent on the computer where its service runs. The list of chats, and
 each chat as you saw it, outlive a reload of the page, a restart of the service and a reboot. The agent
 remembers a chat it goes on with where its adapter can give the context back; otherwise the chat says
