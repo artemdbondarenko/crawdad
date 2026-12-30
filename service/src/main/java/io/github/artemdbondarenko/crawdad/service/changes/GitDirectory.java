@@ -1,5 +1,6 @@
 package io.github.artemdbondarenko.crawdad.service.changes;
 
+import io.github.artemdbondarenko.crawdad.service.changes.RecentChanges.What;
 import io.github.artemdbondarenko.crawdad.service.storage.NativeFiles;
 import io.github.artemdbondarenko.crawdad.service.storage.NativeFiles.RefusedException;
 import io.github.artemdbondarenko.crawdad.service.storage.NativeFiles.Status;
@@ -16,10 +17,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -33,6 +36,10 @@ final class GitDirectory {
 
     /** The index of the repository with its shared part. */
     static final int MAX_INDEX = 128 * 1024 * 1024;
+    /** Everything that is kept: the copy of the index and the contents ({@code CHG-15}). */
+    static final long MAX_KEPT = 256L * 1024 * 1024;
+    /** What is left of it for the rules, the configuration and what the search for renames writes. */
+    private static final long RESERVE = 8L * 1024 * 1024;
     /** A file of rules outside the folders. */
     static final int MAX_RULES = 1024 * 1024;
 
@@ -48,13 +55,23 @@ final class GitDirectory {
     private final Path folder;
     private final Path directory;
     private final Path configuration;
+    private final long limit;
     private final Map<String, String> environment;
     private Source source;
     private List<String> submodules = List.of();
     private boolean tracking;
+    private List<String> trackedRules = List.of();
+    private Map<What, Status> rulesOutside = Map.of();
+    private long keptIndex;
+    private long keptObjects;
 
     /** {@code environment} is that of the service; it leads to the global rules of the owner. */
     GitDirectory(Path folder, Map<String, String> environment) {
+        this(folder, environment, MAX_KEPT);
+    }
+
+    GitDirectory(Path folder, Map<String, String> environment, long limit) {
+        this.limit = limit;
         this.folder = folder;
         this.directory = folder.resolve("git");
         this.configuration = folder.resolve("config");
@@ -74,6 +91,7 @@ final class GitDirectory {
         if (!kept) {
             source = null;
             create(repository, format);
+            keptObjects = 0;
         }
         rules(repository, git);
         Status index = indexStatus(repository);
@@ -93,6 +111,16 @@ final class GitDirectory {
         return submodules;
     }
 
+    /** The {@code .gitignore} files in the working folder that the index has. */
+    List<String> trackedRules() {
+        return trackedRules;
+    }
+
+    /** What the system knows about the files of rules outside the folders, as far as they are there. */
+    Map<What, Status> rulesOutside() {
+        return rulesOutside;
+    }
+
     /** Whether the index has anything in the working folder. */
     boolean isTracking() {
         return tracking;
@@ -110,18 +138,57 @@ final class GitDirectory {
                 "XDG_CONFIG_HOME", configuration.toString());
     }
 
+    /** The places for a look at objects only. */
+    Map<String, String> placesOfObjects() {
+        return Map.of("GIT_DIR", directory.toString());
+    }
+
     /** The places for a search in an index with nothing but {@code name}. */
     Map<String, String> placesOfIndex(String name) {
         return Map.of("GIT_DIR", directory.toString(), "GIT_INDEX_FILE", folder.resolve(name).toString());
     }
 
-    /** Keeps {@code content} as an object, as git would, and returns its name. */
+    /** Whether {@code object} is among the contents kept here. */
+    boolean has(String object) {
+        return Files.exists(object(object));
+    }
+
+    private Path object(String name) {
+        return directory.resolve("objects").resolve(name.substring(0, 2)).resolve(name.substring(2));
+    }
+
+    /** Deletes every object but those of {@code needed}. */
+    void keep(Set<String> needed) throws IOException {
+        Path all = directory.resolve("objects");
+        if (!Files.exists(all)) {
+            return;
+        }
+        long left = 0;
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(all, "[0-9a-f][0-9a-f]")) {
+            for (Path first : folders) {
+                try (DirectoryStream<Path> objects = Files.newDirectoryStream(first)) {
+                    for (Path object : objects) {
+                        if (needed.contains(first.getFileName().toString() + object.getFileName())) {
+                            left += Files.size(object);
+                        } else {
+                            Files.delete(object);
+                        }
+                    }
+                }
+            }
+        }
+        keptObjects = left;
+    }
+
+    /**
+     * Keeps {@code content} as an object, as git would, and returns its name; {@code null} when there is no room.
+     */
     String store(byte[] content) throws IOException {
         byte[] head = ("blob " + content.length + "\0").getBytes(StandardCharsets.US_ASCII);
         MessageDigest digest = digest(source.format());
         digest.update(head);
         String name = HexFormat.of().formatHex(digest.digest(content));
-        Path object = directory.resolve("objects").resolve(name.substring(0, 2)).resolve(name.substring(2));
+        Path object = object(name);
         if (!Files.exists(object)) {
             Files.createDirectories(object.getParent());
             // A count that is cut short leaves no half of an object under its name.
@@ -133,7 +200,13 @@ final class GitDirectory {
             } finally {
                 fast.end();
             }
+            long size = Files.size(part);
+            if (keptIndex + keptObjects + size > limit - RESERVE) {
+                Files.delete(part);
+                return null;
+            }
             Files.move(part, object, StandardCopyOption.ATOMIC_MOVE);
+            keptObjects += size;
         }
         return name;
     }
@@ -222,8 +295,16 @@ final class GitDirectory {
                     .replaceAll("[\\\\*?\\[ ]", "\\\\$0")).append("\n");
         }
         Files.write(directory.resolve("info/exclude"), RawText.bytes(exclude.toString()));
+        Map<What, Status> found = new EnumMap<>(What.class);
+        try (FolderFiles files = FolderFiles.open(repository.common())) {
+            Status status = files.status(RawText.bytes("info/exclude"));
+            if (status != null) {
+                found.put(What.EXCLUDE, status);
+            }
+        }
         Path global = globalRules(git);
-        Files.write(configuration.resolve("git/ignore"), global == null ? NO_INPUT : readAnywhere(global));
+        Files.write(configuration.resolve("git/ignore"), global == null ? NO_INPUT : readAnywhere(global, found));
+        rulesOutside = found;
     }
 
     /** Where the owner's own git has its global rules, asked with nothing of the repository. */
@@ -258,8 +339,8 @@ final class GitDirectory {
         return rules.isAbsolute() ? rules : null;
     }
 
-    /** The owner's own file, which a link may lead to; empty when it is not there. */
-    private static byte[] readAnywhere(Path file) throws IOException {
+    /** The owner's own global rules, which a link may lead to; empty when they are not there. */
+    private static byte[] readAnywhere(Path file, Map<What, Status> found) throws IOException {
         int descriptor;
         try {
             descriptor = NativeFiles.open(NativeFiles.WORKING_DIRECTORY,
@@ -271,9 +352,11 @@ final class GitDirectory {
             throw e;
         }
         try {
-            if (!NativeFiles.status(descriptor).isRegular()) {
+            Status status = NativeFiles.status(descriptor);
+            if (!status.isRegular()) {
                 throw new IOException("The global rules are not a file");
             }
+            found.put(What.GLOBAL, status);
             byte[] rules = NativeFiles.content(descriptor, MAX_RULES + 1);
             if (rules.length > MAX_RULES) {
                 throw new IOException("The global rules are too long");
@@ -312,10 +395,12 @@ final class GitDirectory {
                 Files.delete(shared);
             }
         }
+        keptIndex = 0;
         if (status == null) {
             return;
         }
         byte[] index = readBelow(repository.directory(), "index", MAX_INDEX);
+        makeRoom(index.length);
         Files.write(copy, index);
         // Git reads the content of a file that changed in the moment the index was written; it tells by this time.
         Files.setLastModifiedTime(copy, FileTime.from(status.modified()));
@@ -333,9 +418,18 @@ final class GitDirectory {
                 if (text.contains(RawText.of(id))) {
                     byte[] shared = readBelow(repository.directory(), name, left);
                     left -= shared.length;
+                    makeRoom(shared.length);
                     Files.write(directory.resolve(name), shared);
                 }
             }
+        }
+    }
+
+    /** The index comes before the contents: without it there is no count, and they can be read again. */
+    private void makeRoom(int index) throws IOException {
+        keptIndex += index;
+        if (keptIndex + keptObjects > limit - RESERVE) {
+            keep(Set.of());
         }
     }
 
@@ -348,6 +442,7 @@ final class GitDirectory {
         List<String> modules = new ArrayList<>();
         List<String> assumed = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
+        List<String> rules = new ArrayList<>();
         boolean any = false;
         Map<String, String> places = places(repository);
         Path root = repository.root();
@@ -367,6 +462,9 @@ final class GitDirectory {
                     removed.add(path);
                     continue;
                 }
+                if (path.startsWith(prefix) && isRules(path)) {
+                    rules.add(path);
+                }
                 if (Character.isLowerCase(tag)) {
                     assumed.add(path);
                 }
@@ -380,7 +478,13 @@ final class GitDirectory {
         update(git, root, places, assumed, "--no-assume-unchanged");
         update(git, root, places, skipped, "--no-skip-worktree");
         submodules = List.copyOf(modules);
+        trackedRules = List.copyOf(rules);
         tracking = any;
+    }
+
+    /** Whether git reads rules from a file with this path. */
+    static boolean isRules(String path) {
+        return path.equals(".gitignore") || path.endsWith("/.gitignore");
     }
 
     private static void update(GitProcess git, Path root, Map<String, String> places, List<String> paths,

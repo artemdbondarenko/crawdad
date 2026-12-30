@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,7 @@ class CountTest {
     }
 
     private Count count(List<Path> closed, Duration time) {
-        return new Count(new RepositoryFinder(home, closed, NativeFiles.user()), environment, own(), time);
+        return new Count(new RepositoryFinder(home, closed, NativeFiles.user()), environment, own(), time, InstantSource.system());
     }
 
     private Path own() {
@@ -99,7 +100,8 @@ class CountTest {
 
     @Test
     void comparesWithTheLastCommitWhateverIsStaged() throws Exception {
-        assertThat(ready()).isEqualTo(new CountResult(ChangesState.READY, List.of(), 0, 0, 0, 0, 0, List.of(), 0));
+        assertThat(ready().with(List.of()))
+                .isEqualTo(new CountResult(ChangesState.READY, List.of(), 0, 0, 0, 0, 0, List.of(), 0, List.of()));
         repository.append("a.txt", "two\n").write("new.txt", "n\n").write("staged.txt", "s\n");
         repository.git("add", "staged.txt");
         repository.write("intent.txt", "i\n").git("add", "-N", "intent.txt");
@@ -536,7 +538,8 @@ class CountTest {
         Files.writeString(repository.root().resolve(".git/config"),
                 Files.readString(repository.root().resolve(".git/config")).replace("/none", "/pipe"));
         long start = System.nanoTime();
-        assertThat(count.count(repository.root())).isEqualTo(CountResult.failed(ChangesState.TOO_SLOW));
+        assertThat(count.count(repository.root()).with(List.of()))
+                .isEqualTo(CountResult.failed(ChangesState.TOO_SLOW));
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
         repository.run("sed", "-i", "/pipe/d", ".git/config");
         assertThat(ready().fileCount()).isEqualTo(1);

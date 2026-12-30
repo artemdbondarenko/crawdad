@@ -374,5 +374,5 @@ Two codes of `error` ([Codes of errors](conversation.md#codes-of-errors)) belong
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CHG-1`–`CHG-15`, `VIEW-1`–`VIEW-9` | The service can count (`CHG-1`–`CHG-3`, `CHG-5`–`CHG-7`, `CHG-9`, `CHG-10`), but nothing starts a count yet: nothing reaches a client, the recent changes of the rules (`CHG-8`) are not told and there is no panel. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
+| `CHG-1`–`CHG-15`, `VIEW-1`–`VIEW-9` | The service can count (`CHG-1`–`CHG-3`, `CHG-5`–`CHG-7`, `CHG-9`, `CHG-10`), finds the recent changes of the rules (`CHG-8`) and has the lines of a file in pages (`CHG-12`), but nothing starts a count yet: nothing reaches a client and there is no panel. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
 | [Messages](#messages) | The messages and the two codes are not in the schema; the codes come into the table of [Conversation](conversation.md) with it. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |

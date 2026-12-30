@@ -4,6 +4,8 @@ import io.github.artemdbondarenko.crawdad.service.changes.ChangedFile.Change;
 import io.github.artemdbondarenko.crawdad.service.changes.ChangedFile.Content;
 import io.github.artemdbondarenko.crawdad.service.changes.ChangedFile.Executable;
 import io.github.artemdbondarenko.crawdad.service.changes.Deadline.TooSlowException;
+import io.github.artemdbondarenko.crawdad.service.changes.RecentChanges.Rules;
+import io.github.artemdbondarenko.crawdad.service.changes.RecentChanges.What;
 import io.github.artemdbondarenko.crawdad.service.changes.RepositoryFinder.NoRepositoryException;
 import io.github.artemdbondarenko.crawdad.service.changes.StatusOutput.Committed;
 import io.github.artemdbondarenko.crawdad.service.storage.NativeFiles.Status;
@@ -14,15 +16,18 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /**
  * Compares the working folder with the last commit of its repository ({@code CHG-1}). Git says which files differ; what
@@ -31,6 +36,8 @@ import java.util.TreeSet;
 final class Count {
 
     static final Duration TIME = Duration.ofSeconds(10);
+    /** Reading the lines of one file. */
+    static final Duration LINES_TIME = Duration.ofSeconds(5);
     /** How many files and how many nested repositories are listed. */
     static final int MAX_LISTED = 2_000;
     /** The contents read in one count, of both sides. */
@@ -64,16 +71,20 @@ final class Count {
     private final Map<String, String> environment;
     private final GitDirectory directory;
     private final Duration time;
+    private final InstantSource clock;
+    private final RecentChanges recent = new RecentChanges();
     private Map<String, Known> known = new HashMap<>();
-    private Path checkedProgram;
+    private volatile Path checkedProgram;
     private FileTime checkedTime;
 
     /** {@code folder} is where the count keeps its files; {@code environment} is that of the service. */
-    Count(RepositoryFinder finder, Map<String, String> environment, Path folder, Duration time) {
+    Count(RepositoryFinder finder, Map<String, String> environment, Path folder, Duration time,
+            InstantSource clock) {
         this.finder = finder;
         this.environment = Map.copyOf(environment);
         this.directory = new GitDirectory(folder, environment);
         this.time = time;
+        this.clock = clock;
     }
 
     synchronized CountResult count(Path workingFolder) {
@@ -88,7 +99,23 @@ final class Count {
         if (missing != null && missing.state() == ChangesState.HOME_FOLDER) {
             return CountResult.failed(missing.state());
         }
+        CountResult result = compare(workingFolder, repository, missing, deadline);
+        return result.with(recent.list(clock.instant()));
+    }
+
+    private CountResult compare(Path workingFolder, Repository repository, NoRepositoryException missing,
+            Deadline deadline) {
         try {
+            if (repository != null) {
+                try (FolderFiles files = FolderFiles.open(repository.root())) {
+                    Status git = files.status(RawText.bytes(".git"));
+                    if (git != null) {
+                        recent.sawRepository(Map.entry(repository.root().toString(), git.inode()), clock.instant());
+                    }
+                }
+            } else if (missing.state() == ChangesState.NO_REPOSITORY) {
+                recent.sawRepository(null, clock.instant());
+            }
             Path folder = workingFolder.toRealPath();
             Optional<Path> program = GitProgram.find(environment.getOrDefault("PATH", ""), folder);
             if (program.isEmpty() || !isNewEnough(program.get(), deadline)) {
@@ -103,6 +130,26 @@ final class Count {
         } catch (IOException | InvalidPathException e) {
             return CountResult.failed(ChangesState.UNREADABLE);
         }
+    }
+
+    /** Deletes the contents that are not among {@code needed}. */
+    synchronized void keep(Set<String> needed) throws IOException {
+        directory.keep(needed);
+    }
+
+    /** The lines of a file that a count listed; they need not wait for the count under way. */
+    List<FileLine> lines(ChangedFile file) throws IOException {
+        boolean hasLines = switch (file.content()) {
+            case TEXT, LINK, LINE_ENDS -> true;
+            case BINARY, TOO_LARGE, NOT_READ -> false;
+        };
+        Path program = checkedProgram;
+        if (!hasLines || program == null) {
+            throw new IOException("There are no lines to show");
+        }
+        Deadline deadline = Deadline.in(LINES_TIME);
+        return FileLines.of(file, directory.folder(), directory.placesOfObjects(), new GitProcess(program, deadline),
+                deadline);
     }
 
     private boolean isNewEnough(Path program, Deadline deadline) throws IOException {
@@ -150,6 +197,7 @@ final class Count {
                 throw new IOException("git status ended with " + output.code());
             }
             StatusOutput status = StatusOutput.parse(output.out(), output.err());
+            recent.sawRules(rules(status), clock.instant());
             if (isHiddenWhole(status)) {
                 return CountResult.failed(ChangesState.NO_REPOSITORY);
             }
@@ -219,7 +267,47 @@ final class Count {
                     files.stream().sorted(Comparator.comparing(ChangedFile::path)).toList(),
                     files.size() + more + moreUntracked, untracked + moreUntracked, hidden.size() - hiddenFolders,
                     hiddenFolders, status.closedFolders(),
-                    nested.stream().limit(MAX_LISTED).map(this::inFolder).toList(), nested.size());
+                    nested.stream().limit(MAX_LISTED).map(this::inFolder).toList(), nested.size(),
+                    List.of());
+        }
+
+        /** Every file of rules git read, with what the system knows about it now. */
+        private Map<Rules, Status> rules(StatusOutput status) throws IOException {
+            Map<Rules, Status> found = new HashMap<>();
+            directory.rulesOutside().forEach((what, known) -> found.put(new Rules(what, what == What.EXCLUDE
+                    ? RawText.of(folder.relativize(repository.common().resolve("info/exclude"))) : null), known));
+            Set<String> paths = new HashSet<>(directory.trackedRules());
+            Stream.concat(status.untracked().stream(), status.hidden().stream()).filter(GitDirectory::isRules)
+                    .filter(path -> !repository.isClosed(path)).forEach(paths::add);
+            for (int end = prefix.length(); end > 0; end = prefix.lastIndexOf('/', end - 2) + 1) {
+                paths.add(prefix.substring(0, prefix.lastIndexOf('/', end - 2) + 1) + ".gitignore");
+            }
+            try (FolderFiles files = FolderFiles.open(repository.root())) {
+                for (String path : paths) {
+                    deadline.check();
+                    Rules rules = new Rules(What.GITIGNORE, fromFolder(path));
+                    try {
+                        Status known = files.status(RawText.bytes(path));
+                        // Git follows no link to rules.
+                        if (known != null && known.isRegular()) {
+                            found.put(rules, known);
+                        }
+                    } catch (IOException e) {
+                        found.put(rules, null);
+                    }
+                }
+            }
+            return found;
+        }
+
+        /** The path relative to the working folder, also of a file above it. */
+        private String fromFolder(String path) {
+            if (path.startsWith(prefix)) {
+                return inFolder(path);
+            }
+            String above = path.substring(0, path.lastIndexOf('/') + 1);
+            long steps = prefix.substring(above.length()).chars().filter(one -> one == '/').count();
+            return "../".repeat((int) steps) + path.substring(above.length());
         }
 
         /** The rules of a larger repository hide the working folder, and nothing in it is in git. */
@@ -238,7 +326,8 @@ final class Count {
             deadline.check();
             byte[] name = RawText.bytes(path);
             Known last = known.get(path);
-            if (last != null && last.before().equals(before) && last.status().equals(statusOf(files, name))) {
+            if (last != null && last.before().equals(before) && isKept(last)
+                    && last.status().equals(statusOf(files, name))) {
                 knownNow.put(path, last);
                 return changed(path, before, untracked, last.status(), spend(last));
             }
@@ -255,6 +344,12 @@ final class Count {
                 }
                 case FolderFiles.Nothing nothing -> before.exists() ? deleted(path, before, objects) : null;
             };
+        }
+
+        /** Whether the content is still to be had; one that is in the last commit need not be kept. */
+        private boolean isKept(Known last) {
+            String object = last.compared().newObject();
+            return object.equals(last.before().object()) || directory.has(object);
         }
 
         /** What the system knows about a file; {@code null} also when it does not say. */
@@ -285,6 +380,9 @@ final class Count {
             try {
                 spend(now.length);
                 String object = directory.store(now);
+                if (object == null) {
+                    throw new NotReadException(Content.NOT_READ);
+                }
                 boolean same = object.equals(before.object());
                 byte[] old = same ? now : before.exists() ? old(before, objects) : null;
                 Content content = Contents.compare(old, now);
