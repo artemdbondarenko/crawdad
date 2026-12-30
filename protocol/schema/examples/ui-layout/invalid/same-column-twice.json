@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "talk",
+            "column": "chat",
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "conversation",
+                "composer"
+              ]
+            }
+          },
+          {
+            "slot": "inner",
+            "regions": [
+              {
+                "region": "r",
+                "slots": [
+                  {
+                    "slot": "files",
+                    "column": "chat",
+                    "widgets": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

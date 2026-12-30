@@ -9,6 +9,7 @@ import {
   type Widget,
   type WidgetContext,
 } from "../widgets/widget";
+import { Columns } from "./columns";
 import type { Layout, Region, WidgetId } from "./format";
 
 /** What the page needs; everything but the connection defaults to the browser's own. */
@@ -122,6 +123,11 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     }
   };
 
+  const columns = new Columns(doc, texts, () => {
+    guard.changed();
+    checkField();
+  });
+
   const container = (key: "region" | "slot" | "screen", name: string): HTMLDivElement => {
     const element = doc.createElement("div");
     element.dataset[key] = name;
@@ -132,14 +138,15 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     const element = container("region", item.region);
     for (const held of item.slots) {
       const slot = container("slot", held.slot);
-      if ("widgets" in held) slot.append(...held.widgets.map(widget));
-      else if ("regions" in held) slot.append(...held.regions.map(region));
+      const room = held.column ? columns.add(slot, held.column, held.folded === true) : slot;
+      if ("widgets" in held) room.append(...held.widgets.map(widget));
+      else if ("regions" in held) room.append(...held.regions.map(region));
       else {
         const pairing = container("screen", "pairing");
         const chat = container("screen", "chat");
         pairing.append(...held.screens.pairing.map(widget));
         chat.append(...held.screens.chat.map(widget));
-        slot.append(pairing, chat);
+        room.append(pairing, chat);
         screenSlots.push({
           pairing,
           chat,
@@ -165,9 +172,11 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     if (index === current || !variant) return;
     current = index;
     screenSlots = [];
+    columns.start(variant.one_of);
     const tree = region(variant.root);
     showScreens();
     root.replaceChildren(tree);
+    columns.show(!pairingShown);
     checkField();
   };
 
@@ -179,6 +188,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     if (shown === pairingShown) return;
     pairingShown = shown;
     showScreens();
+    columns.show(!pairingShown);
     checkField();
   });
 }

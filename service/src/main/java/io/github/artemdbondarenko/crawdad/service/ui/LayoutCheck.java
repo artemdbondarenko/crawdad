@@ -24,11 +24,15 @@ public final class LayoutCheck {
     static final Set<String> WIDGETS = Set.of("title", "status", "new-chat", "pairing", "conversation", "mode",
             "composer", "chat-list", "chat-name", "pairing-request");
 
+    /** The parts of the page that fold ({@code LAYOUT-7}). */
+    static final Set<String> COLUMNS = Set.of("chats", "chat", "changes", "file");
+
     static final int MAX_VARIANTS = 8;
     static final int MAX_LEVELS = 4;
     static final int MAX_NODES = 64;
 
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,31}");
+    private static final Set<String> KINDS = Set.of("widgets", "regions", "screens");
     private static final Set<String> SCREENS = Set.of("pairing", "chat");
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -45,9 +49,10 @@ public final class LayoutCheck {
         }
     }
 
-    /** The widgets placed in one variant: on both sub-screens, and on each of them alone. */
+    /** What one variant has: its columns, and its widgets on both sub-screens and on each of them alone. */
     private static final class Placed {
 
+        private final Set<String> columns = new HashSet<>();
         private final List<String> both = new ArrayList<>();
         private final Map<String, List<String>> screens = Map.of("pairing", new ArrayList<>(), "chat",
                 new ArrayList<>());
@@ -89,7 +94,7 @@ public final class LayoutCheck {
     }
 
     private void variant(JsonNode variant, String where, boolean last) throws Refused {
-        object(variant, where, Set.of("media", "root"), Set.of("root"));
+        object(variant, where, Set.of("media", "one_of", "root"), Set.of("root"));
         JsonNode media = variant.get("media");
         if (media != null && last) {
             throw new Refused(where + " is the last variant and has media");
@@ -101,6 +106,31 @@ public final class LayoutCheck {
         region(variant.get("root"), where + ".root", 1, placed);
         unique(placed.both, placed.screens.get("pairing"), where, "pairing");
         unique(placed.both, placed.screens.get("chat"), where, "chat");
+        if (variant.has("one_of")) {
+            oneOf(variant.get("one_of"), where + ".one_of", placed.columns);
+        }
+    }
+
+    private static void oneOf(JsonNode oneOf, String where, Set<String> columns) throws Refused {
+        list(oneOf, where);
+        Set<String> named = new HashSet<>();
+        for (int i = 0; i < oneOf.size(); i++) {
+            String column = column(oneOf.get(i), where + "[" + i + "]");
+            if (!columns.contains(column)) {
+                throw new Refused(where + "[" + i + "] is a column the variant does not have");
+            }
+            named.add(column);
+        }
+        if (named.size() < 2 || named.size() != oneOf.size()) {
+            throw new Refused(where + " is not a list of 2 to 4 different columns");
+        }
+    }
+
+    private static String column(JsonNode column, String where) throws Refused {
+        if (!column.isString() || !COLUMNS.contains(column.stringValue())) {
+            throw new Refused(where + " is not a column the format has");
+        }
+        return column.stringValue();
     }
 
     private void region(JsonNode region, String where, int level, Placed placed) throws Refused {
@@ -117,10 +147,17 @@ public final class LayoutCheck {
     }
 
     private void slot(JsonNode slot, String where, int level, Placed placed) throws Refused {
-        object(slot, where, Set.of("slot", "widgets", "regions", "screens"), Set.of("slot"));
+        object(slot, where, Set.of("slot", "column", "folded", "widgets", "regions", "screens"), Set.of("slot"));
         count(where);
         name(slot.get("slot"), where + ".slot");
-        if (slot.size() != 2) {
+        if (slot.has("column") && !placed.columns.add(column(slot.get("column"), where + ".column"))) {
+            throw new Refused(where + ".column is in the variant twice");
+        }
+        if (slot.has("folded") && !(slot.has("column") && slot.get("folded").isBoolean()
+                && slot.get("folded").booleanValue())) {
+            throw new Refused(where + ".folded is not true in a slot with a column");
+        }
+        if (KINDS.stream().filter(slot::has).count() != 1) {
             throw new Refused(where + " does not have exactly one of widgets, regions and screens");
         }
         if (slot.has("widgets")) {

@@ -150,10 +150,12 @@ export class ConversationWidget extends Widget {
     const below = scroller.scrollHeight - scroller.scrollTop;
     let kept = this.end.isKept(scroller);
     this.draw(conversation);
-    if (this.arriving && entries.length > 0) {
-      this.arriving = false;
-      this.arrive(scroller);
-      kept = this.end.isKept(scroller) && open.size === 0;
+    // LAYOUT-9: what is hidden has no place of its own; the one from before counts when it is shown again.
+    const away = this.isAway();
+    if (away) {
+      kept = false;
+    } else if (this.arriving && entries.length > 0) {
+      kept = this.arrive(scroller);
     } else if (request?.isConnected) {
       scroller.scrollTop += request.getBoundingClientRect().top - requestTop;
     } else if (above) {
@@ -164,7 +166,7 @@ export class ConversationWidget extends Widget {
       scroller.scrollTop = scroller.scrollHeight;
       kept = true;
     }
-    this.end.remember(scroller, kept);
+    if (!away) this.end.remember(scroller, kept);
 
     const hidden = conversation.hasOlder === undefined;
     if (hidden !== this.older.hidden || above) {
@@ -217,7 +219,12 @@ export class ConversationWidget extends Widget {
   /** UI-38: less room for the conversation does not put its end out of sight, unless a request is open. */
   private keepEnd(): void {
     const scroller = this.watched;
-    if (!scroller || this.open.size > 0 || !this.end.isKept(scroller)) return;
+    if (!scroller || this.isAway()) return;
+    if (this.arriving && this.shown > 0) {
+      this.end.remember(scroller, this.arrive(scroller));
+      return;
+    }
+    if (this.open.size > 0 || !this.end.isKept(scroller)) return;
     scroller.scrollTop = scroller.scrollHeight;
     this.end.remember(scroller, true);
   }
@@ -238,14 +245,24 @@ export class ConversationWidget extends Widget {
     this.guard?.changed();
   }
 
-  /** UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end. */
-  private arrive(scroller: Element): void {
+  /** The conversation is not shown, as in a folded column. */
+  private isAway(): boolean {
+    return this.closest("[hidden]") !== null;
+  }
+
+  /**
+   * UI-22: shows an open request from its beginning, since its buttons come after all of it, or else the end.
+   * Tells whether the end is followed from now on.
+   */
+  private arrive(scroller: Element): boolean {
+    this.arriving = false;
     const request = this.openRequest();
     if (request) {
       request.scrollIntoView({ block: "start" });
     } else {
       scroller.scrollTop = scroller.scrollHeight;
     }
+    return this.end.isKept(scroller) && this.open.size === 0;
   }
 
   private openRequest(): Element | null {

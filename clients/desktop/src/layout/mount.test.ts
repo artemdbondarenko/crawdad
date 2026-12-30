@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatRegistry, type Conversation } from "@crawdad/shared";
+import { Dictation } from "../voice/dictation";
 import type { ChatConnection } from "../widgets/widget";
 import { BUILTIN_LAYOUT } from "./builtin";
 import type { Layout } from "./format";
@@ -302,6 +303,77 @@ describe("mountPage", () => {
       expect(element.id).toBe("");
       expect(element.className).toBe("");
     }
+  });
+
+  /** Chats beside the chat; in a window that is not wide one of them at a time. */
+  const COLUMNS: Layout = (() => {
+    const chats = { slot: "side", column: "chats", widgets: ["new-chat", "chat-list"] } as const;
+    const chat = {
+      slot: "talk",
+      column: "chat",
+      screens: { pairing: ["pairing"], chat: ["conversation", "composer"] },
+    } as const;
+    return {
+      format: 1,
+      variants: [
+        { media: WIDE, root: { region: "app", slots: [chats, chat] } },
+        { one_of: ["chats", "chat"], root: { region: "app", slots: [chats, chat] } },
+      ],
+    };
+  })();
+  const click = (column: string, role: string): void =>
+    one(`[data-column=${column}] [data-role=${role}]`).click();
+
+  it("LAYOUT-7, LAYOUT-9, PAGE-4: a folded column hides its widgets and keeps them, in the next variant too", () => {
+    media.matchMedia(WIDE);
+    media.set(WIDE, true);
+    mount(COLUMNS);
+    const field = one("textarea") as HTMLTextAreaElement;
+    field.value = "half typed";
+    click("chat", "column-fold");
+    expect(field.closest("[hidden]")).not.toBeNull();
+    expect(one("cd-chat-list").closest("[hidden]")).toBeNull();
+
+    media.set(WIDE, false);
+    expect(one("[data-column=chat]").hasAttribute("data-folded")).toBe(true);
+    click("chat", "column-strip");
+    expect(one("textarea")).toBe(field);
+    expect(field.value).toBe("half typed");
+    expect(field.closest("[hidden]")).toBeNull();
+    expect(one("[data-column=chats]").hasAttribute("data-folded")).toBe(true);
+  });
+
+  it("LAYOUT-9: the pairing screen has no strips and no buttons that fold", () => {
+    mount(COLUMNS);
+    click("chat", "column-strip");
+    click("chats", "column-strip");
+    connection.change({ state: "revoked" });
+    expect(one("cd-pairing").closest("[hidden]")).toBeNull();
+    for (const part of root.querySelectorAll<HTMLElement>(
+      "[data-role=column-head], [data-role=column-strip]",
+    )) {
+      expect(part.hidden).toBe(true);
+    }
+    connection.change({ state: "connected" });
+    expect(one("[data-column=chat]").hasAttribute("data-folded")).toBe(true);
+  });
+
+  it("LAYOUT-10, VOICE-9: folding the chat drops the recording, folding the chats does not", () => {
+    const dictation = new Dictation(connection);
+    const drop = vi.spyOn(dictation, "drop");
+    media.matchMedia(WIDE);
+    media.set(WIDE, true);
+    mountPage(root, COLUMNS, { connection, dictation, matchMedia: media.matchMedia });
+    click("chats", "column-fold");
+    expect(drop).not.toHaveBeenCalled();
+    click("chats", "column-strip");
+    click("chat", "column-fold");
+    expect(drop).toHaveBeenCalledOnce();
+  });
+
+  it("LAYOUT-7: a layout without columns has nothing that folds", () => {
+    mount(BUILTIN_LAYOUT);
+    expect(root.querySelector("[data-column], [data-role^=column]")).toBeNull();
   });
 
   it("PAGE-2: sets the window title even without the title widget", () => {

@@ -8,6 +8,7 @@
 
 @import "./base.css" layer(base);
 @import "../code-block.css" layer(widgets);
+@import "../layout/columns.css" layer(widgets);
 @import "../widgets/chat-list.css" layer(widgets);
 @import "../widgets/chat-name.css" layer(widgets);
 @import "../widgets/composer.css" layer(widgets);

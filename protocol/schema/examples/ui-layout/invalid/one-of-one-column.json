@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "one_of": [
+        "changes"
+      ],
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "talk",
+            "column": "chat",
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "conversation",
+                "composer"
+              ]
+            }
+          },
+          {
+            "slot": "files",
+            "column": "changes",
+            "widgets": []
+          }
+        ]
+      }
+    }
+  ]
+}

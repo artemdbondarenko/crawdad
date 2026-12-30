@@ -1,0 +1,37 @@
+/* Columns that fold (LAYOUT-7). How wide a column and its strip are is up to the layout. */
+[data-role="column-head"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cd-space);
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+}
+
+[data-role="column-title"] {
+  font-weight: bold;
+}
+
+[data-role="column-fold"] {
+  padding: calc(var(--cd-space) / 4);
+}
+
+/* The last unfolded column (LAYOUT-8): the button keeps the focus, so it is not disabled. */
+[data-role="column-fold"][aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+:is([data-role="column-fold"], [data-role="column-strip"]) > svg {
+  display: block;
+  width: 1lh;
+  height: 1lh;
+}
+
+/* The title goes along the strip, from the top. */
+[data-role="column-strip"] {
+  display: flex;
+  align-items: center;
+  gap: var(--cd-space);
+  height: 100%;
+  padding: var(--cd-space) calc(var(--cd-space) / 4);
+  writing-mode: vertical-rl;
+}

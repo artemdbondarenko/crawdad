@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "variants": [
+    {
+      "one_of": [
+        "chats",
+        "chat",
+        "changes",
+        "file"
+      ],
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "side",
+            "column": "chats",
+            "folded": true,
+            "widgets": [
+              "chat-list"
+            ]
+          },
+          {
+            "slot": "talk",
+            "column": "chat",
+            "screens": {
+              "pairing": [
+                "pairing"
+              ],
+              "chat": [
+                "conversation",
+                "composer"
+              ]
+            }
+          },
+          {
+            "slot": "files",
+            "column": "changes",
+            "widgets": []
+          },
+          {
+            "slot": "code",
+            "column": "file",
+            "folded": true,
+            "regions": [
+              {
+                "region": "view",
+                "slots": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
