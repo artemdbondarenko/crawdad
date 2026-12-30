@@ -42,8 +42,15 @@
 }
 
 [data-slot="side"],
-[data-slot="side"] > [data-widget="new-chat"] {
+[data-slot="side"] [data-widget="new-chat"],
+[data-folded] {
   background: var(--cd-color-surface);
+}
+
+[data-role="column-strip"] {
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 
 [data-role="new-chat"] {

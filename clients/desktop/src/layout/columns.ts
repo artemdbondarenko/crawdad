@@ -9,6 +9,12 @@ const TITLES = {
   file: "column.file",
 } as const;
 
+/** What the strip of a column says when something in it waits for the owner (`LAYOUT-10`). */
+const WAITING: Partial<Record<ColumnId, "column.chats.waiting" | "column.chat.waiting">> = {
+  chats: "column.chats.waiting",
+  chat: "column.chat.waiting",
+};
+
 /** The columns that fold to the left; the others fold to the right. */
 const TO_THE_LEFT: ReadonlySet<ColumnId> = new Set<ColumnId>(["chats", "chat"]);
 
@@ -19,6 +25,9 @@ interface Column {
   readonly fold: HTMLButtonElement;
   readonly body: HTMLElement;
   readonly strip: HTMLButtonElement;
+  /** What the strip says, and the sign before it. */
+  readonly words: HTMLElement;
+  readonly sign: HTMLElement;
   folded: boolean;
   /** How far everything in the column was scrolled when it was hidden: a browser may forget that. */
   scrolled: ReadonlyMap<Element, number>;
@@ -33,6 +42,7 @@ export class Columns {
   private readonly choices = new Map<ColumnId, "folded" | "unfolded">();
   private columns: Column[] = [];
   private oneOf: readonly ColumnId[] = [];
+  private waiting: ReadonlySet<ColumnId> = new Set();
 
   /** `changed` is called after the owner folded or unfolded a column. */
   constructor(
@@ -67,15 +77,23 @@ export class Columns {
     );
     strip.type = "button";
     strip.ariaExpanded = "false";
-    strip.append(pictureOf(this.doc, left ? "foldRight" : "foldLeft"), title);
+    const sign = this.part("span", "column-sign");
+    sign.ariaHidden = "true";
+    const words = this.part("span", "column-words");
+    strip.append(pictureOf(this.doc, left ? "foldRight" : "foldLeft"), sign, words);
     head.append(name, fold);
     slot.dataset["column"] = id;
     slot.append(head, body, strip);
 
     const choice = this.choices.get(id);
     const folded = choice ? choice === "folded" : foldedAtFirst;
-    const column = { id, slot, head, fold, body, strip, folded, scrolled: new Map() };
+    const column = {
+      ...{ id, slot, head, fold, body, strip, words, sign },
+      folded,
+      scrolled: new Map(),
+    };
     this.columns.push(column);
+    this.drawSign(column);
     fold.addEventListener("click", () => this.fold(column));
     strip.addEventListener("click", () => this.unfold(column));
     return body;
@@ -85,6 +103,20 @@ export class Columns {
   show(foldable: boolean): void {
     this.settle();
     this.draw(foldable);
+  }
+
+  /** Marks the strips of the columns in which something waits for the owner (`LAYOUT-10`). */
+  wait(waiting: ReadonlySet<ColumnId>): void {
+    this.waiting = waiting;
+    for (const column of this.columns) this.drawSign(column);
+  }
+
+  private drawSign({ id, words, sign }: Column): void {
+    const waiting = this.waiting.has(id) ? WAITING[id] : undefined;
+    sign.hidden = waiting === undefined;
+    sign.textContent = waiting ? "!" : "";
+    const said = this.texts.say(waiting ?? TITLES[id]);
+    if (words.textContent !== said) words.textContent = said;
   }
 
   private fold(column: Column): void {

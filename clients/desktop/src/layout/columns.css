@@ -35,3 +35,14 @@
   padding: var(--cd-space) calc(var(--cd-space) / 4);
   writing-mode: vertical-rl;
 }
+
+/* Something in the folded column waits for the owner (LAYOUT-10). */
+[data-role="column-sign"] {
+  writing-mode: horizontal-tb;
+  min-width: 1lh;
+  border-radius: var(--cd-radius);
+  background: var(--cd-color-warning);
+  color: var(--cd-color-bg);
+  font-weight: bold;
+  text-align: center;
+}

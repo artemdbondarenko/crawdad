@@ -168,8 +168,8 @@ Covers: `PAGE-3`.
   archive (`UI-62`) and the place of reading are kept. What the owner folded and unfolded MUST last as long as the page, also in another variant
   as far as its `one_of` allows. The client marks the slot with `data-column` and `data-folded`; the widths are in `layout.css` (`PAGE-5`).
   The button and the strip MUST work with the keyboard and say with `aria-expanded` which they are. On the pairing screen the client MUST show no strip and no button that folds.
-- **LAYOUT-10.** The strip of the chat MUST carry a sign, with a text, while the chat waits for the owner's answer; the strip of the chats while
-  another chat waits; the strip of the files has the number and the sign of [`VIEW-1`, `VIEW-6`](changes.md). Folding the chat hides the message
+- **LAYOUT-10.** The strip of the chat MUST carry a sign, with a text, while the chat waits for the owner's answer: to a request of the agent, to the
+  question about trust or to a request to confirm a new device; the strip of the chats while another chat waits, an archived one too; the strip of the files has the number and the sign of [`VIEW-1`, `VIEW-6`](changes.md). Folding the chat hides the message
   field, so it ends a recording as [`VOICE-9`](voice-input.md) says.
 
 ### The style
@@ -300,7 +300,7 @@ Covers: `PAGE-3`.
   | `data-role="mode-confirm"`, `"mode-confirm-title"`, `"mode-warnings"`, `"mode-confirm-yes"`, `"mode-confirm-no"` | the warning before a free mode (`UI-29`) and its parts | — |
   | `data-column`, `data-folded` | a slot that is a column (`LAYOUT-7`) | `chats`, `chat`, `changes`, `file`; present while it is folded |
   | `data-role="column-head"`, `"column-title"`, `"column-fold"`, `"column-body"` | the line above a column, its title, the button that folds it, what the column holds | — |
-  | `data-role="column-strip"`, `"column-sign"`, `"column-count"` | the strip of a folded column, the sign that something waits, the number of changed files | — |
+  | `data-role="column-strip"`, `"column-sign"`, `"column-words"`, `"column-count"` | the strip of a folded column, the sign that something waits, what the strip says, the number of changed files | — |
   | `data-role="changes"`, `"change"`, `data-changes-state` | the files, the code of one | the state of [`CHG-1`](changes.md) |
   | `data-role="changes-back"`, `"changes-waiting"` | the way back to the chat where there are no columns, the line that the chat waits for an answer | — |
   | `data-role="changes-untracked"` | the checkbox of [`VIEW-9`](changes.md) | — |
@@ -498,4 +498,4 @@ A variant with columns, as the one of `default` for a window of medium width; th
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `STYLE-4`, for the hooks of subchats (`subchats`, `subchats-toggle`, `subchats-mark`, `main-chat`, `subchat-line`, the action `subchat`) | The client has no subchats. | #266 |
-| `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | A layout may have columns that fold, but `default` has none yet, their strips carry no sign and no number, and there are no widgets for the changed files. | #209 |
+| `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | `default` has the columns of the chats and of the chat, both unfolded at first. It has none for the files and the code: there are no widgets for them, and no strip carries a number. | #209 |
