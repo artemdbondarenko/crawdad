@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.InstantSource;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -87,10 +88,14 @@ class HostileRepositoryTest {
     }
 
     private CountResult count() throws IOException {
+        return counter().count(repository.root());
+    }
+
+    private Count counter() throws IOException {
         Path home = Files.createDirectories(marks.resolveSibling("home"));
         return new Count(new RepositoryFinder(home, List.of(), NativeFiles.user()),
                 Map.of("PATH", System.getenv("PATH"), "HOME", home.toString()), marks.resolveSibling("own"),
-                Count.TIME).count(repository.root());
+                Count.TIME, InstantSource.system());
     }
 
     @Test
@@ -110,6 +115,21 @@ class HostileRepositoryTest {
                 + "git config --unset diff.external; git diff HEAD >/dev/null 2>&1; true");
         assertThat(ran()).contains("fsmonitor", "filter", "process", "textconv", "command", "external", "hook",
                 "sub_fsmonitor", "sub_filter");
+    }
+
+    @Test
+    void theLinesOfAFileRunNoProgramOfTheRepository() throws Exception {
+        Count count = counter();
+        CountResult result = count.count(repository.root());
+        // What the repository names once the count is over counts too.
+        repository.write(".gitattributes", "* diff=text filter=evil\n");
+        ran();
+        for (ChangedFile file : result.files()) {
+            assertThat(count.lines(file)).isNotEmpty();
+        }
+        assertThat(ran()).isEmpty();
+        repository.run("sh", "-c", "git config --unset diff.external; git diff HEAD >/dev/null 2>&1; true");
+        assertThat(ran()).contains("textconv");
     }
 
     @Test
