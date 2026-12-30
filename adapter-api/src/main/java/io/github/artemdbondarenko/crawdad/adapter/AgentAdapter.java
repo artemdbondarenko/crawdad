@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * How the service talks to an agent: its modes, sessions, started or resumed, texts and their answers, the owner's answers
- * to the agent's requests for approval, stopping an answer and ending a session. The service calls
+ * How the service talks to an agent: its modes, sessions, started, resumed or forked, texts and their answers, the
+ * owner's answers to the agent's requests for approval, stopping an answer and ending a session. The service calls
  * {@link #answer}, {@link #stop} and {@link #endSession} from another thread while
  * {@link #sendMessage} of the same session is still running, and does not wait for it to return.
  */
@@ -30,8 +30,8 @@ public interface AgentAdapter {
     }
 
     /**
-     * Starts a session in the mode {@code modeId} and returns its id and, for an adapter that resumes sessions or
-     * changes the records of its agent, the external id to do so by later ({@code ADAPTER-23}, {@code ADAPTER-35}).
+     * Starts a session in the mode {@code modeId} and returns its id and, for an adapter that resumes or forks sessions
+     * or changes the records of its agent, the external id to do so by later ({@code ADAPTER-23}, {@code ADAPTER-35}).
      */
     SessionStart startSession(String modeId);
 
@@ -46,6 +46,24 @@ public interface AgentAdapter {
      */
     default String resumeSession(String externalId, String modeId) throws SessionBusyException, SessionGoneException {
         throw new SessionGoneException("This adapter does not resume sessions");
+    }
+
+    /** Whether this adapter can fork a session ({@code ADAPTER-58}). The default is for one that cannot. */
+    default boolean canForkSessions() {
+        return false;
+    }
+
+    /**
+     * Starts a session as a fork of the one of {@code externalId}, an id this adapter gave: it remembers what that one
+     * does up to the last answer that has ended, and the other session, live or not, goes on untouched
+     * ({@code ADAPTER-58}). The working folder and the mode are as for {@link #startSession}, never those of the other
+     * session. Called only when {@link #canForkSessions()} is true, also while the other session answers.
+     *
+     * @throws SessionForkException when there is no fork, also when the agent did not make it in time
+     *         ({@code ADAPTER-59})
+     */
+    default SessionStart forkSession(String externalId, String modeId) throws SessionForkException {
+        throw new SessionForkException("This adapter does not fork sessions");
     }
 
     /**

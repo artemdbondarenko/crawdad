@@ -717,4 +717,4 @@ declares.
 |---|---|---|
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
 | `ADAPTER-56` | There is no such event. | #306 |
-| `ADAPTER-58`, `ADAPTER-59`, and what `ADAPTER-23`, `ADAPTER-25` and `ADAPTER-47` say of forks | The interface has no call for a fork. | #266 |
+| `ADAPTER-58`, `ADAPTER-59`, and what `ADAPTER-47` says of forks, in the adapter `codex` | It does not fork sessions. The service asks no adapter for a fork yet. | #266 |

@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -25,6 +26,17 @@ class AgentAdapterTest {
     void anAdapterThatSaysNothingOfPicturesSupportsNone() {
         assertThat(new Bare().givePictures("s1", List.of(new Picture("image/png", new byte[1]))))
                 .isEqualTo(PicturesOutcome.NOT_SUPPORTED);
+    }
+
+    @Test
+    @Tag("ADAPTER-58")
+    @Tag("ADAPTER-59")
+    void anAdapterThatSaysNothingOfForksMakesNone() {
+        AgentAdapter adapter = new Bare();
+
+        assertThat(adapter.canForkSessions()).isFalse();
+        assertThatThrownBy(() -> adapter.forkSession("external", "ask")).isInstanceOf(SessionForkException.class)
+                .hasMessageNotContaining("external");
     }
 
     /** Only what every adapter has to have. */

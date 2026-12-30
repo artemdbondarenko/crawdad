@@ -12,8 +12,10 @@ import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,7 +35,9 @@ import java.util.stream.Collectors;
  * the agent declines by itself ({@code FAKE-5}–{@code FAKE-8}). A text {@code plan: <rest>} asks to go on in
  * another mode ({@code FAKE-10}); the modes change nothing else. A text {@code record: <outcome>} says how the agent's
  * record of the session answers when it is renamed, archived or deleted ({@code FAKE-12}). Pictures it names by their
- * type and size ({@code FAKE-13}). Built into the service under the name {@value #NAME} ({@code FAKE-4}).
+ * type and size ({@code FAKE-13}). A text {@code recall: <rest>} is answered with the earlier texts, those of a session
+ * this one was forked from too, and after {@code fork: fails} the session cannot be forked ({@code FAKE-15}). Built
+ * into the service under the name {@value #NAME} ({@code FAKE-4}).
  */
 public final class FakeAgentAdapter implements AgentAdapter {
 
@@ -46,6 +50,9 @@ public final class FakeAgentAdapter implements AgentAdapter {
     static final String REFUSE = "refuse: ";
     static final String PLAN = "plan: ";
     static final String RECORD = "record: ";
+    static final String RECALL = "recall: ";
+    static final String RECALLED_PREFIX = "I remember: ";
+    static final String FORK_FAILS = "fork: fails";
     static final String ALLOW_OPTION = "allow";
     static final String DECLINE_OPTION = "decline";
     static final String KEEP_OPTION = "keep";
@@ -78,8 +85,8 @@ public final class FakeAgentAdapter implements AgentAdapter {
     private static final String ENDED = "\0end";
 
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
-    /** The records of the sessions by their external ids: how each answers when it is deleted ({@code FAKE-12}). */
-    private final Map<String, DeleteOutcome> records = new ConcurrentHashMap<>();
+    /** The records of the sessions by their external ids. */
+    private final Map<String, AgentRecord> records = new ConcurrentHashMap<>();
     private final Path workingDirectory;
 
     /** A fake agent in the current folder. */
@@ -91,9 +98,48 @@ public final class FakeAgentAdapter implements AgentAdapter {
         this.workingDirectory = workingDirectory;
     }
 
+    /** What the fake agent keeps of a session; guarded by itself. */
+    private static final class AgentRecord {
+        /** How it answers when it is deleted ({@code FAKE-12}). */
+        private DeleteOutcome outcome = DeleteOutcome.DELETED;
+        /** The texts whose answers have ended, in their order ({@code FAKE-15}). */
+        private final List<String> texts;
+        private boolean forkFails;
+
+        AgentRecord(List<String> texts) {
+            this.texts = new ArrayList<>(texts);
+        }
+
+        synchronized DeleteOutcome outcome() {
+            return outcome;
+        }
+
+        synchronized void answer(DeleteOutcome changed) {
+            outcome = changed;
+        }
+
+        synchronized void remember(String text) {
+            texts.add(text);
+        }
+
+        synchronized String recall() {
+            return String.join(", ", texts);
+        }
+
+        synchronized void failForks() {
+            forkFails = true;
+        }
+
+        /** The record of a fork; empty when there can be none. */
+        synchronized Optional<AgentRecord> fork() {
+            return forkFails || outcome == DeleteOutcome.GONE || texts.isEmpty() ? Optional.empty()
+                    : Optional.of(new AgentRecord(texts));
+        }
+    }
+
     /** The wait of one session for the owner; guarded by itself. */
     private static final class Session {
-        private final String externalId;
+        private final AgentRecord record;
         private String requestId;
         private Set<String> options;
         private CompletableFuture<String> choice;
@@ -101,9 +147,19 @@ public final class FakeAgentAdapter implements AgentAdapter {
         private boolean stopped;
         private boolean ended;
         private List<Picture> pictures = List.of();
+        /** The text whose answer is under way, or {@code null}. */
+        private String text;
 
-        Session(String externalId) {
-            this.externalId = externalId;
+        Session(AgentRecord record) {
+            this.record = record;
+        }
+
+        /** The answer under way, if any, has ended, in whatever way: a fork made from now on remembers its text. */
+        synchronized void turnEnded() {
+            if (text != null) {
+                record.remember(text);
+                text = null;
+            }
         }
     }
 
@@ -123,21 +179,42 @@ public final class FakeAgentAdapter implements AgentAdapter {
 
     @Override
     public SessionStart startSession(String modeId) {
+        return start(new AgentRecord(List.of()));
+    }
+
+    private SessionStart start(AgentRecord record) {
         String sessionId = UUID.randomUUID().toString();
         String externalId = UUID.randomUUID().toString();
-        records.put(externalId, DeleteOutcome.DELETED);
-        sessions.put(sessionId, new Session(externalId));
+        records.put(externalId, record);
+        sessions.put(sessionId, new Session(record));
         return new SessionStart(sessionId, Optional.of(externalId));
+    }
+
+    /** The fake agent can fork a session whose record it keeps ({@code FAKE-15}). */
+    @Override
+    public boolean canForkSessions() {
+        return true;
+    }
+
+    @Override
+    public SessionStart forkSession(String externalId, String modeId) throws SessionForkException {
+        return start(Optional.ofNullable(records.get(externalId)).flatMap(AgentRecord::fork)
+                .orElseThrow(() -> new SessionForkException("The fake agent cannot fork this session")));
     }
 
     /** The record is gone after its deletion, and with the service: it is only in memory ({@code FAKE-12}). */
     @Override
     public DeleteOutcome deleteSession(String externalId) {
-        DeleteOutcome outcome = records.getOrDefault(externalId, DeleteOutcome.GONE);
+        DeleteOutcome outcome = outcome(externalId);
         if (outcome == DeleteOutcome.DELETED) {
             records.remove(externalId);
         }
         return outcome;
+    }
+
+    private DeleteOutcome outcome(String externalId) {
+        AgentRecord record = records.get(externalId);
+        return record == null ? DeleteOutcome.GONE : record.outcome();
     }
 
     @Override
@@ -156,7 +233,7 @@ public final class FakeAgentAdapter implements AgentAdapter {
     }
 
     private ChangeOutcome change(String externalId) {
-        return switch (records.getOrDefault(externalId, DeleteOutcome.GONE)) {
+        return switch (outcome(externalId)) {
             case DELETED -> ChangeOutcome.DONE;
             case UNSUPPORTED -> ChangeOutcome.UNSUPPORTED;
             case GONE, BUSY, FAILED, UNKNOWN -> ChangeOutcome.FAILED;
@@ -174,6 +251,23 @@ public final class FakeAgentAdapter implements AgentAdapter {
         if (text == null || text.isEmpty() && pictures.isEmpty()) {
             throw new IllegalArgumentException("The message is empty");
         }
+        synchronized (session) {
+            session.text = text;
+        }
+        try {
+            reply(session, text, pictures, event -> {
+                if (event instanceof AgentEvent.End || event instanceof AgentEvent.Stopped) {
+                    // First, so that whoever hears of the end can fork the session with this text.
+                    session.turnEnded();
+                }
+                listener.accept(event);
+            });
+        } finally {
+            session.turnEnded();
+        }
+    }
+
+    private static void reply(Session session, String text, List<Picture> pictures, Consumer<AgentEvent> listener) {
         String messageId = UUID.randomUUID().toString();
         listener.accept(new AgentEvent.Start(messageId));
         if (!pictures.isEmpty()) {
@@ -197,10 +291,17 @@ public final class FakeAgentAdapter implements AgentAdapter {
             plan(session, messageId, text.substring(PLAN.length()), listener);
             return;
         }
+        if (text.startsWith(RECALL)) {
+            answer(listener, messageId, RECALLED_PREFIX + session.record.recall());
+            return;
+        }
+        if (text.equals(FORK_FAILS)) {
+            session.record.failForks();
+        }
         if (text.startsWith(RECORD)) {
             DeleteOutcome outcome = OUTCOMES.get(text.substring(RECORD.length()));
             if (outcome != null) {
-                records.replace(session.externalId, outcome);
+                session.record.answer(outcome);
             }
         }
         answer(listener, messageId, ANSWER_PREFIX + text);
@@ -376,6 +477,7 @@ public final class FakeAgentAdapter implements AgentAdapter {
             return;
         }
         synchronized (session) {
+            session.turnEnded();
             session.ended = true;
             if (session.choice != null) {
                 session.choice.complete(ENDED);

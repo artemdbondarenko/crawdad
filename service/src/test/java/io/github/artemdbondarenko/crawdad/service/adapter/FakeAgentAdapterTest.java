@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.DeleteOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
+import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent.Delta;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -131,6 +133,144 @@ class FakeAgentAdapterTest {
         send(start.id(), "record: whatever");
 
         assertThat(adapter.deleteSession(start.externalId().orElseThrow())).isEqualTo(DeleteOutcome.BUSY);
+    }
+
+    @Test
+    @Tag("FAKE-15")
+    @Tag("ADAPTER-58")
+    void aForkRemembersTheSessionUpToItsBeginningAndBothGoOnApart() throws Exception {
+        SessionStart main = adapter.startSession("ask");
+        send(main.id(), "one");
+        send(main.id(), "two");
+
+        assertThat(adapter.canForkSessions()).isTrue();
+        SessionStart fork = adapter.forkSession(main.externalId().orElseThrow(), "sandbox");
+        send(main.id(), "main only");
+        send(fork.id(), "fork only");
+
+        assertThat(fork.id()).isNotEqualTo(main.id());
+        assertThat(fork.externalId()).isPresent().isNotEqualTo(main.externalId());
+        assertThat(answer(send(fork.id(), "recall: all"))).isEqualTo("I remember: one, two, fork only");
+        assertThat(answer(send(main.id(), "recall: all"))).isEqualTo("I remember: one, two, main only");
+    }
+
+    @Test
+    @Tag("FAKE-15")
+    @Tag("ADAPTER-58")
+    void aForkKnowsNothingOfTheAnswerUnderWayAndLeavesItAlone() throws Exception {
+        SessionStart main = adapter.startSession("ask");
+        send(main.id(), "one");
+        Turn turn = start(main.id(), "approve: two");
+        turn.next(ToolCall.class);
+        ApprovalRequest request = turn.next(ApprovalRequest.class);
+
+        SessionStart fork = adapter.forkSession(main.externalId().orElseThrow(), "ask");
+
+        assertThat(answer(send(fork.id(), "recall: all"))).isEqualTo("I remember: one");
+        adapter.answer(main.id(), request.requestId(), "allow");
+        turn.done.get(5, TimeUnit.SECONDS);
+        assertThat(turn.all.getLast()).isInstanceOf(End.class);
+    }
+
+    @Test
+    @Tag("FAKE-15")
+    @Tag("ADAPTER-58")
+    void aStoppedAnswerHasEndedToo() throws Exception {
+        SessionStart main = adapter.startSession("ask");
+        Turn turn = start(main.id(), "approve: one");
+        turn.next(ToolCall.class);
+        turn.next(ApprovalRequest.class);
+        adapter.stop(main.id());
+        turn.done.get(5, TimeUnit.SECONDS);
+        adapter.endSession(main.id());
+
+        SessionStart fork = adapter.forkSession(main.externalId().orElseThrow(), "ask");
+
+        assertThat(answer(send(fork.id(), "recall: all"))).isEqualTo("I remember: approve: one");
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** The service ends a session and may fork it at once, before the answer has noticed. */
+    @Test
+    @Tag("FAKE-15")
+    @Tag("ADAPTER-58")
+    void anAnswerCutOffWithItsSessionHasEndedAtOnce() throws Exception {
+        SessionStart main = adapter.startSession("ask");
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> turn = CompletableFuture.runAsync(() ->
+                adapter.sendMessage(main.id(), "approve: one", "ask", event -> {
+                    if (event instanceof ApprovalRequest) {
+                        asked.countDown();
+                    } else if (event instanceof ApprovalClosed) {
+                        awaitQuietly(release);
+                    }
+                }));
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+
+        adapter.endSession(main.id());
+        SessionStart fork = adapter.forkSession(main.externalId().orElseThrow(), "ask");
+        release.countDown();
+        turn.get(5, TimeUnit.SECONDS);
+
+        assertThat(answer(send(fork.id(), "recall: all"))).isEqualTo("I remember: approve: one");
+        // Remembered once, though the answer ended twice.
+        SessionStart later = adapter.forkSession(main.externalId().orElseThrow(), "ask");
+        assertThat(answer(send(later.id(), "recall: all"))).isEqualTo("I remember: approve: one");
+    }
+
+    @Test
+    @Tag("FAKE-15")
+    @Tag("ADAPTER-58")
+    void anAnswerThatBreaksOffHasEndedToo() throws Exception {
+        SessionStart main = adapter.startSession("ask");
+
+        assertThatThrownBy(() -> adapter.sendMessage(main.id(), "one", "ask", event -> {
+            throw new IllegalStateException("no");
+        })).hasMessage("no");
+
+        SessionStart fork = adapter.forkSession(main.externalId().orElseThrow(), "ask");
+        assertThat(answer(send(fork.id(), "recall: all"))).isEqualTo("I remember: one");
+    }
+
+    @Test
+    @Tag("FAKE-15")
+    @Tag("ADAPTER-59")
+    void thereIsNoForkWithoutAnEndedAnswerOrARecord() throws Exception {
+        SessionStart fresh = adapter.startSession("ask");
+        SessionStart deleted = adapter.startSession("ask");
+        send(deleted.id(), "one");
+        adapter.deleteSession(deleted.externalId().orElseThrow());
+        SessionStart gone = adapter.startSession("ask");
+        send(gone.id(), "record: gone");
+
+        for (SessionStart main : List.of(fresh, deleted, gone)) {
+            String externalId = main.externalId().orElseThrow();
+            assertThatThrownBy(() -> adapter.forkSession(externalId, "ask")).isInstanceOf(SessionForkException.class)
+                    .hasMessageNotContaining(externalId);
+        }
+    }
+
+    @Test
+    @Tag("FAKE-15")
+    void aTextMakesTheForksOfItsSessionFailFromThenOn() throws Exception {
+        SessionStart main = adapter.startSession("ask");
+        send(main.id(), "one");
+        SessionStart before = adapter.forkSession(main.externalId().orElseThrow(), "ask");
+
+        assertThat(answer(send(main.id(), "fork: fails"))).isEqualTo("You said: fork: fails");
+        send(main.id(), "two");
+
+        assertThatThrownBy(() -> adapter.forkSession(main.externalId().orElseThrow(), "ask"))
+                .isInstanceOf(SessionForkException.class);
+        assertThat(adapter.forkSession(before.externalId().orElseThrow(), "ask").externalId()).isPresent();
     }
 
     @Test
