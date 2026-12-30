@@ -66,6 +66,12 @@ The adapter `codex` of this repository is a complete example: its specification 
    support them. The chat is then renamed, archived or deleted in Crawdad all the same, and the agent's own
    list keeps showing the session as before. An adapter whose agent has an archive also takes a session out of it
    before resuming it (`ADAPTER-51`).
+8. **Fork of a session.** When the owner starts a subchat, the service asks the adapter for a new session that
+   remembers what the session of the main chat does (`ADAPTER-58`, `ADAPTER-59`). `forkSession(externalId, modeId)`
+   returns it as `startSession` does; the other session goes on untouched, also with an answer under way, of which the
+   fork knows nothing. When there is no fork, or not in time, the adapter throws `SessionForkException` and starts
+   nothing instead. Forking is optional: by default `canForkSessions()` is `false`, and a subchat then begins with an
+   agent that does not know the main chat.
 
 The adapter interface has no call for when the service itself stops.
 
@@ -130,9 +136,9 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-20` | conversion is for the look; the client holds safety; no text dropped or hidden | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-21` | a string goes into a code span as [`MD-12`](../specs/markdown.md) says, or its form stays unconverted | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-22` | a form split between parts is held back within a limit and never past the end of a message | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-23` | a new session comes with an external id if the adapter resumes sessions or changes their records, with none if not | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-23` | a new session comes with an external id if the adapter resumes or forks sessions or changes their records, with none if not | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-24` | what is needed to resume a session is kept after it ends and after the service stops | [agent-adapters.md](../specs/agent-adapters.md) |
-| `ADAPTER-25` | only external ids the service gives are resumed or changed; no other session of the agent is listed or opened | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-25` | only external ids the service gives are resumed, forked or changed; no other session of the agent is listed or opened | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-26` | every resume and every turn get the folder of the current run and the mode of the chat | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-27` | a session held elsewhere is busy, a missing one is gone; nothing is resumed in their place | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-28` | what is written to resume a session is open to the owner only | [agent-adapters.md](../specs/agent-adapters.md) |
@@ -158,6 +164,8 @@ rule: read the rule itself before relying on it. A change of a rule updates its 
 | `ADAPTER-52` | the adapter answers at once whether it takes the pictures of the next text; "not supported" by default | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-53` | the agent gets all pictures taken, in their order, with the next text only, or the text fails | [agent-adapters.md](../specs/agent-adapters.md) |
 | `ADAPTER-54` | no picture is written to a disk or to the log of the adapter | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-58` | forking a session is optional; a fork remembers up to the last answer that has ended, takes over neither mode nor grants, and leaves the other session alone | [agent-adapters.md](../specs/agent-adapters.md) |
+| `ADAPTER-59` | no fork, or none in time, is a failure; nothing is started instead, and a late fork is let go of | [agent-adapters.md](../specs/agent-adapters.md) |
 | `MD-8`, `MD-9` | which links are links, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MD-12` | writing a string into a code span, with test vectors | [markdown.md](../specs/markdown.md) |
 | `MSG-3` | `can_stop` and `modes` in `service.ready` come from the adapter; `markdown_version` from its contract | [conversation.md](../specs/conversation.md) |
@@ -207,7 +215,8 @@ least:
 - **Sessions and texts** — what a session and a text are in the agent's terms, and when an answer
   fails; whether the adapter resumes sessions, and how it meets `ADAPTER-23`–`ADAPTER-29`: its external
   id, the settings it gives on every resume and turn, what busy and gone are, and where the agent
-  keeps a session and with which permissions; which changes of the agent's record it supports
+  keeps a session and with which permissions; whether it forks sessions, and how it finds the last answer that has
+  ended (`ADAPTER-58`, `ADAPTER-59`); which changes of the agent's record it supports
   (`ADAPTER-48`–`ADAPTER-51`).
 - **Modes** — the modes of the agent with their properties and descriptions, how each maps onto the
   agent's own settings, how the adapter checks that the agent took one and drops the grants of a
