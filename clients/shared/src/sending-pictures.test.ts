@@ -80,6 +80,7 @@ class Service {
       folder_trusted: true,
       modes: [mode("ask"), mode("sandbox")],
       new_chat_mode: "ask",
+      mode_reset_id: "r1",
     } as unknown as ProtocolMessage);
   }
   async lose(): Promise<void> {

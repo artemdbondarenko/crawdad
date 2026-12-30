@@ -111,7 +111,9 @@ class ProtocolMessageTest {
                 field("mode_id", v -> new SessionSummary("s1", "t", AT, AT, "idle", v, false, false)),
                 field("mode_id", v -> new UserMessage("s1", "hello", v)),
                 field("mode_id", v -> UserMessage.ofDraft("d1", "hello", v)),
-                field("new_chat_mode", v -> new ServiceReady(true, "1.0", MODES, v, true)),
+                field("mode_reset_id", v -> new ServiceReady(true, "1.0", MODES, "ask", v, true)),
+                field("mode_reset_id", v -> new SettingsChanged("ask", v)),
+                field("new_chat_mode", v -> new ServiceReady(true, "1.0", MODES, v, "r1", true)),
                 field("text", v -> new TimelineEntry.User(v, AT)),
                 field("at", v -> new TimelineEntry.User("hello", v), AT),
                 field("message_id", v -> new TimelineEntry.Agent(v, "", null, AT)),
@@ -136,7 +138,7 @@ class ProtocolMessageTest {
                 field("state", v -> new ProtocolMessage.SessionDelete("s1", v, AT), "idle"),
                 field("last_turn_at", v -> new ProtocolMessage.SessionDelete("s1", "idle", v), AT),
                 field("session_id", v -> new ProtocolMessage.SessionDeleted(v, false)),
-                field("new_chat_mode", v -> new SettingsChanged(v)),
+                field("new_chat_mode", v -> new SettingsChanged(v, "r1")),
                 field("id", v -> mode(v, "Ask", "Asks.")),
                 field("label", v -> mode("ask", v, "Asks.")),
                 field("description", v -> mode("ask", "Ask", v)),
@@ -383,6 +385,22 @@ class ProtocolMessageTest {
                 .hasMessage("Wrong format of field: created_at");
     }
 
+    @Test
+    @Tag("SES-46")
+    void onlyASubchatNamesAMainChatAndSaysWhetherItStartedWithoutAFork() {
+        SessionSummary subchat = new SessionSummary("s1", "t", AT, AT, "idle", "ask", false, false, "s0", false);
+
+        assertThat(subchat.mainSessionId()).isEqualTo("s0");
+        assertThat(subchat.withoutFork()).isFalse();
+        assertThat(summary("s1").mainSessionId()).isNull();
+        assertThatThrownBy(() -> new SessionSummary("s1", "t", AT, AT, "idle", "ask", false, false, "s0", null))
+                .hasMessage("Missing field: without_fork");
+        assertThatThrownBy(() -> new SessionSummary("s1", "t", AT, AT, "idle", "ask", false, false, null, true))
+                .hasMessage("Wrong value of field: without_fork");
+        assertThatThrownBy(() -> new SessionSummary("s1", "t", AT, AT, "idle", "ask", false, false, "", true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"idle", "answering", "waiting", "interrupted"})
     @Tag("SES-8")
@@ -522,13 +540,13 @@ class ProtocolMessageTest {
     @ValueSource(strings = {"Ask", "1ask", "-ask", "a_b", "ask ", "abcdefghijabcdefghijabcdefghijabc"})
     @Tag("MSG-7")
     void aModeIdIsShortLowerCaseAscii(String id) {
-        assertThat(new SettingsChanged("a-2bcdefghijabcdefghijabcdefghij").newChatMode()).hasSize(32);
+        assertThat(new SettingsChanged("a-2bcdefghijabcdefghijabcdefghij", "r1").newChatMode()).hasSize(32);
         for (Runnable wrong : List.<Runnable>of(
                 () -> mode(id, "Ask", "Asks."),
                 () -> new SessionModeSet("s1", id),
                 () -> new SettingsNewChatModeSet(id),
-                () -> new SettingsChanged(id),
-                () -> new ServiceReady(true, "1.0", MODES, id, true),
+                () -> new SettingsChanged(id, "r1"),
+                () -> new ServiceReady(true, "1.0", MODES, id, "r1", true),
                 () -> new UserMessage("s1", null, "hello", id),
                 () -> new SessionSummary("s1", "t", AT, AT, "idle", id, false, false),
                 () -> new ApprovalOption("a", "Allow", "allow_once", id),
@@ -600,13 +618,13 @@ class ProtocolMessageTest {
     @Tag("MSG-3")
     void serviceReadyNamesItsModesAndTheTrust() {
         assertThat(ready(true, "1.0").modes()).hasSize(1);
-        assertThatThrownBy(() -> new ServiceReady(true, "1.0", null, "ask", true))
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", null, "ask", "r1", true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: modes");
-        assertThatThrownBy(() -> new ServiceReady(true, "1.0", List.of(), "ask", true))
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", List.of(), "ask", "r1", true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Empty field: modes");
-        assertThatThrownBy(() -> new ServiceReady(true, "1.0", MODES, "ask", null))
+        assertThatThrownBy(() -> new ServiceReady(true, "1.0", MODES, "ask", "r1", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Missing field: folder_trusted");
     }
@@ -731,7 +749,7 @@ class ProtocolMessageTest {
     }
 
     private static ServiceReady ready(Boolean canStop, String markdownVersion) {
-        return new ServiceReady(canStop, markdownVersion, MODES, "ask", true);
+        return new ServiceReady(canStop, markdownVersion, MODES, "ask", "r1", true);
     }
 
     private static TrustItem item(String path, String kind, String change, String diff) {

@@ -124,13 +124,15 @@ public sealed interface ProtocolMessage {
 
     /**
      * Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR};
-     * {@code newChatMode} is the id of the mode a new chat starts in.
+     * {@code newChatMode} is the id of the mode a new chat starts in; {@code modeResetId} is another one after every
+     * start of the service and every revocation of a device.
      */
     record ServiceReady(
             Boolean canStop,
             String markdownVersion,
             List<Mode> modes,
             String newChatMode,
+            String modeResetId,
             Boolean folderTrusted)
             implements ProtocolMessage {
         public ServiceReady {
@@ -143,6 +145,7 @@ public sealed interface ProtocolMessage {
                 throw new IllegalArgumentException("Empty field: modes");
             }
             requireMatching(newChatMode, "new_chat_mode", MODE_ID);
+            requireNotEmpty(modeResetId, "mode_reset_id");
             requirePresent(folderTrusted, "folder_trusted");
         }
     }
@@ -338,10 +341,11 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** Service to client, on every open connection: the mode of a new chat changed. */
-    record SettingsChanged(String newChatMode) implements ProtocolMessage {
+    /** Service to client, on every open connection: the mode of a new chat changed, or a device was revoked. */
+    record SettingsChanged(String newChatMode, String modeResetId) implements ProtocolMessage {
         public SettingsChanged {
             requireMatching(newChatMode, "new_chat_mode", MODE_ID);
+            requireNotEmpty(modeResetId, "mode_reset_id");
         }
     }
 
@@ -420,7 +424,10 @@ public sealed interface ProtocolMessage {
         }
     }
 
-    /** What the list shows of a chat; times are UTC in RFC 3339 with {@code Z}. */
+    /**
+     * What the list shows of a chat; times are UTC in RFC 3339 with {@code Z}. A subchat, and only it, names its main
+     * chat in {@code mainSessionId} and says in {@code withoutFork} whether its agent does not know that chat.
+     */
     record SessionSummary(
             String sessionId,
             String title,
@@ -429,7 +436,15 @@ public sealed interface ProtocolMessage {
             String state,
             String modeId,
             Boolean pinned,
-            Boolean archived) {
+            Boolean archived,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String mainSessionId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean withoutFork) {
+        /** A chat that is not a subchat. */
+        public SessionSummary(String sessionId, String title, String createdAt, String lastTurnAt, String state,
+                String modeId, Boolean pinned, Boolean archived) {
+            this(sessionId, title, createdAt, lastTurnAt, state, modeId, pinned, archived, null, null);
+        }
+
         public SessionSummary {
             requireNotEmpty(sessionId, "session_id");
             requirePresent(title, "title");
@@ -439,6 +454,12 @@ public sealed interface ProtocolMessage {
             requireMatching(modeId, "mode_id", MODE_ID);
             requirePresent(pinned, "pinned");
             requirePresent(archived, "archived");
+            if (mainSessionId != null) {
+                requireNotEmpty(mainSessionId, "main_session_id");
+                requirePresent(withoutFork, "without_fork");
+            } else if (withoutFork != null) {
+                throw new IllegalArgumentException("Wrong value of field: without_fork");
+            }
         }
     }
 

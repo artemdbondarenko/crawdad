@@ -102,7 +102,7 @@ class ModeConversationTest {
                 new ProtocolMessage.Mode("sandbox", "Sandbox",
                         "Runs commands without asking, in a sandbox. Asks before anything else.",
                         List.of("read_command", "change_command"), "owner", "os_sandbox", false, true,
-                        false, "data_directory")), "ask", true));
+                        false, "data_directory")), "ask", ((ServiceReady) sent.getFirst()).modeResetId(), true));
 
         setMode("sandbox");
         say("hi", "ask");
@@ -356,7 +356,7 @@ class ModeConversationTest {
     void aChatStartsInTheModeOfANewChat() throws Exception {
         create("/no/work");
         // Nothing to tell before the connection has read the setting.
-        connection.newChatModeChanged("sandbox");
+        connection.settingsChanged("sandbox", "r2");
         assertThat(sent).isEmpty();
         newChats.set("sandbox", "d1");
 
@@ -384,9 +384,9 @@ class ModeConversationTest {
         assertThat(sent).isEmpty();
         refusal = new ProtocolMessage.Error(null, ErrorCode.MODE_UNAVAILABLE, "no");
         connection.receive(ProtocolCodec.write(new SettingsNewChatModeSet("sandbox")));
-        connection.newChatModeChanged("sandbox");
+        connection.settingsChanged("sandbox", "r2");
 
-        assertThat(sent).containsExactly(refusal, new SettingsChanged("sandbox"));
+        assertThat(sent).containsExactly(refusal, new SettingsChanged("sandbox", "r2"));
         say("hi", "ask");
         assertThat(agent.turnModes).containsExactly("ask");
     }
@@ -444,7 +444,7 @@ class ModeConversationTest {
         connection.end();
         sent.clear();
         assertThat(reset()).isTrue();
-        connection.newChatModeChanged("ask");
+        connection.settingsChanged("ask", "r2");
         assertThat(sent).isEmpty();
     }
 

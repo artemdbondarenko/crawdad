@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.AgentEvent;
@@ -724,6 +725,31 @@ class ChatsTest {
 
         assertThat(laptop.list()).extracting(SessionSummary::title)
                 .containsExactly("a b c d", crab.repeat(40), crab.repeat(40) + "\u2026");
+    }
+
+    @Test
+    @Tag("SES-46")
+    @Tag("SES-19")
+    void theListNamesTheMainChatOfASubchatAlsoAfterARestart() throws Exception {
+        chats.shutDown();
+        JsonSessionStore.in(data).save(List.of(linked("main", null, null), linked("forked", "main", null),
+                linked("fresh", "main", true)));
+        for (int run = 0; run < 2; run++) {
+            start(A, Optional.empty());
+            Client laptop = connect("laptop");
+            assertThat(laptop.list()).extracting(SessionSummary::title, SessionSummary::mainSessionId,
+                    SessionSummary::withoutFork).containsExactlyInAnyOrder(tuple("main", null, null),
+                            tuple("forked", "main", false), tuple("fresh", "main", true));
+            // The next run reads what this one has written.
+            laptop.send(new SessionPinSet("main", run == 0));
+            laptop.next(SessionChanged.class);
+            chats.shutDown();
+        }
+    }
+
+    private static SessionEntry linked(String id, String mainId, Boolean withoutFork) {
+        return new SessionEntry(id, "fake", A, null, id, Instant.EPOCH, Instant.EPOCH, SessionState.IDLE, null, null,
+                null, null, mainId, withoutFork);
     }
 
     @Test

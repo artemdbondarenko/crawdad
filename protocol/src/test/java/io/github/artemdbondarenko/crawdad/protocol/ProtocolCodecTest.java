@@ -63,16 +63,16 @@ class ProtocolCodecTest {
         // the same field twice: which one counts would be a guess
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"a\",\"text\":\"b\",\"mode_id\":\"ask\"}",
         // can_stop missing, null, or not a boolean
-        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":null" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":\"true\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":1" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":null" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":\"true\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":1" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a text, a summary and service.ready without a field about modes or trust
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\"}",
         "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\"}}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\"}",
         // a request whose options are missing, empty, hold null, an unknown kind or an extra field
         "{\"type\":\"agent.approval.request\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"request_id\":\"r1\",\"kind\":\"execute\",\"title\":\"Run\",\"details\":\"\"}",
@@ -87,8 +87,8 @@ class ProtocolCodecTest {
         "{\"type\":\"user.message\",\"text\":\"hello\",\"mode_id\":\"ask\"}",
         "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"code\":\"invalid_message\",\"message\":\"bad\"}",
         // service.ready with a number for the version, or a version that is not MAJOR.MINOR
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":1.0" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":1.0" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // pages whose cursor is missing: null is a value, absent is not
         "{\"type\":\"session.list.page\",\"sessions\":[]}",
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[]}",
@@ -138,9 +138,9 @@ class ProtocolCodecTest {
     @Test
     @Tag("MSG-3")
     void readsCanStop() {
-        assertThat(ProtocolCodec.read("{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":true" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}"))
+        assertThat(ProtocolCodec.read("{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":true" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}"))
                 .isEqualTo(new ProtocolMessage.ServiceReady(true, "1.0", java.util.List.of(new ProtocolMessage.Mode(
-                        "ask", "Ask", "Asks first.", null, null, null, true, false, true, null)), "ask", true));
+                        "ask", "Ask", "Asks first.", null, null, null, true, false, true, null)), "ask", "r1", true));
     }
 
     @Test
@@ -182,12 +182,12 @@ class ProtocolCodecTest {
     @Tag("MSG-3")
     void writesWhatIsNotKnownOfAModeAsNull() {
         String json = ProtocolCodec.write(new ProtocolMessage.ServiceReady(true, "1.0", List.of(new ProtocolMessage.Mode(
-                "default", "Default", "Not known.", null, null, null, false, false, true, null)), "default", true));
+                "default", "Default", "Not known.", null, null, null, false, false, true, null)), "default", "r1", true));
 
         assertThat(json).isEqualTo("{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\","
                 + "\"modes\":[{\"id\":\"default\",\"label\":\"Default\",\"description\":\"Not known.\",\"unasked\":null,"
                 + "\"decides\":null,\"bounded_by\":null,\"safe\":false,\"hides_paths\":false,\"available\":true}],\"new_chat_mode\":\"default\","
-                + "\"folder_trusted\":true}");
+                + "\"mode_reset_id\":\"r1\",\"folder_trusted\":true}");
     }
 
     @ParameterizedTest
@@ -196,7 +196,7 @@ class ProtocolCodecTest {
     void rejectsAModeThatLeavesOutAProperty(String property) {
         String mode = "{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks.\",\"unasked\":null,\"decides\":null,"
                 + "\"bounded_by\":null,\"safe\":true,\"hides_paths\":false,\"available\":true}";
-        String ready = "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[%s],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}";
+        String ready = "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[%s],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}";
 
         assertThat(ProtocolCodec.read(ready.replace("%s", mode))).isInstanceOf(ProtocolMessage.ServiceReady.class);
         String without = mode.replace("\"" + property + "\":null,", "");

@@ -771,7 +771,7 @@ public final class CrawdadServer {
             }
             LOG.log(Level.INFO, "The mode of new chats changed from {0} to {1} on {2}", before, modeId,
                     LogText.safe(device.name()));
-            endpoints().forEach(endpoint -> endpoint.newChatModeChanged(modeId));
+            settingsChanged();
             return Optional.empty();
         }
     }
@@ -842,20 +842,26 @@ public final class CrawdadServer {
 
     /**
      * Stops the answers to texts of the revoked device ({@code SES-14}) and puts every free mode back to the safe one
-     * ({@code SES-35}); called under the registry's monitor.
+     * ({@code SES-35}); called under the registry's monitor. The clients hear of every reset, one may show a
+     * subchat in a free mode that is not created yet, and only once every chat is in the safe mode ({@code SES-50}).
      */
     private void resetModes(Instant revokedAt) {
-        String before = newChats.id();
         int settings = newChats.reset(revokedAt);
-        String after = newChats.id();
-        if (!after.equals(before)) {
-            endpoints().forEach(endpoint -> endpoint.newChatModeChanged(after));
-        }
         int reset = chats.deviceRevoked(device -> !devices.isActive(device.id()), revokedAt);
+        // A connection opened meanwhile knows an id by which it may have seen a chat in its old mode.
+        newChats.renewResetId();
+        settingsChanged();
         if (reset + settings > 0) {
             LOG.log(Level.INFO, "Free modes were reset after a device was revoked: {0} chats, {1} settings",
                     String.valueOf(reset), String.valueOf(settings));
         }
+    }
+
+    /** Tells every connection; called under the registry's monitor, so that no change overtakes another. */
+    private void settingsChanged() {
+        String modeId = newChats.id();
+        String resetId = newChats.resetId();
+        endpoints().forEach(endpoint -> endpoint.settingsChanged(modeId, resetId));
     }
 
     private List<Endpoint> endpoints() {
@@ -1004,10 +1010,10 @@ public final class CrawdadServer {
         }
 
         /** Nothing to tell before the connection opens: it reads the setting then. */
-        private void newChatModeChanged(String modeId) {
+        private void settingsChanged(String modeId, String resetId) {
             ClientConnection open = connection;
             if (open != null) {
-                open.newChatModeChanged(modeId);
+                open.settingsChanged(modeId, resetId);
             }
         }
 

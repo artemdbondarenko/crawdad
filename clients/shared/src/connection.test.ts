@@ -171,6 +171,7 @@ function ready(canStop = false, trusted = true): ProtocolMessage {
     markdown_version: "1.0",
     modes: [ASK],
     new_chat_mode: "ask",
+    mode_reset_id: "r1",
     folder_trusted: trusted,
   };
 }
@@ -1345,6 +1346,7 @@ describe("the mode of the chat", () => {
     markdown_version: "1.0",
     modes: [ask, sandbox, full],
     new_chat_mode: "ask",
+    mode_reset_id: "r1",
     folder_trusted: true,
   };
   const changedTo = (mode: string, state: State = "idle"): ProtocolMessage => chatIs(state, mode);
@@ -1369,7 +1371,7 @@ describe("the mode of the chat", () => {
     expect(connection.setMode("sandbox")).toBe(false);
 
     expect(connection.setNewChatMode("sandbox")).toBe(true);
-    socket.receive({ type: "settings.changed", new_chat_mode: "sandbox" });
+    socket.receive({ type: "settings.changed", new_chat_mode: "sandbox", mode_reset_id: "r1" });
     expect(connection.conversation.mode).toMatchObject({ current: sandbox, empty: true });
     connection.send("hi");
     expect(socket.sent.at(-1)).toMatchObject({ draft_id: "draft-1", mode_id: "sandbox" });
@@ -1501,7 +1503,7 @@ describe("the mode of the chat", () => {
     expect(connection.conversation.mode?.newChat.id).toBe("ask");
     expect(connection.conversation.canSend).toBe(true);
 
-    socket.receive({ type: "settings.changed", new_chat_mode: "sandbox" });
+    socket.receive({ type: "settings.changed", new_chat_mode: "sandbox", mode_reset_id: "r1" });
     expect(connection.conversation.mode).toMatchObject({
       current: { id: "ask" },
       newChat: { id: "sandbox" },

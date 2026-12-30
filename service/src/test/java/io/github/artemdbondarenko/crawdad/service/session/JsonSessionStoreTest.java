@@ -96,6 +96,25 @@ class JsonSessionStoreTest {
 
     @Test
     @Tag("SES-1")
+    @Tag("SES-46")
+    void theMainChatOfASubchatComesBack() throws IOException {
+        SessionEntry main = entry("one", null, SessionState.IDLE);
+        SessionEntry forked = entry("two", null, SessionState.IDLE).asSubchatOf("one", false);
+        SessionEntry fresh = entry("three", null, SessionState.IDLE).asSubchatOf("one", true);
+
+        store.save(List.of(main, forked, fresh));
+
+        assertThat(Files.readString(file)).containsOnlyOnce("\"without_fork\":true")
+                .doesNotContain("\"without_fork\":false").contains("\"main_session_id\":\"one\"");
+        assertThat(JsonSessionStore.in(directory).load()).containsExactly(main, forked, fresh);
+        // Kept through every other change of the entry.
+        assertThat(fresh.withState(SessionState.WAITING).withTurnAt(LAST_TURN.plusSeconds(1)).withExternalId("x")
+                .withMode(new ChosenMode("ask", null, LAST_TURN)).withOwnerTitle("Export").withPinned(true)
+                .withArchived(true)).returns("one", SessionEntry::mainSessionId).returns(true, SessionEntry::withoutFork);
+    }
+
+    @Test
+    @Tag("SES-1")
     @Tag("SES-37")
     @Tag("SES-38")
     void theNameOfTheOwnerAndThePinComeBack() throws IOException {

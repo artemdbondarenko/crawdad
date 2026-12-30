@@ -2,6 +2,7 @@ package io.github.artemdbondarenko.crawdad.service.session;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.artemdbondarenko.crawdad.service.mode.ChosenMode;
 import java.io.IOException;
@@ -75,6 +76,30 @@ class SessionRegistryTest {
 
         assertThatThrownBy(() -> SessionRegistry.open(failing)).isInstanceOf(IOException.class)
                 .hasMessage("disk full");
+    }
+
+    @Test
+    @Tag("SES-46")
+    void aLinkToAChatThatCannotBeAMainChatIsNone() throws IOException {
+        RecordingStore store = new RecordingStore(List.of(
+                entry("main", SessionState.IDLE),
+                entry("subchat", SessionState.IDLE).asSubchatOf("main", true),
+                entry("of a subchat", SessionState.IDLE).asSubchatOf("subchat", true),
+                entry("of itself", SessionState.IDLE).asSubchatOf("of itself", true),
+                entry("lost", SessionState.IDLE).asSubchatOf("deleted", true),
+                // Its main chat is no subchat any more.
+                entry("of the lost", SessionState.IDLE).asSubchatOf("lost", false),
+                entry("ring one", SessionState.IDLE).asSubchatOf("ring two", false),
+                entry("ring two", SessionState.IDLE).asSubchatOf("ring one", false)));
+
+        List<SessionEntry> read = SessionRegistry.open(store).snapshot();
+
+        assertThat(read).filteredOn(SessionEntry::isSubchat)
+                .extracting(SessionEntry::sessionId, SessionEntry::mainSessionId)
+                .containsExactly(tuple("subchat", "main"), tuple("of the lost", "lost"));
+        assertThat(read).filteredOn(entry -> !entry.isSubchat()).hasSize(6)
+                .extracting(SessionEntry::withoutFork).containsOnlyNulls();
+        assertThat(store.saves).isEmpty();
     }
 
     @Test
