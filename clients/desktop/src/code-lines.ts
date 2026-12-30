@@ -28,28 +28,28 @@ class ShownPieces {
         if (text instanceof Text) setText(text, piece.text);
         return { piece, node: before.node };
       }
-      return { piece, node: this.build(piece) };
+      return { piece, node: pieceNode(this.element.ownerDocument, this.texts, piece) };
     });
     place(
       this.element,
       this.shown.map(({ node }) => node),
     );
   }
+}
 
-  private build(piece: CodePiece): Node {
-    const doc = this.element.ownerDocument;
-    if (piece.kind === "invisible") {
-      const { name, count } = piece;
-      const label = count === 1 ? `⟨${name}⟩` : `⟨${name} ×${this.texts.number(count)}⟩`;
-      return mark(doc, "invisible", label);
-    }
-    const text = doc.createTextNode(piece.text);
-    if (!piece.token) return text;
-    const token = doc.createElement("span");
-    token.dataset["token"] = piece.token;
-    token.append(text);
-    return token;
+/** A piece of code on the page: a mark, a text or a text in its colour. */
+export function pieceNode(doc: Document, texts: Texts, piece: CodePiece): Node {
+  if (piece.kind === "invisible") {
+    const { name, count } = piece;
+    const label = count === 1 ? `⟨${name}⟩` : `⟨${name} ×${texts.number(count)}⟩`;
+    return mark(doc, "invisible", label);
   }
+  const text = doc.createTextNode(piece.text);
+  if (!piece.token) return text;
+  const token = doc.createElement("span");
+  token.dataset["token"] = piece.token;
+  token.append(text);
+  return token;
 }
 
 /**

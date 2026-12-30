@@ -308,6 +308,8 @@ Covers: `PAGE-3`.
   | `data-role="changes-tree"`, `"changes-folder"`, `"changes-file"` | the tree, a folder and a file in it; `aria-selected` marks the chosen file | — |
   | `data-change` | a file in the tree; a line of code | `new`, `changed`, `deleted`, `renamed`; `same`, `added`, `removed` |
   | `data-role="file-icon"`, `data-file-type` | the icon of a file | `java`, `javascript`, `typescript`, `python`, `bash`, `json`, `yaml`, `diff`, `markdown`, `picture`, `settings`, `link`, `binary`, `other` |
+  | `data-role="change-code"`, `"change-part"`, `"change-line"`, `data-line` | the code of a changed file ([`VIEW-4`](changes.md)), lines of it that are shown together, a line | the number of the line |
+  | `data-role="change-says"`, `"change-more"` | the words for a screen reader before added, removed and unchanged lines, the button that shows folded lines | — |
   | `data-role="change-mark"`, `"old-path"` | the mark at the corner of the icon, the path before a rename | — |
   | `data-role="changes-hidden"`, `"recent-sign"`, `"recent-list"` | the line about what is not shown, the sign of recent changes, the list it opens ([`VIEW-6`](changes.md)) | — |
   | `data-role="file-path"`, `"file-note"`, `"file-code"`, `"file-line"`, `"file-fold"` | the path above the code, a note about the content, the code, a line of it, the button of a folded part | — |

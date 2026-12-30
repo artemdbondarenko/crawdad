@@ -165,6 +165,12 @@ export function codeLanguage(word: string): CodeLanguage | undefined {
   return CODE_LANGUAGES.find(({ names }) => names.includes(name));
 }
 
+/** The language of a file, by the extension of its name (`VIEW-4`); it is not guessed. */
+export function languageOfFile(path: string): CodeLanguage {
+  const extension = /[^/]\.([^./]+)$/.exec(path)?.[1];
+  return (extension && codeLanguage(extension)) || PLAIN_TEXT;
+}
+
 /** A word of an info string that may be shown as it is (`UI-44`): short, and nothing that could pass for more. */
 const WORD = /^[a-z0-9+#.\-_]{1,20}$/i;
 
