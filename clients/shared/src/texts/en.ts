@@ -480,6 +480,11 @@ export const ENGLISH = {
   "picture.actual_size": "Actual size",
   "picture.not_loaded": "Not loaded. Press to try again.",
   "picture.open": "Open picture {number} of {count}",
+  "picture.problem_missing": "Picture not shown: the file is not found or cannot be read",
+  "picture.problem_no_space": "Picture not shown: there is no more space for pictures of the agent",
+  "picture.problem_too_large": "Picture not shown: it is larger than 3840 pixels or 7 MB",
+  "picture.problem_too_many": "Picture not shown: there are too many pictures in this answer",
+  "picture.problem_unsupported": "Picture not shown: it is not a PNG, JPEG or WebP",
   "picture.unseen": {
     by: "pictures",
     one: "The agent has not seen this picture",

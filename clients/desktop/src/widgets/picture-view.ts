@@ -1,4 +1,4 @@
-import type { ShownPicture, Texts } from "@crawdad/shared";
+import type { PictureProblem, ShownPicture, Texts } from "@crawdad/shared";
 import { mark } from "./marks";
 
 /** The largest size of a picture in an entry, in CSS pixels. */
@@ -90,32 +90,93 @@ export function picturesElement(
   row.dataset["role"] = "pictures";
   row.lang = texts.language;
   pictures.forEach((picture, index) => {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.dataset["role"] = "picture";
-    button.setAttribute("aria-haspopup", "dialog");
-    const image = imageOf(doc, picture, thumbnailSize(picture));
     const label = texts.say("picture.open", { number: index + 1, count: pictures.length });
-    const failed = mark(doc, "picture-failed", texts.say("picture.not_loaded"));
-    const show = (broken: boolean): void => {
-      button.toggleAttribute("data-broken", broken);
-      failed.hidden = !broken;
-      if (broken) button.removeAttribute("aria-label");
-      else button.setAttribute("aria-label", label);
-    };
-    show(false);
-    image.addEventListener("error", () => show(true));
-    image.addEventListener("load", () => show(false));
-    button.addEventListener("click", () => {
-      // The connection may be back: the same address is asked for once more.
-      if (picture.address === undefined) return;
-      if (button.hasAttribute("data-broken")) image.src = picture.address;
-      else open(picture);
-    });
-    button.append(image, failed);
-    row.append(button);
+    row.append(pictureButton(doc, texts, picture, label, open));
   });
   return row;
+}
+
+/**
+ * A picture as a button that opens it; `label` is its name for a screen reader. When the picture is not loaded, the
+ * words that say so are the name instead, or are added to a name that is `lasting`.
+ */
+export function pictureButton(
+  doc: Document,
+  texts: Texts,
+  picture: ShownPicture,
+  label: string,
+  open: (picture: ShownPicture) => void,
+  lasting = false,
+): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.dataset["role"] = "picture";
+  button.setAttribute("aria-haspopup", "dialog");
+  const image = imageOf(doc, picture, thumbnailSize(picture));
+  const failed = mark(doc, "picture-failed", texts.say("picture.not_loaded"));
+  failed.lang = texts.language;
+  const show = (broken: boolean): void => {
+    button.toggleAttribute("data-broken", broken);
+    failed.hidden = !broken;
+    if (broken && !lasting) button.removeAttribute("aria-label");
+    else button.setAttribute("aria-label", label);
+    if (broken && lasting) button.setAttribute("aria-description", failed.textContent);
+    else button.removeAttribute("aria-description");
+  };
+  show(false);
+  image.addEventListener("error", () => show(true));
+  image.addEventListener("load", () => show(false));
+  button.addEventListener("click", () => {
+    // The connection may be back: the same address is asked for once more.
+    if (picture.address === undefined) return;
+    if (button.hasAttribute("data-broken")) image.src = picture.address;
+    else open(picture);
+  });
+  button.append(image, failed);
+  return button;
+}
+
+/** What is said of an image without a description whose picture is in the answer already (`MD-22`). */
+export function pictureWord(doc: Document, texts: Texts): HTMLElement {
+  const word = doc.createElement("span");
+  word.textContent = texts.say("picture");
+  word.lang = texts.language;
+  return word;
+}
+
+/** The line that says why a picture of an answer is not shown (`PIC-28`). */
+export function pictureProblem(doc: Document, texts: Texts, problem: PictureProblem): HTMLElement {
+  const line = mark(doc, "picture-problem", texts.say(`picture.problem_${problem}`));
+  line.dataset["problem"] = problem;
+  line.lang = texts.language;
+  return line;
+}
+
+/**
+ * The pictures inside one text of an answer. Each keeps its element while the text around it is built anew, so that it
+ * is not loaded again with every word that comes.
+ */
+export class TextPictures {
+  private readonly buttons = new Map<string, HTMLButtonElement>();
+
+  constructor(
+    readonly doc: Document,
+    readonly texts: Texts,
+    private readonly open: (picture: ShownPicture) => void,
+  ) {}
+
+  button(picture: ShownPicture, description: string): HTMLButtonElement {
+    // The id in the address is of this image alone.
+    const key = picture.address ?? "";
+    let button = this.buttons.get(key);
+    if (!button) {
+      const label = description || this.texts.say("picture");
+      button = pictureButton(this.doc, this.texts, picture, label, this.open, true);
+      if (!description) button.lang = this.texts.language;
+      this.buttons.set(key, button);
+    }
+    return button;
+  }
 }
 
 /** Its size is known before it is loaded, so that nothing around it moves (`UI-38`). */

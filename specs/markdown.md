@@ -328,6 +328,7 @@ A withdrawn version stays in the table, marked as withdrawn; a client shows its 
 | `&lt;b&gt;` | the text `&lt;b&gt;` (`MD-6`) |
 | `<b>bold</b>` | the text `<b>bold</b>` (`MD-4`) |
 | `![logo](https://example.com/logo.png)` | the text as written (`MD-4`) |
+| `![logo](/tmp/logo.png)` | the text as written, until the service has said that it is a picture of the chat (`MD-22`) |
 | `[docs](https://example.com/)` | a link to `https://example.com/`, its address shown |
 | `[a.txt](/home/owner/a.txt)` | the text as written (`MD-8`) |
 | `~~gone~~` | the text as written (`MD-3`) |
@@ -420,4 +421,3 @@ which holds these examples and more.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `MD-19` | The service always says `1.0`, the dialect of the only contract version there is. | the second version |
-| `MD-22` | Every image is text. | #306 |

@@ -1730,6 +1730,157 @@ describe("the timeline of the chat", () => {
     expect(connection.conversation.entries[1]).toMatchObject({ text: "", unseen: true });
   });
 
+  describe("pictures of an answer", () => {
+    const PICTURE = { id: "p1", type: "image/png" as const, width: 40, height: 30 };
+    const SHOWN = { address: "/pictures/s1/p1", width: 40, height: 30 };
+    const partsOf = (connection: ServiceConnection) => {
+      const answer = connection.conversation.entries.findLast((entry) => entry.kind === "agent");
+      return answer?.kind === "agent" ? answerParts(answer) : [];
+    };
+    const picturesOf = (connection: ServiceConnection) =>
+      partsOf(connection).map((part) => (part.kind === "text" ? part.pictures : part.kind));
+    const told = (place: number, source: string, more: object = { picture: PICTURE }) =>
+      ({
+        type: "agent.picture",
+        session_id: "s1",
+        message_id: "m1",
+        place,
+        source,
+        ...more,
+      }) as ProtocolMessage;
+    const call = {
+      message_id: "m1",
+      tool_id: "t",
+      kind: "read",
+      title: "read",
+      status: "done" as const,
+    };
+    const text = (value: string, pictures?: object[]) =>
+      ({
+        entry: "agent",
+        message_id: "m1",
+        text: value,
+        end: "end",
+        at: AT,
+        ...(pictures && { pictures }),
+      }) as TimelineEntry;
+
+    it("PIC-27, UI-3: a live place counts through the segments of the answer", async () => {
+      const { socket, connection } = await connected();
+      socket.receive(chatIs("answering"));
+      socket.receive(historyPage([]));
+      socket.receive(start("m1"));
+      socket.receive(delta("m1", "`![a](a.png)` ![b](b.png)"));
+      socket.receive({ type: "agent.tool", session_id: "s1", ...call });
+      socket.receive(delta("m1", "![c](c.png)"));
+      // It may come once the next segment has begun.
+      socket.receive(told(2, "b.png"));
+      socket.receive(told(3, "c.png", { problem: "missing" }));
+
+      const [first, tool, second] = picturesOf(connection);
+      expect(first).toMatchObject({ 2: { source: "b.png", picture: SHOWN } });
+      expect(tool).toBe("tool");
+      expect(second).toMatchObject({ 1: { source: "c.png", problem: "missing" } });
+    });
+
+    it("PIC-28: a picture without a place stands between the texts and ends a segment", async () => {
+      const { socket, connection } = await connected();
+      const alone = { type: "agent.picture", session_id: "s1", message_id: "m1" } as const;
+      socket.receive(start("m1"));
+      socket.receive(delta("m1", "a"));
+      socket.receive({ ...alone, picture: PICTURE });
+      socket.receive(delta("m1", "b"));
+      socket.receive({ ...alone, problem: "no_space" });
+      const live = partsOf(connection);
+      expect(live).toMatchObject([
+        { kind: "text", text: "a", intermediate: false },
+        { kind: "picture", picture: SHOWN },
+        { kind: "text", text: "b", intermediate: false },
+        { kind: "picture", problem: "no_space" },
+      ]);
+
+      socket.receive(chatIs("idle"));
+      connection.openChat("s2");
+      connection.openChat("s1");
+      socket.receive({ type: "session.opened", session_id: "s1", summary: summary("idle") });
+      socket.receive(
+        historyPage([
+          { ...text("a"), end: null } as TimelineEntry,
+          { entry: "picture", message_id: "m1", picture: PICTURE },
+          { ...text("b"), end: null } as TimelineEntry,
+          { entry: "picture", message_id: "m1", problem: "no_space" },
+        ]),
+      );
+      expect(partsOf(connection)).toEqual(live);
+    });
+
+    it("SES-17, PIC-27: pictures of a page belong to their segment, wherever the page begins", async () => {
+      const whole: TimelineEntry[] = [
+        text("![a](a.png) one", [{ place: 1, source: "a.png", picture: PICTURE }]),
+        { entry: "tool", ...call },
+        text("", [{ place: 1, source: "b.png", problem: "too_large" }]),
+        text("", [{ place: 2, source: "c.png", shown: true }]),
+        text("![b](b.png) "),
+        text("![c](c.png)"),
+      ];
+      for (let cut = 0; cut < whole.length; cut++) {
+        const { socket, connection } = await connected();
+        connection.openChat("s2");
+        connection.openChat("s1");
+        socket.receive({ type: "session.opened", session_id: "s1", summary: summary("idle") });
+        socket.receive(historyPage(whole.slice(cut), cut === 0 ? null : "c:1"));
+        if (cut > 0) socket.receive(historyPage(whole.slice(0, cut)));
+
+        const parts = partsOf(connection);
+        expect(
+          parts.map((part) => (part.kind === "text" ? part.text : part.kind)),
+          `cut at ${cut}`,
+        ).toEqual(["![a](a.png) one", "tool", "![b](b.png) ![c](c.png)"]);
+        expect(picturesOf(connection), `cut at ${cut}`).toEqual([
+          { 1: { source: "a.png", picture: SHOWN } },
+          "tool",
+          { 1: { source: "b.png", problem: "too_large" }, 2: { source: "c.png", shown: true } },
+        ]);
+      }
+    });
+
+    it("SES-17, PIC-27: a picture keeps its place when a page begins inside its segment", async () => {
+      const entries: TimelineEntry[] = [
+        text("![a](a.png) one ", [{ place: 1, source: "a.png", problem: "missing" }]),
+        text("![b](b.png)", [{ place: 2, source: "b.png", picture: PICTURE }]),
+        { entry: "tool", ...call },
+        text("![c](c.png)", [{ place: 1, source: "c.png", problem: "too_many" }]),
+      ];
+      const { socket, connection } = await connected();
+      connection.openChat("s2");
+      connection.openChat("s1");
+      socket.receive({ type: "session.opened", session_id: "s1", summary: summary("idle") });
+      socket.receive(historyPage(entries.slice(2), "c:2"));
+      socket.receive(historyPage(entries.slice(1, 2), "c:1"));
+      socket.receive(historyPage(entries.slice(0, 1)));
+
+      expect(picturesOf(connection)).toEqual([
+        { 1: { source: "a.png", problem: "missing" }, 2: { source: "b.png", picture: SHOWN } },
+        "tool",
+        { 1: { source: "c.png", problem: "too_many" } },
+      ]);
+    });
+
+    it("PIC-27: the same picture live and from a page is one", async () => {
+      const { socket, connection } = await connected();
+      socket.receive(chatIs("answering"));
+      const page = historyPage([
+        {
+          ...text("![a](a.png)", [{ place: 1, source: "a.png", picture: PICTURE }]),
+          end: null,
+        } as TimelineEntry,
+      ]);
+      socket.receive(page);
+      socket.receive(told(1, "a.png"));
+      expect(picturesOf(connection)).toEqual([{ 1: { source: "a.png", picture: SHOWN } }]);
+    });
+  });
+
   it("UI-13, SES-11: a request answered on another device can no longer be answered here", async () => {
     const { socket, connection } = await connected();
     connection.send("approve: hello");
@@ -2451,35 +2602,6 @@ describe("several chats", () => {
         { kind: "tool", toolId: "t", title: "read file", status: "done" },
         { kind: "text", text: "afterwards", intermediate: false },
       ]);
-    });
-
-    it("MSG-15: leaves out what became of the pictures of an answer", async () => {
-      const { socket, connection } = await opening("answering");
-      socket.receive(
-        pageOf("s2", [
-          user("q"),
-          {
-            entry: "agent",
-            message_id: "m1",
-            text: "one, ",
-            end: null,
-            at: AT,
-            pictures: [{ place: 1, source: "a.png", problem: "missing" }],
-          },
-          { entry: "picture", message_id: "m1", problem: "no_space" },
-          part("two", null),
-        ]),
-      );
-      const before = structuredClone(connection.conversation.entries);
-      socket.receive({
-        type: "agent.picture",
-        session_id: "s2",
-        message_id: "m1",
-        problem: "missing",
-      });
-
-      expect(connection.conversation.entries).toEqual(before);
-      expect(shown(connection)).toEqual(["q", ["one, two", false]]);
     });
 
     it("UI-50: does not join pages at a picture, which can have an equal one", async () => {

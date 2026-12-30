@@ -537,6 +537,11 @@
   "picture.actual_size": "Настоящий размер",
   "picture.not_loaded": "Не загрузилась. Нажмите, чтобы повторить.",
   "picture.open": "Открыть картинку {number} из {count}",
+  "picture.problem_missing": "Картинка не показана: файл не найден или не читается",
+  "picture.problem_no_space": "Картинка не показана: для картинок агента больше нет места",
+  "picture.problem_too_large": "Картинка не показана: больше 3840 пикселей или 7 МБ",
+  "picture.problem_too_many": "Картинка не показана: в ответе слишком много картинок",
+  "picture.problem_unsupported": "Картинка не показана: это не PNG, JPEG и не WebP",
   "picture.unseen": {
     "by": "pictures",
     "one": "Агент не видел эту картинку",

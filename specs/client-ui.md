@@ -323,7 +323,8 @@ Covers: `PAGE-3`.
   block of code is one exception: the client builds around its `pre` and `code` the header and the
   buttons of `UI-43`–`UI-48`, and inside `code` a `span` for each highlighted piece, each mark, each
   numbered line (`UI-51`) and the part that is folded. A picture of an answer and the reason why one is not shown
-  ([`MD-22`](markdown.md)) are the other exception: a `button` with an `img`, and a `span`. These elements carry the
+  ([`MD-22`](markdown.md)) are the other exception: a `button` with an `img`, and a `span`, which
+  the word **Picture** in the place of an image has too. These elements carry the
   hooks of `STYLE-4` and what a screen reader needs, and
   still no class and no `style`. The rules
   by which the text becomes these elements are in [The Markdown of the chat](markdown.md).
@@ -496,6 +497,5 @@ A variant with columns, as the one of `default` for a window of medium width; th
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `STYLE-4`, `STYLE-5` | The client shows no pictures of an answer. | #306 |
 | `STYLE-4`, for the hooks of subchats (`subchats`, `subchats-toggle`, `subchats-mark`, `main-chat`, `subchat-line`, the action `subchat`) | The client has no subchats. | #266 |
 | `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | A layout may have columns that fold, but `default` has none yet, their strips carry no sign and no number, and there are no widgets for the changed files. | #209 |

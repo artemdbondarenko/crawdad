@@ -3,6 +3,7 @@ import { ShownCodeBlock, type CodeTools, type TextEnd } from "./code-block";
 import { ShownCode } from "./code-lines";
 import { TextWork } from "./highlighter";
 import { place, same } from "./place";
+import { pictureProblem, pictureWord, type TextPictures } from "./widgets/picture-view";
 
 /** Blocks of code after this many of one text have no header (`UI-43`). */
 const MAX_HEADERS = 200;
@@ -45,6 +46,7 @@ export class ShownBlocks {
   constructor(
     private readonly doc: Document,
     private readonly tools: CodeTools,
+    private readonly pictures: TextPictures,
   ) {}
 
   /** The elements of the blocks, in order; the caller puts them on the page. */
@@ -84,6 +86,16 @@ export class ShownBlocks {
       block.start === before.start
     ) {
       this.fill(shown, block.items, around);
+    } else if (
+      (block.kind === "paragraph" && before.kind === "paragraph") ||
+      (block.kind === "heading" && before.kind === "heading" && block.level === before.level)
+    ) {
+      if (same(before, block)) return false;
+      // A picture in it stays where it is and keeps the focus; one in an emphasis is moved and gets it back.
+      const focused = this.doc.activeElement;
+      place(shown.element, inlineNodes(this.pictures, block.children));
+      if (focused instanceof HTMLElement && shown.element.contains(focused))
+        focused.focus({ preventScroll: true });
     } else {
       return false;
     }
@@ -103,7 +115,7 @@ export class ShownBlocks {
       code.update(block, around.end);
       return { block, element: code.element, inside: [], code };
     }
-    const shown: ShownBlock = { block, element: blockElement(doc, block), inside: [] };
+    const shown: ShownBlock = { block, element: blockElement(this.pictures, block), inside: [] };
     if (block.kind === "quote") this.fill(shown, [block.children], around);
     if (block.kind === "list") this.fill(shown, block.items, around);
     return shown;
@@ -119,7 +131,7 @@ export class ShownBlocks {
     parts.forEach((blocks, index) => {
       const item = (inside[index] ??= {
         element: block.kind === "list" ? this.doc.createElement("li") : element,
-        blocks: new ShownBlocks(this.doc, this.tools),
+        blocks: new ShownBlocks(this.doc, this.tools, this.pictures),
       });
       item.blocks.show(blocks, around);
       place(item.element, item.blocks.nodes);
@@ -142,12 +154,19 @@ function codeBlocks(blocks: readonly MarkdownBlock[]): CodeBlock[] {
 }
 
 /** The element of a block; that of a quote or a list is still empty. */
-function blockElement(doc: Document, block: Exclude<MarkdownBlock, { kind: "code" }>): HTMLElement {
+function blockElement(
+  pictures: TextPictures,
+  block: Exclude<MarkdownBlock, { kind: "code" }>,
+): HTMLElement {
+  const { doc } = pictures;
   switch (block.kind) {
     case "paragraph":
-      return withChildren(doc.createElement("p"), inlineNodes(doc, block.children));
+      return withChildren(doc.createElement("p"), inlineNodes(pictures, block.children));
     case "heading":
-      return withChildren(doc.createElement(`h${block.level}`), inlineNodes(doc, block.children));
+      return withChildren(
+        doc.createElement(`h${block.level}`),
+        inlineNodes(pictures, block.children),
+      );
     case "quote":
       return doc.createElement("blockquote");
     case "list": {
@@ -158,7 +177,8 @@ function blockElement(doc: Document, block: Exclude<MarkdownBlock, { kind: "code
   }
 }
 
-function inlineNodes(doc: Document, inlines: readonly MarkdownInline[]): Node[] {
+function inlineNodes(pictures: TextPictures, inlines: readonly MarkdownInline[]): Node[] {
+  const { doc, texts } = pictures;
   return inlines.flatMap((inline): Node[] => {
     switch (inline.kind) {
       case "text":
@@ -169,16 +189,24 @@ function inlineNodes(doc: Document, inlines: readonly MarkdownInline[]): Node[] 
         return [code];
       }
       case "emphasis":
-        return [withChildren(doc.createElement("em"), inlineNodes(doc, inline.children))];
+        return [withChildren(doc.createElement("em"), inlineNodes(pictures, inline.children))];
       case "strong":
-        return [withChildren(doc.createElement("strong"), inlineNodes(doc, inline.children))];
+        return [withChildren(doc.createElement("strong"), inlineNodes(pictures, inline.children))];
       case "link": {
-        const link = withChildren(doc.createElement("a"), inlineNodes(doc, inline.children));
+        const link = withChildren(doc.createElement("a"), inlineNodes(pictures, inline.children));
         link.setAttribute("href", inline.href);
         link.setAttribute("target", "_blank");
         link.setAttribute("rel", "noopener noreferrer");
         return [link, doc.createTextNode(` (${inline.href})`)];
       }
+      case "picture":
+        return [pictures.button(inline.picture, inline.description)];
+      case "described":
+        return [
+          inline.description ? doc.createTextNode(inline.description) : pictureWord(doc, texts),
+        ];
+      case "problem":
+        return [pictureProblem(doc, texts, inline.problem)];
     }
   });
 }
