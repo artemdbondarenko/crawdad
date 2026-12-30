@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.RepositoryConfigurationException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import io.github.artemdbondarenko.crawdad.codex.AppServer.Reply;
@@ -34,6 +35,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,8 +57,8 @@ final class CodexAdapter implements AgentAdapter {
 
     /**
      * How long the adapter waits: for an answer to {@code initialize} and {@code account/read} at start
-     * ({@code CODEX-3}), for an answer to {@code thread/start}, {@code thread/resume} and {@code turn/start}, and for
-     * any notification about a turn under way ({@code CODEX-11}).
+     * ({@code CODEX-3}), for an answer to {@code thread/start}, {@code thread/resume}, {@code thread/fork} and
+     * {@code turn/start}, and for any notification about a turn under way ({@code CODEX-11}).
      */
     record Timeouts(Duration start, Duration request, Duration turnSilence, Duration close) {
 
@@ -106,6 +108,9 @@ final class CodexAdapter implements AgentAdapter {
 
     /** What Codex 0.172.0 answers {@code thread/resume} with when it has no record of the thread. */
     private static final String NO_ROLLOUT = "no rollout found";
+
+    /** What Codex 0.180.0 answers {@code thread/fork} with when the thread is in its archive. */
+    private static final String ARCHIVED = "is archived";
 
     /** Put before the first part of every agent message of a turn but the first ({@code CODEX-6}). */
     static final String BETWEEN_MESSAGES = "\n\n";
@@ -229,6 +234,10 @@ final class CodexAdapter implements AgentAdapter {
 
     /** The turn under way in each thread, by thread id. */
     private final Map<String, BlockingQueue<TurnEvent>> turns = new ConcurrentHashMap<>();
+    /** What is known of the turns of each thread, by thread id, until Codex closes it ({@code CODEX-28}). */
+    private final Map<String, ThreadTurns> threadTurns = new ConcurrentHashMap<>();
+    /** Held while a turn begins and while a fork is asked for, so that Codex gets one of them wholly first. */
+    private final Object turnOrFork = new Object();
     /** The profile each open thread was started or resumed under, by thread id ({@code CODEX-21}). */
     private final Map<String, String> threadProfiles = new ConcurrentHashMap<>();
     /** Sessions whose thread was let go to drop their grants: it is resumed before their next turn ({@code CODEX-23}). */
@@ -573,10 +582,19 @@ final class CodexAdapter implements AgentAdapter {
             return;
         }
         if (method.equals("thread/closed")) {
+            // With the thread unloaded, no turn is under way.
+            threadTurns.remove(params.path("threadId").asString(""));
             CompletableFuture<Void> closed = closing.get(params.path("threadId").asString(""));
             if (closed != null) {
                 closed.complete(null);
             }
+        }
+        if (method.equals("turn/started")) {
+            // Also a turn nobody here asked for: Codex goes on with a goal by itself.
+            turnsOf(params.path("threadId").asString("")).started(params.path("turn").path("id").asString(""));
+        }
+        if (method.equals("turn/completed")) {
+            turnsOf(params.path("threadId").asString("")).ended(params.path("turn").path("id").asString(""));
         }
         BlockingQueue<TurnEvent> turn = turns.get(params.path("threadId").asString(""));
         if (turn == null) {
@@ -692,12 +710,67 @@ final class CodexAdapter implements AgentAdapter {
         Optional<String> thread;
         try {
             String profile = profile(modeId);
-            thread = open(sessionId, "thread/start", settings(profile).put("threadSource", THREAD_SOURCE), profile);
+            thread = open(sessionId, "thread/start", server.request("thread/start", newThread(profile)), profile);
         } catch (SessionBusyException | SessionGoneException e) {
             throw new IllegalStateException("A new thread is never busy or gone", e);
         }
         return thread.map(id -> SessionStart.resumable(sessionId, id))
                 .orElseGet(() -> SessionStart.withoutExternalId(sessionId));
+    }
+
+    /** Codex can fork a thread ({@code CODEX-28}). */
+    @Override
+    public boolean canForkSessions() {
+        return true;
+    }
+
+    /**
+     * Starts a thread that is a fork of the thread {@code externalId}, with the settings of a new one
+     * ({@code CODEX-28}). A fork that comes too late is let go of.
+     */
+    @Override
+    public SessionStart forkSession(String externalId, String modeId) throws SessionForkException {
+        if (externalId == null || externalId.isEmpty()) {
+            throw new IllegalArgumentException("No thread to fork");
+        }
+        String sessionId = UUID.randomUUID().toString();
+        String profile = profile(modeId);
+        AtomicBoolean waiting = new AtomicBoolean(true);
+        ObjectNode archived = AppServer.JSON.createObjectNode().put("threadId", externalId);
+        CompletableFuture<JsonNode> forked = fork(externalId, profile).exceptionallyCompose(failure ->
+                waiting.get() && String.valueOf(failure.getMessage()).contains(ARCHIVED)
+                        ? server.request("thread/unarchive", archived).thenCompose(out -> waiting.get()
+                                ? fork(externalId, profile) : CompletableFuture.failedFuture(failure))
+                        : CompletableFuture.failedFuture(failure));
+        Optional<String> thread;
+        try {
+            thread = open(sessionId, "thread/fork", forked, profile);
+        } catch (SessionBusyException | SessionGoneException e) {
+            throw new IllegalStateException("Only a resumed thread is busy or gone", e);
+        } finally {
+            waiting.set(false);
+        }
+        if (thread.isEmpty()) {
+            sessions.remove(sessionId);
+            throw new SessionForkException(noThread.remove(sessionId));
+        }
+        return SessionStart.resumable(sessionId, thread.get());
+    }
+
+    /** Asks for a fork up to the last turn that has ended; fails without asking when there is none. */
+    private CompletableFuture<JsonNode> fork(String threadId, String profile) {
+        ObjectNode params = newThread(profile).put("threadId", threadId);
+        synchronized (turnOrFork) {
+            ThreadTurns known = turnsOf(threadId);
+            String ended = known.lastEnded();
+            if (ended != null) {
+                // Also when no turn is known to be under way: Codex may just have started one by itself.
+                params.put("lastTurnId", ended);
+            } else if (known.underWay()) {
+                return CompletableFuture.failedFuture(new IllegalStateException("No turn has ended"));
+            }
+            return server.request("thread/fork", params);
+        }
     }
 
     /**
@@ -713,7 +786,7 @@ final class CodexAdapter implements AgentAdapter {
         }
         String sessionId = UUID.randomUUID().toString();
         String profile = profile(modeId);
-        open(sessionId, "thread/resume", settings(profile).put("threadId", externalId), profile);
+        open(sessionId, "thread/resume", resume(externalId, profile), profile);
         return sessionId;
     }
 
@@ -776,7 +849,7 @@ final class CodexAdapter implements AgentAdapter {
     private String reopen(String sessionId, String threadId, String profile) {
         Optional<String> thread;
         try {
-            thread = open(sessionId, "thread/resume", settings(profile).put("threadId", threadId), profile);
+            thread = open(sessionId, "thread/resume", resume(threadId, profile), profile);
         } catch (SessionBusyException | SessionGoneException e) {
             // The session keeps its mode; the next text tries again (CODEX-18).
             throw new IllegalStateException(e.getMessage(), e);
@@ -789,8 +862,8 @@ final class CodexAdapter implements AgentAdapter {
     }
 
     /**
-     * What every thread is started or resumed with, from this run: the permission profiles, not a sandbox, for Codex
-     * takes only one of them, with {@code profile}, that of the mode of its chat, as the profile of the thread
+     * What every thread is started, resumed or forked with, from this run: the permission profiles, not a sandbox, for
+     * Codex takes only one of them, with {@code profile}, that of the mode of its chat, as the profile of the thread
      * ({@code CODEX-4}, {@code CODEX-17}, {@code CODEX-20}).
      */
     private ObjectNode settings(String profile) {
@@ -809,19 +882,35 @@ final class CodexAdapter implements AgentAdapter {
         return settings;
     }
 
+    private ObjectNode newThread(String profile) {
+        return settings(profile).put("threadSource", THREAD_SOURCE);
+    }
+
+    private CompletableFuture<JsonNode> resume(String threadId, String profile) {
+        // At once, so that a turn that ends right after the answer is seen to end after it.
+        return server.request("thread/resume", settings(profile).put("threadId", threadId), (opened, failure) -> {
+            if (failure == null) {
+                turnsOf(threadId).listed(opened.path("thread").path("turns"));
+            }
+        });
+    }
+
     /**
-     * Starts or resumes a thread for the session with {@code method} and records it; when there is none, records why,
-     * so that the texts of the session fail with it.
+     * Waits for {@code answer}, that of Codex to {@code method}, and records the thread it opened for the session; when
+     * there is none, records why, so that the texts of the session fail with it.
      */
-    private Optional<String> open(String sessionId, String method, ObjectNode params, String expected)
+    private Optional<String> open(String sessionId, String method, CompletableFuture<JsonNode> answer, String expected)
             throws SessionBusyException, SessionGoneException {
         boolean resume = method.equals("thread/resume");
         Optional<String> thread = Optional.empty();
         ThreadModel model = new ThreadModel("", "");
-        String why = resume ? "Codex could not resume the thread of this session"
-                : "Codex could not start a thread for this session";
+        String why = switch (method) {
+            case "thread/resume" -> "Codex could not resume the thread of this session";
+            case "thread/fork" -> "Codex could not fork the thread of this session";
+            default -> "Codex could not start a thread for this session";
+        };
         try {
-            JsonNode opened = server.request(method, params).get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
+            JsonNode opened = answer.get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS);
             thread = Optional.of(opened.path("thread").path("id").asString("")).filter(id -> !id.isEmpty());
             model = new ThreadModel(opened.path("model").asString(""), opened.path("modelProvider").asString(""));
             String reviewer = opened.path("approvalsReviewer").asString("");
@@ -849,8 +938,10 @@ final class CodexAdapter implements AgentAdapter {
             }
         } catch (TimeoutException e) {
             // The session has no thread; its texts fail.
+            letGoOfLate(method, answer);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            letGoOfLate(method, answer);
         }
         if (thread.isEmpty()) {
             noThread.put(sessionId, why);
@@ -861,6 +952,74 @@ final class CodexAdapter implements AgentAdapter {
         }
         sessions.put(sessionId, thread);
         return thread;
+    }
+
+    /** A fork nobody waits for any more is no thread of a session: Codex is told so once it comes. */
+    private void letGoOfLate(String method, CompletableFuture<JsonNode> answer) {
+        if (method.equals("thread/fork")) {
+            answer.thenAccept(late -> unsubscribe(late.path("thread").path("id").asString("")));
+        }
+    }
+
+    private ThreadTurns turnsOf(String threadId) {
+        return threadTurns.computeIfAbsent(threadId, id -> new ThreadTurns());
+    }
+
+    /**
+     * What Codex has said of the turns of one thread. A turn whose text has failed or was stopped here is under way
+     * until Codex says that it has ended. Guarded by itself.
+     */
+    private static final class ThreadTurns {
+        private String lastEnded;
+        private final Set<String> underWay = new HashSet<>();
+        /** How many turns Codex was asked for and has not answered about. */
+        private int asked;
+
+        synchronized void ask() {
+            asked++;
+        }
+
+        /** Codex has answered: with the turn, or null when it refused it. */
+        synchronized void answered(String turnId) {
+            asked--;
+            if (turnId != null) {
+                started(turnId);
+            }
+        }
+
+        synchronized void started(String turnId) {
+            if (!turnId.equals(lastEnded)) {
+                underWay.add(turnId);
+            }
+        }
+
+        synchronized void ended(String turnId) {
+            lastEnded = turnId;
+            underWay.remove(turnId);
+        }
+
+        /** The turns as Codex lists them when it opens the thread; it may leave them out. */
+        synchronized void listed(JsonNode turns) {
+            if (!turns.isEmpty()) {
+                underWay.clear();
+            }
+            for (JsonNode turn : turns) {
+                if (turn.path("status").asString("").equals("inProgress")) {
+                    underWay.add(turn.path("id").asString(""));
+                } else {
+                    lastEnded = turn.path("id").asString("");
+                }
+            }
+        }
+
+        synchronized boolean underWay() {
+            return asked > 0 || !underWay.isEmpty();
+        }
+
+        /** The last turn that has ended, in whatever way, or null. */
+        synchronized String lastEnded() {
+            return lastEnded;
+        }
     }
 
     /**
@@ -990,7 +1149,13 @@ final class CodexAdapter implements AgentAdapter {
             // No sandboxPolicy: Codex would drop the profile of the thread for it (CODEX-17).
             input(params.putArray("input"), text, taken);
             String turnId;
-            CompletableFuture<JsonNode> accepted = server.request("turn/start", params);
+            CompletableFuture<JsonNode> accepted;
+            synchronized (turnOrFork) {
+                ThreadTurns known = turnsOf(threadId);
+                known.ask();
+                accepted = server.request("turn/start", params, (started, failure) -> known.answered(
+                        failure == null ? started.path("turn").path("id").asString("") : null));
+            }
             try {
                 turnId = accepted.get(timeouts.request().toMillis(), TimeUnit.MILLISECONDS).path("turn").path("id").asString("");
             } catch (ExecutionException e) {

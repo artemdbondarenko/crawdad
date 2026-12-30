@@ -11,6 +11,7 @@ import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.adapter.Picture;
 import io.github.artemdbondarenko.crawdad.adapter.PicturesOutcome;
 import io.github.artemdbondarenko.crawdad.adapter.SessionBusyException;
+import io.github.artemdbondarenko.crawdad.adapter.SessionForkException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionGoneException;
 import io.github.artemdbondarenko.crawdad.adapter.SessionStart;
 import java.io.IOException;
@@ -30,6 +31,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /** The adapter against {@link StandInCodex}, which speaks the protocol of {@code codex app-server}. */
 class CodexAdapterTest {
@@ -408,6 +410,249 @@ class CodexAdapterTest {
         assertThat(turn.path("cwd").asString()).isEqualTo(workingDirectory.toString());
         assertThat(turn.has("sandboxPolicy")).isFalse();
         assertThat(turn.path("approvalPolicy").asString()).isEqualTo("on-request");
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    @Tag("ADAPTER-58")
+    void aForkIsANewThreadWithTheSettingsOfANewOne() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart main = adapter.startSession("ask");
+        ask(adapter, main.id(), "hello");
+
+        assertThat(adapter.canForkSessions()).isTrue();
+        SessionStart fork = adapter.forkSession("thread-1", "folder");
+
+        assertThat(fork.externalId()).contains("thread-2");
+        assertThat(fork.id()).isNotEqualTo(main.id());
+        assertThat(answer(ask(adapter, fork.id(), "show-previous", "folder"))).isEqualTo("hello");
+        ObjectNode asked = (ObjectNode) AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork", "folder")));
+        assertThat(asked.path("config").path("default_permissions").asString()).startsWith("crawdad-folder-");
+        // Nothing else than a new thread gets: that of the main chat, but for the mode.
+        assertThat(asked.remove("threadId").asString()).isEqualTo("thread-1");
+        // Named although no turn is under way: Codex may just have started one by itself.
+        assertThat(asked.remove("lastTurnId").asString()).isEqualTo("turn-1");
+        JsonNode started = AppServer.JSON.readTree(answer(ask(adapter, main.id(), "show-thread", "ask")));
+        ((ObjectNode) started.path("config")).set("default_permissions",
+                asked.path("config").path("default_permissions"));
+        assertThat(asked).isEqualTo(started);
+        assertThat(answer(ask(adapter, main.id(), "show-unsubscribed", "ask"))).isEmpty();
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    @Tag("ADAPTER-58")
+    void aForkDuringATurnEndsWithTheLastTurnThatHasEnded() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart main = adapter.startSession("default");
+        ask(adapter, main.id(), "one");
+        assertThatThrownBy(() -> ask(adapter, main.id(), "fail")).isInstanceOf(IllegalStateException.class);
+        inBackground(adapter, main.id(), "hang", new java.util.concurrent.CopyOnWriteArrayList<>(),
+                AgentEvent.Start.class);
+
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-2");
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    void theLastTurnOfAResumedThreadIsKnownFromItsResumption() throws Exception {
+        CodexAdapter adapter = start("ok");
+        String main = adapter.resumeSession("thread-told", "default");
+        inBackground(adapter, main, "hang", new java.util.concurrent.CopyOnWriteArrayList<>(), AgentEvent.Start.class);
+
+        SessionStart fork = adapter.forkSession("thread-told", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-b");
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    @Tag("ADAPTER-59")
+    void duringTheFirstTurnThereIsNoFork() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart main = adapter.startSession("default");
+        inBackground(adapter, main.id(), "hang", new java.util.concurrent.CopyOnWriteArrayList<>(),
+                AgentEvent.Start.class);
+
+        assertThatThrownBy(() -> adapter.forkSession("thread-1", "default")).isInstanceOf(SessionForkException.class);
+
+        assertThat(answer(adapter, "show-methods")).doesNotContain("thread/fork");
+    }
+
+    /** Codex may still be at work on a turn whose text has failed: only its last word ends the turn. */
+    @Test
+    @Tag("CODEX-28")
+    @Tag("CODEX-11")
+    void aTurnGivenUpIsUnderWayUntilCodexSaysItsEnd() throws Exception {
+        CodexAdapter adapter = start("ok", SHORT);
+        SessionStart main = adapter.startSession("default");
+        assertThatThrownBy(() -> ask(adapter, main.id(), "hang")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> adapter.forkSession("thread-1", "default")).isInstanceOf(SessionForkException.class);
+
+        // The end of the first turn comes with the next one, which ends too.
+        ask(adapter, main.id(), "hello");
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-2");
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    @Tag("ADAPTER-58")
+    void aTurnCodexStartsByItselfIsNotInTheFork() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart main = adapter.startSession("default");
+        ask(adapter, main.id(), "goal");
+        // Whatever Codex has said before this answer is handled.
+        answer(adapter, "show-methods");
+
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-1");
+    }
+
+    /** The turn Codex starts by itself may be the first thing it says after the chat was closed. */
+    @Test
+    @Tag("CODEX-28")
+    void theLastTurnIsKnownAfterTheEndOfTheSession() throws Exception {
+        CodexAdapter adapter = start("no-close");
+        SessionStart main = adapter.startSession("default");
+        // The end of the session comes during the answer, before Codex goes on.
+        adapter.sendMessage(main.id(), "goal", "default", event -> {
+            if (event instanceof AgentEvent.End) {
+                adapter.endSession(main.id());
+            }
+        });
+        answer(adapter, "show-methods");
+
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-1");
+    }
+
+    /** Neither a turn Codex refuses nor the end of the live session says that the turn before has ended. */
+    @Test
+    @Tag("CODEX-28")
+    void aTurnGivenUpStaysUnderWayAfterARefusedOneAndTheEndOfTheSession() throws Exception {
+        CodexAdapter adapter = start("no-close", SHORT);
+        SessionStart main = adapter.startSession("default");
+        ask(adapter, main.id(), "hello");
+        assertThatThrownBy(() -> ask(adapter, main.id(), "hang")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ask(adapter, main.id(), "reject")).isInstanceOf(IllegalStateException.class);
+
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-1");
+
+        assertThatThrownBy(() -> ask(adapter, main.id(), "hang")).isInstanceOf(IllegalStateException.class);
+        adapter.endSession(main.id());
+        SessionStart later = adapter.forkSession("thread-1", "default");
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, later.id(), "show-fork"))).has("lastTurnId")).isTrue();
+    }
+
+    /** Once Codex has unloaded the thread, no turn is under way in it. */
+    @Test
+    @Tag("CODEX-28")
+    void aThreadCodexHasClosedIsForkedWhole() throws Exception {
+        CodexAdapter adapter = start("ok", SHORT);
+        SessionStart main = adapter.startSession("default");
+        assertThatThrownBy(() -> ask(adapter, main.id(), "hang")).isInstanceOf(IllegalStateException.class);
+        adapter.endSession(main.id());
+        answer(adapter, "show-methods");
+
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).has("lastTurnId")).isFalse();
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    void aTurnThatEndsRightAfterTheResumptionIsNotUnderWay() throws Exception {
+        CodexAdapter adapter = start("ok");
+        // Whichever of two threads is faster must not matter.
+        for (int i = 0; i < 20; i++) {
+            String main = adapter.resumeSession("thread-ending", "default");
+            answer(adapter, "show-methods");
+
+            SessionStart fork = adapter.forkSession("thread-ending", "default");
+
+            assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId")
+                    .asString()).isEqualTo("turn-b");
+            adapter.endSession(main);
+        }
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    void aForkGivenUpTakesNothingOutOfTheArchiveLater() throws Exception {
+        CodexAdapter adapter = start("ok", SHORT);
+
+        assertThatThrownBy(() -> adapter.forkSession("thread-late-archived", "default"))
+                .isInstanceOf(SessionForkException.class);
+
+        Thread.sleep(1000);
+        assertThat(answer(adapter, "show-methods")).doesNotContain("thread/unarchive");
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    void aTurnCodexRefusedIsNotUnderWay() throws Exception {
+        CodexAdapter adapter = start("ok");
+        SessionStart main = adapter.startSession("default");
+        ask(adapter, main.id(), "hello");
+        assertThatThrownBy(() -> ask(adapter, main.id(), "reject")).isInstanceOf(IllegalStateException.class);
+
+        SessionStart fork = adapter.forkSession("thread-1", "default");
+
+        assertThat(AppServer.JSON.readTree(answer(ask(adapter, fork.id(), "show-fork"))).path("lastTurnId").asString())
+                .isEqualTo("turn-1");
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    @Tag("ADAPTER-58")
+    void anArchivedThreadIsTakenOutAndThenForked() throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        SessionStart fork = adapter.forkSession("thread-archived", "default");
+
+        assertThat(answer(ask(adapter, fork.id(), "show-methods"))).endsWith(
+                "thread/fork,thread/unarchive,model/list,turn/start");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"thread-broken,''", "thread-auto,thread-1", "thread-unconfined,thread-1"})
+    @Tag("CODEX-28")
+    @Tag("CODEX-21")
+    @Tag("ADAPTER-59")
+    void aForkThatFailsOrIsNotConfinedIsNoneAndIsLetGo(String thread, String letGo) throws Exception {
+        CodexAdapter adapter = start("ok");
+
+        assertThatThrownBy(() -> adapter.forkSession(thread, "default")).isInstanceOf(SessionForkException.class)
+                .hasMessageNotContaining(thread);
+
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo(letGo);
+    }
+
+    @Test
+    @Tag("CODEX-28")
+    @Tag("CODEX-11")
+    @Tag("ADAPTER-59")
+    void aForkThatComesTooLateIsLetGo() throws Exception {
+        CodexAdapter adapter = start("ok", SHORT);
+
+        assertThatThrownBy(() -> adapter.forkSession("thread-late", "default"))
+                .isInstanceOf(SessionForkException.class);
+
+        Thread.sleep(1000);
+        assertThat(answer(adapter, "show-unsubscribed")).isEqualTo("thread-1");
     }
 
     @Test
