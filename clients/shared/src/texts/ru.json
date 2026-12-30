@@ -57,6 +57,15 @@
   "app.settings.not_text": "Поле {field} в файле {file} должно быть текстом.",
   "app.settings.unreadable": "Не удалось прочитать файл настроек {file}: {error}",
   "app.start_again": "Когда исправите это, запустите Crawdad ещё раз.",
+  "change.added": "Добавлено:",
+  "change.removed": "Убрано:",
+  "change.same": "Без изменений:",
+  "change.show_same": {
+    "by": "lines",
+    "one": "Показать {lines} строку без изменений",
+    "few": "Показать {lines} строки без изменений",
+    "many": "Показать {lines} строк без изменений"
+  },
   "chat.new": "Новый чат",
   "chats.answering": "Отвечает…",
   "chats.archive": "Архив ({count})",

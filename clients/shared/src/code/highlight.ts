@@ -103,10 +103,19 @@ for (const { names, grammar } of CODE_LANGUAGES) {
  */
 export function highlightCode(
   code: string,
+  language: CodeLanguage,
+): readonly HighlightedPiece[] | undefined {
+  if (code.length > MAX_CHARS) return undefined;
+  if (code.split("\n").some((line) => line.length > MAX_LINE_CHARS)) return undefined;
+  return highlightWholeCode(code, language);
+}
+
+/** The same without the limits, for whoever can end it when it takes too long (`VIEW-4`). */
+export function highlightWholeCode(
+  code: string,
   { names, grammar }: CodeLanguage,
 ): readonly HighlightedPiece[] | undefined {
-  if (!grammar || code.length > MAX_CHARS) return undefined;
-  if (code.split("\n").some((line) => line.length > MAX_LINE_CHARS)) return undefined;
+  if (!grammar) return undefined;
   try {
     const { _emitter: emitter } = highlighter.highlight(code, {
       language: names[0],

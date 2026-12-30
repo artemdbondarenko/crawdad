@@ -1,0 +1,88 @@
+/*
+ * The code of a changed file (VIEW-4). The numbers and the signs of the lines are drawn by the CSS alone: nobody selects
+ * or copies them, and the empty text after the slash keeps a screen reader from reading them. Every colour and
+ * spacing comes from a token of base (STYLE-3).
+ */
+[data-role="change-code"] {
+  margin: 0;
+  background: var(--cd-color-code-bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-role="change-part"] {
+  display: block;
+}
+
+/* There is room for five digits and the sign. */
+[data-role="change-line"] {
+  display: block;
+  position: relative;
+  padding-left: calc(var(--cd-space) * 10);
+}
+
+[data-role="change-line"]::before {
+  content: attr(data-line);
+  content: attr(data-line) / "";
+  position: absolute;
+  left: 0;
+  width: calc(var(--cd-space) * 7);
+  color: var(--cd-color-muted);
+  text-align: right;
+  user-select: none;
+}
+
+[data-role="change-line"]:is([data-change="added"], [data-change="removed"])::after {
+  position: absolute;
+  top: 0;
+  left: calc(var(--cd-space) * 8);
+  user-select: none;
+}
+
+[data-role="change-line"][data-change="added"] {
+  background: var(--cd-color-code-added-bg);
+}
+
+[data-role="change-line"][data-change="added"]::after {
+  content: "+";
+  content: "+" / "";
+}
+
+[data-role="change-line"][data-change="removed"] {
+  background: var(--cd-color-code-removed-bg);
+}
+
+[data-role="change-line"][data-change="removed"]::after {
+  content: "\2212";
+  content: "\2212" / "";
+}
+
+/* The numbers stay readable on the backgrounds of the marked lines. */
+[data-role="change-line"]:is([data-change="added"], [data-change="removed"])::before {
+  color: inherit;
+}
+
+/* Only a screen reader has these words. */
+[data-role="change-says"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  user-select: none;
+}
+
+[data-role="change-more"] {
+  display: block;
+  width: 100%;
+  border-width: var(--cd-border-width) 0;
+  border-style: dashed;
+  border-radius: 0;
+  color: var(--cd-color-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-role="change-more"]:hover {
+  color: var(--cd-color-accent);
+}

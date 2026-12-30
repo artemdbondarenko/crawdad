@@ -110,12 +110,18 @@ export {
 
 export { guessLanguage } from "./code/guess";
 
-export { highlightCode, type CodeKind, type HighlightedPiece } from "./code/highlight";
+export {
+  highlightCode,
+  highlightWholeCode,
+  type CodeKind,
+  type HighlightedPiece,
+} from "./code/highlight";
 
 export {
   CODE_LANGUAGES,
   PLAIN_TEXT,
   codeLanguage,
+  languageOfFile,
   namedLanguage,
   type CodeLanguage,
 } from "./code/languages";
