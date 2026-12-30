@@ -374,5 +374,5 @@ Two codes of `error` ([Codes of errors](conversation.md#codes-of-errors)) belong
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CHG-1`–`CHG-15`, `VIEW-1`–`VIEW-9` | nothing: there is no panel | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
+| `CHG-1`–`CHG-15`, `VIEW-1`–`VIEW-9` | The service can find the repository (`CHG-2`) and read a file as `CHG-5` says. Nothing uses this yet: there is no count and no panel. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
 | [Messages](#messages) | The messages and the two codes are not in the schema; the codes come into the table of [Conversation](conversation.md) with it. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
