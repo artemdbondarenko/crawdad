@@ -37,9 +37,9 @@ import tools.jackson.databind.node.ObjectNode;
  *       {@code turn/start} that repeats the input;</li>
  *   <li>{@code two} — two agent messages, a commentary and a final answer;</li>
  *   <li>{@code unconfine} — the thread leaves its permission profile, and the turn goes on without an end;</li>
- *   <li>{@code show-initialize}, {@code show-thread}, {@code show-resume}, {@code show-turn}, {@code show-cwd} — what
- *       it got, as the answer; {@code show-methods} — the methods of the requests it got; {@code show-previous} —
- *       the last other text of the thread, kept across a resume;
+ *   <li>{@code show-initialize}, {@code show-thread}, {@code show-resume}, {@code show-fork}, {@code show-turn},
+ *       {@code show-cwd} — what it got, as the answer; {@code show-methods} — the methods of the requests it got;
+ *       {@code show-previous} — the last other text of the thread, kept across a resume and by a fork;
  *       {@code write-files} — creates {@code kept/sessions/rollout.jsonl} in its folder, as Codex keeps a thread;</li>
  *   <li>a method of a request of the server, such as {@code item/fileChange/requestApproval} — sends that request
  *       and answers with the reply it got; requests for approval carry the fields Codex 0.172.0 sends, and a change
@@ -65,6 +65,7 @@ import tools.jackson.databind.node.ObjectNode;
  *       {@code say-stop} waits for {@code turn/interrupt};</li>
  *   <li>{@code fail} — the turn completes {@code failed}; {@code reject} — an error for {@code turn/start};</li>
  *   <li>{@code die} — one part of an answer, then the process ends;</li>
+ *   <li>{@code goal} — after the answer Codex starts a turn of its own, which does not end;</li>
  *   <li>{@code hang} — accepts the turn and then sends nothing; {@code no-turn} — never answers {@code turn/start};
  *       {@code show-interrupt} — the {@code turn/interrupt} it got last. A turn that is interrupted sends a late
  *       part and its {@code interrupted} end right after the next turn is accepted, as a slow Codex would;</li>
@@ -82,6 +83,8 @@ public final class StandInCodex {
     private JsonNode initialize;
     private JsonNode threadStart;
     private JsonNode threadResume;
+    private JsonNode threadFork;
+    private boolean unarchived;
     /** Every method of a request the adapter sent, once each, in the order of the first. */
     private final java.util.Set<String> methods = new java.util.LinkedHashSet<>();
     /** The last text of each thread, which {@code show-previous} answers with after a resume. */
@@ -211,6 +214,11 @@ public final class StandInCodex {
                 }
                 case "model/list" -> models(id, params);
                 case "thread/resume" -> resume(id, params);
+                case "thread/fork" -> fork(id, params);
+                case "thread/unarchive" -> {
+                    unarchived = true;
+                    result(id, object());
+                }
                 case "turn/start" -> turn(id, params);
                 case "thread/unsubscribe" -> unsubscribe(id, params);
                 case "turn/interrupt" -> {
@@ -327,6 +335,7 @@ public final class StandInCodex {
             case "show-turn" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(params));
             case "show-thread" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadStart));
             case "show-resume" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadResume));
+            case "show-fork" -> delta(thread, turnId, "msg-1", JSON.writeValueAsString(threadFork));
             case "show-methods" -> delta(thread, turnId, "msg-1", String.join(",", methods));
             case "show-previous" -> delta(thread, turnId, "msg-1", previous.getOrDefault(thread, "nothing"));
             case "show-cwd" -> delta(thread, turnId, "msg-1", Path.of("").toAbsolutePath().toString());
@@ -366,6 +375,13 @@ public final class StandInCodex {
             }
         }
         completed(thread, turnId, "completed");
+        if (text.equals("goal")) {
+            // Codex goes on by itself after a moment, as with a goal the owner has set.
+            pause(200);
+            ObjectNode own = object().put("threadId", thread);
+            own.putObject("turn").put("id", "turn-own").put("status", "inProgress");
+            notification("turn/started", own);
+        }
     }
 
     /** Answers with {@code text}; true when the turn needs no {@code completed} any more. */
@@ -468,7 +484,8 @@ public final class StandInCodex {
     /**
      * Resumes the thread named by {@code threadId}, as Codex 0.172.0 answers: {@code thread-busy} has an active
      * writer, {@code thread-gone} has no rollout, {@code thread-broken} fails otherwise, {@code thread-mute} gets no
-     * answer and {@code thread-auto} is decided on by somebody else than the owner.
+     * answer and {@code thread-auto} is decided on by somebody else than the owner. {@code thread-told} has two turns
+     * that have ended, and the second one of {@code thread-ending} ends right after the answer.
      */
     private void resume(JsonNode id, JsonNode params) {
         threadResume = params;
@@ -486,7 +503,14 @@ public final class StandInCodex {
             }
             default -> {
                 ObjectNode result = object();
-                result.putObject("thread").put("id", thread);
+                ObjectNode opened = result.putObject("thread").put("id", thread);
+                if (thread.equals("thread-told")) {
+                    opened.putArray("turns").add(object().put("id", "turn-a").put("status", "completed"))
+                            .add(object().put("id", "turn-b").put("status", "interrupted"));
+                } else if (thread.equals("thread-ending")) {
+                    opened.putArray("turns").add(object().put("id", "turn-a").put("status", "completed"))
+                            .add(object().put("id", "turn-b").put("status", "inProgress"));
+                }
                 result.put("model", thread.equals("thread-words") ? WORDS_ONLY : "sees-all")
                         .put("modelProvider", "stand-in");
                 result.put("approvalsReviewer", thread.equals("thread-auto") ? "auto_review" : "user");
@@ -495,8 +519,47 @@ public final class StandInCodex {
                             .put("id", params.path("config").path("default_permissions").asString(""));
                 }
                 result(id, result);
+                if (thread.equals("thread-ending")) {
+                    completed(thread, "turn-b", "interrupted");
+                }
             }
         }
+    }
+
+    /**
+     * Forks the thread named by {@code threadId}, as Codex 0.180.0 answers: {@code thread-archived} is archived until
+     * {@code thread/unarchive}, {@code thread-broken} fails, {@code thread-late} is forked after a second and a half,
+     * {@code thread-late-archived} is said to be archived after as long, the forks of {@code thread-auto} and
+     * {@code thread-unconfined} are as those threads when they are resumed.
+     */
+    private void fork(JsonNode id, JsonNode params) {
+        threadFork = params;
+        String thread = params.path("threadId").asString("");
+        if (thread.equals("thread-late-archived")) {
+            pause(1500);
+        }
+        if (thread.endsWith("archived") && !unarchived) {
+            error(id, "thread " + thread + " is archived; unarchive it first");
+            return;
+        }
+        if (thread.equals("thread-broken")) {
+            error(id, "failed to load rollout");
+            return;
+        }
+        if (thread.equals("thread-late")) {
+            pause(1500);
+        }
+        String forked = "thread-" + ++threads;
+        previous.put(forked, previous.getOrDefault(thread, "nothing"));
+        ObjectNode result = object();
+        result.putObject("thread").put("id", forked).put("forkedFromId", thread);
+        result.put("model", "sees-all").put("modelProvider", "stand-in")
+                .put("approvalsReviewer", thread.equals("thread-auto") ? "auto_review" : "user");
+        if (!thread.equals("thread-unconfined")) {
+            result.putObject("activePermissionProfile")
+                    .put("id", params.path("config").path("default_permissions").asString(""));
+        }
+        result(id, result);
     }
 
     private void unsubscribe(JsonNode id, JsonNode params) {

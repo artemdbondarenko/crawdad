@@ -435,12 +435,12 @@ Covers: `CODEX-28`, [`SES-48`](sessions.md).
 
 - **CODEX-28.** The adapter MUST support forking ([`ADAPTER-58`](agent-adapters.md)). It MUST fork a thread with
   `thread/fork`, with the external id as `threadId` and everything else as `CODEX-4` says for `thread/start`; the id
-  of the new thread is the external id of the fork. While a turn of the thread is under way, it MUST name in
-  `lastTurnId` the last turn that has ended, known from `turn/completed` or from the answer to `thread/resume`; when
-  there is none, there is no fork. A thread in the archive of Codex MUST be taken out with `thread/unarchive` first.
-  An error, an answer that does not meet `CODEX-21`, or no answer in time (`CODEX-11`) MUST be reported as a failure
-  ([`ADAPTER-59`](agent-adapters.md)). A thread that comes later, or that does not meet `CODEX-21`, MUST be let go of
-  with `thread/unsubscribe`.
+  of the new thread is the external id of the fork. It MUST name in `lastTurnId` the last turn that has ended, when it
+  knows one from `turn/completed` or from the answer to `thread/resume`: Codex may have just started a turn by itself.
+  When it knows none and a turn of the thread is under way, there is no fork. A thread in the archive of Codex MUST be
+  taken out with `thread/unarchive` first. An error, an answer that does not meet `CODEX-21`, or no answer in time
+  (`CODEX-11`) MUST be reported as a failure ([`ADAPTER-59`](agent-adapters.md)). A thread that comes later, or that
+  does not meet `CODEX-21`, MUST be let go of with `thread/unsubscribe`.
 
 ### What Codex asks
 
@@ -611,4 +611,3 @@ checked against Codex CLI `0.172.0`, and pictures and forks against `0.180.0`; i
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CODEX-28` | The adapter does not fork threads. | #266 |

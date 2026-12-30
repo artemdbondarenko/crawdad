@@ -195,6 +195,42 @@ class RealCodexTest {
     }
 
     @Test
+    @Tag("CODEX-28")
+    @Tag("ADAPTER-16")
+    void aForkRemembersTheConversationAndNotWhatTheOwnerAllowed() throws Exception {
+        CodexAdapter adapter = CodexAdapterProvider.create(context(), System.getenv("PATH"));
+        String create = "Run exactly the command: touch granted.txt";
+        try {
+            SessionStart main = adapter.startSession("default");
+            assertThat(text(adapter, main.id(), "Remember the word aubergine. Reply with OK only.")).isNotBlank();
+            adapter.sendMessage(main.id(), create, "default", event -> {
+                if (event instanceof AgentEvent.ApprovalRequest request) {
+                    adapter.answer(main.id(), request.requestId(), request.kind() == AgentEvent.ToolKind.OTHER
+                            ? "session" : "acceptForSession");
+                }
+            });
+            assertThat(workingDirectory.resolve("granted.txt")).exists();
+            Files.delete(workingDirectory.resolve("granted.txt"));
+
+            SessionStart fork = adapter.forkSession(main.externalId().orElseThrow(), "default");
+
+            assertThat(text(adapter, fork.id(), "Which word did I ask you to remember? Reply with that word only."))
+                    .containsIgnoringCase("aubergine");
+            List<AgentEvent> asked = new ArrayList<>();
+            adapter.sendMessage(fork.id(), create, "default", event -> {
+                asked.add(event);
+                if (event instanceof AgentEvent.ApprovalRequest request) {
+                    adapter.answer(fork.id(), request.requestId(), "decline");
+                }
+            });
+            assertThat(asked).anyMatch(AgentEvent.ApprovalRequest.class::isInstance);
+            assertThat(workingDirectory.resolve("granted.txt")).doesNotExist();
+        } finally {
+            adapter.close();
+        }
+    }
+
+    @Test
     @Tag("CODEX-15")
     void aSessionEndedDuringATurnIsGoneOnWithAtOnce() throws Exception {
         // S-CODEX-8 and back: the owner closes the last tab while Codex asks, and opens the page again.

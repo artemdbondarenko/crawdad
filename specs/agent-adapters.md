@@ -716,4 +716,3 @@ declares.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `ADAPTER-51` in the adapter `codex` | It does not take a thread out of the archive of Codex, so a text in its chat fails. | #287 |
-| `ADAPTER-58`, `ADAPTER-59`, and what `ADAPTER-47` says of forks, in the adapter `codex` | It does not fork sessions. The service asks no adapter for a fork yet. | #266 |

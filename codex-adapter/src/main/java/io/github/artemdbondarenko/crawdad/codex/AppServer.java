@@ -16,6 +16,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import tools.jackson.core.JacksonException;
@@ -123,8 +124,17 @@ final class AppServer implements AutoCloseable {
 
     /** Sends a request; the future gets its {@code result}, or fails with {@link RpcException} or {@link EndedException}. */
     CompletableFuture<JsonNode> request(String method, ObjectNode params) {
+        return request(method, params, (answer, failure) -> {});
+    }
+
+    /**
+     * As the other; {@code first} gets the answer or the failure before the future it returns is complete and before
+     * anything Codex says after the answer is handled.
+     */
+    CompletableFuture<JsonNode> request(String method, ObjectNode params, BiConsumer<JsonNode, Throwable> first) {
         long id = ids.incrementAndGet();
         CompletableFuture<JsonNode> answer = new CompletableFuture<>();
+        CompletableFuture<JsonNode> heard = answer.whenComplete(first);
         pending.put(id, answer);
         pendingMethods.put(id, method);
         ObjectNode message = JSON.createObjectNode().put("id", id).put("method", method);
@@ -132,7 +142,7 @@ final class AppServer implements AutoCloseable {
         if (!alive || !send(message)) {
             fail(id, new EndedException("Codex CLI has stopped"));
         }
-        return answer;
+        return heard;
     }
 
     /** Sends a notification. */
