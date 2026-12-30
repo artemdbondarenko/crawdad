@@ -196,6 +196,5 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-10` | There is no entry about the pictures of an answer. | #306 |
 | `LOG-2` for subchats | A subchat cannot be created yet. | #266 |
 | `LOG-11` | There is no entry about the changes in the working folder. | #209 |

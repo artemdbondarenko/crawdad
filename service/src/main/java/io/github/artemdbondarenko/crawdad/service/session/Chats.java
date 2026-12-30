@@ -22,6 +22,7 @@ import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
 import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayDeque;
@@ -65,6 +66,7 @@ public final class Chats {
     private final SessionRegistry registry;
     private final TimelineStore timelines;
     private final PictureStore pictures;
+    private final PictureCopies copies;
     private final NewChatMode newChats;
     private final FolderGate folder;
     private final InstantSource clock;
@@ -81,13 +83,14 @@ public final class Chats {
      * ({@code SES-35}). {@code threads} runs each task on a thread of its own.
      */
     public Chats(AgentAdapter adapter, SessionRegistry registry, TimelineStore timelines, PictureStore pictures,
-            NewChatMode newChats, FolderGate folder, Optional<Instant> lastRevocation, InstantSource clock,
-            Executor threads) {
+            PictureCopies copies, NewChatMode newChats, FolderGate folder, Optional<Instant> lastRevocation,
+            InstantSource clock, Executor threads) {
         this.adapter = adapter;
         this.canStop = adapter.canStop();
         this.registry = registry;
         this.timelines = timelines;
         this.pictures = pictures;
+        this.copies = copies;
         this.newChats = newChats;
         this.folder = folder;
         this.clock = clock;
@@ -166,7 +169,8 @@ public final class Chats {
             for (int i = next; i < draft.size(); i++) {
                 TimelineEntry entry = draft.get(i);
                 if (ended && entry instanceof TimelineEntry.Agent agent) {
-                    entry = new TimelineEntry.Agent(agent.messageId(), agent.text(), saved.end(), saved.at());
+                    entry = new TimelineEntry.Agent(agent.messageId(), agent.text(), saved.end(), saved.at(),
+                            agent.pictures());
                 }
                 appendIfFits(id, entry);
             }
@@ -207,6 +211,15 @@ public final class Chats {
 
     PictureStore pictures() {
         return pictures;
+    }
+
+    PictureCopies copies() {
+        return copies;
+    }
+
+    /** The folder the agent works in. */
+    Path workingDirectory() {
+        return newChats.workingDirectory();
     }
 
     /** Whether the agent can stop an answer ({@code MSG-18}). */

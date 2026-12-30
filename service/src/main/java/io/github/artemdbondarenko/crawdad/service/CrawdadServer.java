@@ -8,6 +8,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustPage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import io.github.artemdbondarenko.crawdad.service.adapter.ProtectedPaths;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
@@ -21,11 +22,13 @@ import io.github.artemdbondarenko.crawdad.service.pairing.PairingCodes;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler;
 import io.github.artemdbondarenko.crawdad.service.pairing.PairingHandler.KeyedDevice;
 import io.github.artemdbondarenko.crawdad.service.pairing.Site;
+import io.github.artemdbondarenko.crawdad.service.pictures.AgentPictureFile;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
 import io.github.artemdbondarenko.crawdad.service.pictures.PicturesHandler;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.PictureCopies;
 import io.github.artemdbondarenko.crawdad.service.session.SessionEntry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.TimelineStore;
@@ -240,8 +243,8 @@ public final class CrawdadServer {
         this.folder = new FolderGate(trust, devices::isActive, this::trustChanged);
         this.devices = devices;
         this.connections = connections;
-        this.chats = new Chats(adapter, stores.registry(), stores.timelines(), stores.pictures(), newChats, folder,
-                devices.takeBackBefore(), InstantSource.system(),
+        this.chats = new Chats(adapter, stores.registry(), stores.timelines(), stores.pictures(),
+                stores.copies(), newChats, folder, devices.takeBackBefore(), InstantSource.system(),
                 task -> Thread.ofVirtual().name("crawdad-chat").start(task));
         this.heartbeat = heartbeat;
     }
@@ -326,12 +329,16 @@ public final class CrawdadServer {
     }
 
     /** Where the chats are kept: their registry, their timelines and their pictures. */
-    record ChatStores(SessionRegistry registry, TimelineStore timelines, PictureStore pictures) {
+    record ChatStores(SessionRegistry registry, TimelineStore timelines, PictureStore pictures,
+            PictureCopies copies) {
 
         static ChatStores in(DataDirectory data) throws IOException {
             SessionRegistry registry = SessionRegistry.open(JsonSessionStore.in(data));
             Set<String> chats = registry.snapshot().stream().map(SessionEntry::sessionId).collect(Collectors.toSet());
-            return new ChatStores(registry, JsonlTimelineStore.in(data), PictureStore.in(data, chats));
+            PictureStore pictures = PictureStore.in(data, chats);
+            AgentPictureFile files = new AgentPictureFile(ProtectedPaths.forThisMachine(data.data()));
+            return new ChatStores(registry, JsonlTimelineStore.in(data), pictures,
+                    new PictureCopies(files::read, pictures));
         }
     }
 

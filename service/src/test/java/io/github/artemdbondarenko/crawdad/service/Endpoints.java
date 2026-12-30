@@ -10,16 +10,18 @@ import io.github.artemdbondarenko.crawdad.service.device.Listener;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
-import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
+import io.github.artemdbondarenko.crawdad.service.pictures.AgentPictureFile;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.PictureCopies;
 import io.github.artemdbondarenko.crawdad.service.session.SessionEntry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionState;
 import io.github.artemdbondarenko.crawdad.service.session.SessionStore;
 import io.github.artemdbondarenko.crawdad.service.storage.DataDirectory;
+import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -62,8 +64,10 @@ final class Endpoints {
             Instant then = Instant.parse("2026-12-12T10:00:00Z");
             store.save(Stream.of(existing).map(id -> new SessionEntry(id, newChats.adapter(),
                     newChats.workingDirectory().toString(), null, id, then, then, SessionState.IDLE, null)).toList());
-            return new Chats(adapter, SessionRegistry.open(store), JsonlTimelineStore.in(data),
-                    PictureStore.in(data, Set.of(existing)), newChats, folder, Optional.empty(), clock, threads);
+            PictureStore pictures = PictureStore.in(data, Set.of(existing));
+            return new Chats(adapter, SessionRegistry.open(store), JsonlTimelineStore.in(data), pictures,
+                    new PictureCopies((path, from) -> AgentPictureFile.Problem.MISSING, pictures),
+                    newChats, folder, Optional.empty(), clock, threads);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

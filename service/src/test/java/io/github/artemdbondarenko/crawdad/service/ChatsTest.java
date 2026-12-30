@@ -22,6 +22,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApproval
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentApprovalRequest;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageEnd;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentMessageStopped;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentPicture;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionArchiveSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionBusy;
@@ -47,11 +48,13 @@ import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
 import io.github.artemdbondarenko.crawdad.service.mode.ModePolicy;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatModeStore;
+import io.github.artemdbondarenko.crawdad.service.pictures.AgentPictureFile;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureFiles;
 import io.github.artemdbondarenko.crawdad.service.pictures.PictureStore;
 import io.github.artemdbondarenko.crawdad.service.session.Chats;
 import io.github.artemdbondarenko.crawdad.service.session.JsonSessionStore;
 import io.github.artemdbondarenko.crawdad.service.session.JsonlTimelineStore;
+import io.github.artemdbondarenko.crawdad.service.session.PictureCopies;
 import io.github.artemdbondarenko.crawdad.service.session.SessionEntry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionRegistry;
 import io.github.artemdbondarenko.crawdad.service.session.SessionState;
@@ -117,6 +120,10 @@ class ChatsTest {
     private Chats chats;
     /** The time for the chats, or null for the real one. */
     private volatile Instant now;
+    /** Reads the files that an answer names. */
+    private volatile PictureCopies.Files agentFiles = new AgentPictureFile(List.of())::read;
+    /** What waits for its time, which only a test lets pass. */
+    private final BlockingQueue<Timeout> timeouts = new LinkedBlockingQueue<>();
     /** Every thread the chats have started. */
     private final List<Thread> threads = new CopyOnWriteArrayList<>();
 
@@ -137,10 +144,14 @@ class ChatsTest {
         SessionRegistry registry = SessionRegistry.open(JsonSessionStore.in(data));
         pictures = PictureStore.in(data, registry.snapshot().stream().map(SessionEntry::sessionId)
                 .collect(Collectors.toSet()));
-        chats = new Chats(agent, registry, JsonlTimelineStore.in(data), pictures, newChats, folder,
-                lastRevocation, () -> now != null ? now : Instant.now(),
+        chats = new Chats(agent, registry, JsonlTimelineStore.in(data), pictures,
+                new PictureCopies((path, from) -> agentFiles.read(path, from), pictures,
+                        (delay, task) -> timeouts.add(new Timeout(delay, task))),
+                newChats, folder, lastRevocation, () -> now != null ? now : Instant.now(),
                 task -> threads.add(Thread.ofVirtual().start(task)));
     }
+
+    private record Timeout(Duration delay, Runnable task) {}
 
     /** The owner stops the service and starts it again. */
     private void restart(String workdir) throws Exception {
@@ -2437,9 +2448,422 @@ class ChatsTest {
         }
     }
 
+    // Pictures of an answer
+
+    /** An answer that is one text; the agent goes on once {@code meanwhile} returns. */
+    private void answerWith(String text, Runnable meanwhile) {
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", text));
+            meanwhile.run();
+            listener.accept(new AgentEvent.End("m1"));
+        };
+    }
+
+    /** Files that are read only once the latch is open. */
+    private CountDownLatch slowDisk() {
+        CountDownLatch disk = new CountDownLatch(1);
+        PictureCopies.Files files = agentFiles;
+        agentFiles = (path, from) -> {
+            try {
+                disk.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return files.read(path, from);
+        };
+        return disk;
+    }
+
+    private List<Path> keptOfAgent(String chat) {
+        Path agents = data.data().resolve("pictures").resolve(chat).resolve("agent");
+        if (!Files.exists(agents)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(agents)) {
+            return files.toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** {@code S-PIC-7}. */
+    @Test
+    @Tag("PIC-16")
+    @Tag("PIC-22")
+    @Tag("PIC-27")
+    @Tag("SES-16")
+    void aPictureNamedInAnAnswerIsCopiedForEveryDeviceAndStays() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PNG);
+        String image = "![Login page](" + shot + ")";
+        CountDownLatch copied = new CountDownLatch(1);
+        answerWith(image, () -> {
+            try {
+                assertThat(copied.await(5, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String one = laptop.newChat("look");
+        phone.open(one);
+        AgentPicture first = laptop.next(AgentPicture.class);
+        assertThat(first).returns(1, AgentPicture::place).returns(shot.toString(), AgentPicture::source)
+                .returns(null, AgentPicture::problem);
+        // Told while the answer is under way: a device that opens the chat now finds it in the page.
+        assertThat(((TimelineEntry.Agent) phone.history(one).getLast()).pictures()).singleElement()
+                .returns(first.picture(), ProtocolMessage.AnswerPicture::picture);
+        copied.countDown();
+        laptop.idle(one);
+
+        // The same file with another content is another picture.
+        Files.write(shot, WIDE);
+        answerWith(image, () -> {});
+        laptop.send(new UserMessage(one, "again", "ask"));
+        AgentPicture second = phone.next(AgentPicture.class);
+        laptop.idle(one);
+        Files.delete(shot);
+        restart(A);
+
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(laptop.history(one).stream().filter(TimelineEntry.Agent.class::isInstance)
+                .map(entry -> ((TimelineEntry.Agent) entry).pictures().getFirst().picture()))
+                .containsExactly(first.picture(), second.picture());
+        Path folder = data.data().resolve("pictures").resolve(one);
+        assertThat(folder.resolve("agent").resolve(first.picture().id())).hasBinaryContent(PNG);
+        assertThat(folder.resolve("agent").resolve(second.picture().id())).hasBinaryContent(WIDE);
+        laptop.delete(one);
+        laptop.next(SessionDeleted.class);
+        assertThat(folder).doesNotExist();
+    }
+
+    /** {@code S-PIC-9}. */
+    @Test
+    @Tag("PIC-18")
+    @Tag("PIC-25")
+    void theTextGoesOnWhileAFileIsReadAndTheEndWaitsForItsReason() throws Exception {
+        CountDownLatch disk = slowDisk();
+        List<String> folders = new CopyOnWriteArrayList<>();
+        PictureCopies.Files slow = agentFiles;
+        agentFiles = (path, from) -> {
+            folders.add(path + " from " + from);
+            return slow.read(path, from);
+        };
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "![a](a.png) ![b](b.png)"));
+            listener.accept(request("r1"));
+            listener.accept(new AgentEvent.Delta("m1", " and more"));
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("look");
+
+        // Its request is closed: the agent has gone on without an answer.
+        laptop.next(AgentApprovalClosed.class);
+        Timeout firstFile = timeouts.poll(5, TimeUnit.SECONDS);
+        Timeout all = timeouts.poll(5, TimeUnit.SECONDS);
+        assertThat(List.of(firstFile.delay(), all.delay())).containsOnly(Duration.ofSeconds(5));
+        assertThat(laptop.all).noneMatch(AgentPicture.class::isInstance).noneMatch(AgentMessageEnd.class::isInstance);
+
+        firstFile.task().run();
+        assertThat(laptop.next(AgentPicture.class)).returns(1, AgentPicture::place)
+                .returns("missing", AgentPicture::problem);
+        await(() -> folders.size() == 2);
+        assertThat(folders).containsExactly("a.png from " + A, "b.png from " + A);
+        all.task().run();
+        assertThat(laptop.next(AgentPicture.class)).returns(2, AgentPicture::place)
+                .returns("missing", AgentPicture::problem);
+        laptop.next(AgentMessageEnd.class);
+        laptop.idle(one);
+        disk.countDown();
+
+        assertThat(laptop.all).filteredOn(AgentMessageEnd.class::isInstance).hasSize(1);
+        assertThat(kinds(laptop.history(one))).last().isEqualTo("Agent  and more end");
+    }
+
+    @Test
+    @Tag("PIC-25")
+    void anAnswerEndsAsSoonAsItsLastPictureIsThere() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PNG);
+        CountDownLatch disk = slowDisk();
+        // Only the end of the text shows that the first bracket opens nothing.
+        String text = "![open ![a](" + shot + ")";
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", text));
+            listener.accept(new AgentEvent.End("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "too late"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("look");
+        await(() -> timeouts.size() == 2);
+
+        disk.countDown();
+
+        assertThat(laptop.next(AgentPicture.class).picture()).isNotNull();
+        laptop.next(AgentMessageEnd.class);
+        laptop.idle(one);
+        assertThat(kinds(laptop.history(one))).endsWith("Agent " + text + " end");
+        // The next text is answered, and the time that is over now ends nothing.
+        agent.script = null;
+        laptop.send(new UserMessage(one, "next", "ask"));
+        laptop.idle(one);
+        timeouts.forEach(timeout -> timeout.task().run());
+        assertThat(kinds(laptop.history(one))).endsWith("User next", "Agent You said: next end");
+    }
+
+    @Test
+    @Tag("PIC-25")
+    @Tag("MSG-18")
+    void stopWaitsForNoPicture() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PNG);
+        CountDownLatch disk = slowDisk();
+        answerWith("![a](" + shot + ")", () -> {});
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("look");
+        await(() -> timeouts.size() == 2);
+
+        laptop.send(new TurnStop(one));
+
+        assertThat(laptop.next(AgentPicture.class).problem()).isEqualTo("missing");
+        laptop.next(AgentMessageEnd.class);
+        laptop.idle(one);
+        // The same while the agent still writes.
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m2"));
+            listener.accept(new AgentEvent.Delta("m2", "![a](" + shot + ")"));
+            agent.waitForAWord();
+            listener.accept(new AgentEvent.Stopped("m2"));
+        };
+        laptop.send(new UserMessage(one, "again", "ask"));
+        laptop.next(ProtocolMessage.AgentMessageDelta.class);
+        laptop.send(new TurnStop(one));
+        assertThat(laptop.next(AgentPicture.class).problem()).isEqualTo("missing");
+        laptop.next(AgentMessageStopped.class);
+        laptop.idle(one);
+
+        disk.countDown();
+        await(() -> Thread.getAllStackTraces().keySet().stream()
+                .noneMatch(thread -> thread.getName().equals("crawdad-picture")));
+        assertThat(keptOfAgent(one)).isEmpty();
+    }
+
+    @Test
+    @Tag("PIC-25")
+    @Tag("SES-14")
+    @Tag("SES-43")
+    void aRevocationOrADeletionLeavesNoPictureThatIsStillRead() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PNG);
+        CountDownLatch disk = slowDisk();
+        answerWith("![a](" + shot + ")", () -> {});
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        String revoked = phone.newChat("look");
+        String deleted = laptop.newChat("look");
+        await(() -> timeouts.size() == 4);
+
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+        // The agent has said all of it, so nothing is cut.
+        phone.next(AgentMessageEnd.class);
+        assertThat(kinds(phone.history(revoked))).last().asString().startsWith("Agent ").endsWith(" end");
+        laptop.delete(deleted);
+        laptop.next(SessionDeleted.class);
+
+        disk.countDown();
+        await(() -> Thread.getAllStackTraces().keySet().stream()
+                .noneMatch(thread -> thread.getName().equals("crawdad-picture")));
+        assertThat(keptOfAgent(revoked)).isEmpty();
+        assertThat(data.data().resolve("pictures").resolve(deleted)).doesNotExist();
+    }
+
+    @Test
+    @Tag("PIC-25")
+    @Tag("SES-10")
+    @Tag("SES-13")
+    void aCompletedAnswerIsNotCutWhenNobodyIsLeftOrTheServiceStops() throws Exception {
+        CountDownLatch disk = slowDisk();
+        answerWith("![a](a.png)", () -> {});
+        Client laptop = connect("laptop");
+        String left = laptop.newChat("look");
+        await(() -> timeouts.size() == 2);
+        laptop.connection.end();
+        laptop = connect("laptop");
+        String stopped = laptop.newChat("look");
+        await(() -> timeouts.size() == 4);
+        restart(A);
+        disk.countDown();
+
+        laptop = connect("laptop");
+        for (String chat : List.of(left, stopped)) {
+            laptop.open(chat);
+            assertThat(kinds(laptop.history(chat))).containsExactly("User look", "Agent ![a](a.png) end");
+        }
+    }
+
+    @Test
+    @Tag("PIC-25")
+    @Tag("SES-35")
+    void aResetOfTheModeEndsACompletedAnswerAtOnce() throws Exception {
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("first");
+        laptop.idle(one);
+        laptop.send(new SessionModeSet(one, "sandbox"));
+        laptop.next(SessionChanged.class);
+        CountDownLatch disk = slowDisk();
+        answerWith("![a](a.png)", () -> {});
+        laptop.send(new UserMessage(one, "look", "sandbox"));
+        await(() -> timeouts.size() == 2);
+
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+
+        assertThat(laptop.next(AgentPicture.class).problem()).isEqualTo("missing");
+        laptop.next(AgentMessageEnd.class);
+        disk.countDown();
+    }
+
+    @Test
+    @Tag("PIC-27")
+    @Tag("SES-14")
+    void theReasonsComeBeforeTheEndOfAnAnswerThatIsCutOrFails() throws Exception {
+        CountDownLatch disk = slowDisk();
+        answerWith("![a](a.png)", agent::waitForAWord);
+        Client phone = connect("phone");
+        phone.newChat("look");
+        await(() -> timeouts.size() == 1);
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+        phone.next(AgentPicture.class);
+        phone.next(AgentMessageStopped.class);
+
+        answerWith("![a](a.png)", () -> {
+            throw new IllegalStateException("failed");
+        });
+        Client laptop = connect("laptop");
+        laptop.newChat("look");
+        laptop.next(AgentPicture.class);
+        laptop.next(ProtocolMessage.Error.class);
+        disk.countDown();
+    }
+
+    @Test
+    @Tag("PIC-25")
+    void aPictureThatWasKeptJustAsItsAnswerEndedIsDeleted() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PNG);
+        CountDownLatch disk = slowDisk();
+        AgentEvent.ToolCall call = new AgentEvent.ToolCall("m1", "t1", ToolKind.READ, "Read",
+                AgentEvent.ToolStatus.DONE);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "![a](" + shot + ")"));
+            listener.accept(call);
+        };
+        CountDownLatch kept = new CountDownLatch(1);
+        Client laptop = connect("laptop");
+        laptop.meanwhile = message -> {
+            if (message instanceof ProtocolMessage.AgentTool tool) {
+                // The chat is busy with this message, so it hears of the picture only after its end.
+                disk.countDown();
+                try {
+                    await(() -> keptOfAgent(tool.sessionId()).size() == 1);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                kept.countDown();
+                chats.deviceRevoked(device -> true, Instant.now());
+            }
+        };
+        String one = laptop.newChat("look");
+
+        assertThat(kept.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(laptop.next(AgentPicture.class).problem()).isEqualTo("missing");
+        await(() -> keptOfAgent(one).isEmpty());
+    }
+
+    @Test
+    @Tag("SES-10")
+    @Tag("PIC-27")
+    void picturesOfAnAnswerThatWasKilledAreInItsTimeline() throws Exception {
+        Path shot = Files.write(temp.resolve("shot.png"), PNG);
+        String text = "![a](" + shot + ") ![b](slow.png)";
+        PictureCopies.Files files = agentFiles;
+        CountDownLatch slow = slowDisk();
+        PictureCopies.Files held = agentFiles;
+        agentFiles = (path, from) -> path.equals("slow.png") ? held.read(path, from) : files.read(path, from);
+        answerWith(text, agent::waitForAWord);
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("look");
+        ProtocolMessage.Picture shown = laptop.next(AgentPicture.class).picture();
+
+        start(A, Optional.empty());
+
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(((TimelineEntry.Agent) laptop.history(one).get(1)).pictures()).containsExactly(
+                new ProtocolMessage.AnswerPicture(1, shot.toString(), shown, null, null),
+                new ProtocolMessage.AnswerPicture(2, "slow.png", null, "missing", null));
+        slow.countDown();
+    }
+
+    @Test
+    @Tag("SES-10")
+    @Tag("PIC-27")
+    void aServiceKilledWhileItWroteTheAnswerLosesNoPicture() throws Exception {
+        CountDownLatch seen = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            listener.accept(new AgentEvent.Delta("m1", "one"));
+            listener.accept(new AgentEvent.ToolCall("m1", "t1", ToolKind.READ, "a", AgentEvent.ToolStatus.DONE));
+            listener.accept(new AgentEvent.Delta("m1", "![a](a.png)"));
+            try {
+                seen.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        String one = laptop.newChat("look");
+        laptop.next(AgentPicture.class);
+        Path draft = drafts().getFirst();
+        byte[] content = Files.readAllBytes(draft);
+        seen.countDown();
+        laptop.idle(one);
+        await(() -> !Files.exists(draft));
+        chats.shutDown();
+        Path timeline = data.data().resolve("timelines").resolve(one + ".jsonl");
+        List<String> whole = Files.readAllLines(timeline);
+        Files.write(timeline, whole.subList(0, whole.size() - 1));
+        Files.write(draft, content);
+
+        start(A, Optional.empty());
+
+        laptop = connect("laptop");
+        laptop.open(one);
+        assertThat(((TimelineEntry.Agent) laptop.history(one).getLast()).pictures()).containsExactly(
+                new ProtocolMessage.AnswerPicture(1, "a.png", null, "missing", null));
+    }
+
+    @Test
+    @Tag("LOG-10")
+    void theLogSaysWhyAPictureIsNotShownAndNothingOfTheFile() throws Exception {
+        answerWith("![private words](/no/secret-name.png)", () -> {});
+        Client laptop = connect("laptop");
+        List<String> logged = logged(() -> {
+            String one = laptop.newChat("look");
+            laptop.idle(one);
+        });
+
+        assertThat(logged).anyMatch(line -> line.startsWith("A picture of an answer is not shown: missing"))
+                .noneMatch(line -> line.contains("secret-name") || line.contains("private words"));
+    }
+
     /** One connection and what it got. */
     private final class Client {
 
+        /** Runs on the thread of the agent, inside the chat, with each message. */
+        private volatile Consumer<ProtocolMessage> meanwhile = message -> {};
         private final BlockingQueue<ProtocolMessage> received = new LinkedBlockingQueue<>();
         private final List<ProtocolMessage> all = new CopyOnWriteArrayList<>();
         private final List<String> frames = new CopyOnWriteArrayList<>();
@@ -2451,6 +2875,7 @@ class ChatsTest {
                         frames.add(frame);
                         all.add(ProtocolCodec.read(frame));
                         received.add(ProtocolCodec.read(frame));
+                        meanwhile.accept(ProtocolCodec.read(frame));
                     });
         }
 

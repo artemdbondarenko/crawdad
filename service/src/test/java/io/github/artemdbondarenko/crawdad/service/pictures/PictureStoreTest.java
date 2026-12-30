@@ -619,6 +619,10 @@ class PictureStoreTest {
 
         assertThat(outside.resolve(id(1))).exists();
         assertThat(directory.resolve("new")).isEmptyDirectory();
+        String shown = agent(CHAT, 100);
+        assertAgentRefused(100, Refusal.NO_SPACE);
+        // One that came too late gives its space back.
+        store.detachOfAgent(CHAT, shown);
         agent(CHAT, 100);
     }
 

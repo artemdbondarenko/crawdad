@@ -133,4 +133,10 @@ final class SessionLimits {
     void timelineFull(String sessionId) {
         warnings.warn(sessionId, "A limit of chats is reached: the size of timelines");
     }
+
+    /** A picture of an answer is not shown; the entry holds nothing of the file ({@code LOG-10}). */
+    void pictureNotShown(String sessionId, String reason) {
+        // Each reason is a warning of its own, so that one does not hide another.
+        warnings.warn(sessionId, "A picture of an answer is not shown: " + reason);
+    }
 }

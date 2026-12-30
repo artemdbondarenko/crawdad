@@ -609,7 +609,8 @@ Covers: `HTTP-3`.
   ([`SES-11`](sessions.md), `MSG-8`).
 - **MSG-18.** When `can_stop` is `true`, `turn.stop` MUST stop the answer under way: the service
   passes it to the agent at once, open requests of the answer are closed, and the answer ends with
-  `agent.message.stopped`. When no answer is under way, `turn.stop` MUST be ignored. When `can_stop`
+  `agent.message.stopped`, or as [`PIC-25`](pictures.md) says when only its pictures are waited for. When no answer is
+  under way, `turn.stop` MUST be ignored. When `can_stop`
   is `false`, `turn.stop` MUST be answered with `error`.
 - **MSG-19.** The service MUST NOT put a time limit on the owner's answer to a request while a
   connection of the service is open ([`SES-13`](sessions.md)). An agent MAY close a request after a limit of its own, with
@@ -1278,6 +1279,6 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `MSG-15`, `UI-3` | `agent.picture` is not sent, and the client leaves it out. | #306 |
+| `MSG-15`, `UI-3` | The client leaves `agent.picture` out. | #306 |
 | `FAKE-14` | The fake agent makes no pictures. | #306 |
 | `UI-66`–`UI-70`, and what `UI-16`, `UI-21`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60` and `UI-62`–`UI-64` say of subchats | The client has no subchats. The codes of [Subchats](sessions.md#subchats) join [Codes of errors](#codes-of-errors) together with the messages. | #266 |

@@ -26,6 +26,7 @@ import io.github.artemdbondarenko.crawdad.service.session.TimelineEntry.NoteKind
 import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -55,6 +56,9 @@ final class Chat {
     private static final String CLOSED = "closed";
     /** The outcome of a request the service declined. */
     private static final String DECLINED = "declined";
+
+    /** How long a completed answer waits for its pictures, all together ({@code PIC-18}). */
+    private static final Duration PICTURES_TIME = Duration.ofSeconds(5);
 
     /** Why a live session ended, as the log tells it. */
     private enum Why {
@@ -466,6 +470,7 @@ final class Chat {
             }
             session = live;
             current = new Answer(from, chats.clock().instant(), newDraft(), this::unwritten);
+            current.onImage(pictures(current)::add);
             answer = current;
             boolean archived = entry.isArchived();
             // The first turn of a new chat is in its first summary already.
@@ -487,12 +492,17 @@ final class Chat {
                     event -> report(current, event));
         } catch (RuntimeException e) {
             synchronized (this) {
-                if (answer == current) {
+                if (answer == current && current.completedId == null) {
+                    settle(current);
                     // The cause stays in the log: it may hold internals the client has no business seeing.
                     LOG.log(Level.WARNING, "The agent failed to answer in session " + LogText.safe(id), e);
                     error(from, ErrorCode.AGENT_FAILED, "The agent could not answer");
                 }
             }
+        }
+        if (current.completedId != null) {
+            // Its last pictures are on their way, for a few seconds at most.
+            current.over.join();
         }
         synchronized (this) {
             lettingGo = false;
@@ -602,8 +612,8 @@ final class Chat {
 
     /** Passes one event of the answer {@code current} on and keeps track of it. */
     private synchronized void report(Answer current, AgentEvent event) {
-        if (answer != current) {
-            // The answer was stopped here already, with its session (ADAPTER-14).
+        if (answer != current || current.completedId != null) {
+            // The answer was stopped here already, with its session (ADAPTER-14), or has all of its text.
             return;
         }
         switch (event) {
@@ -616,14 +626,12 @@ final class Chat {
                 tellViewers(new ProtocolMessage.AgentMessageStart(id, start.messageId()));
             }
             case AgentEvent.Delta delta -> {
-                current.add(delta.text());
                 tellViewers(new ProtocolMessage.AgentMessageDelta(id, delta.messageId(), delta.text()));
+                current.add(delta.text());
             }
-            case AgentEvent.End end -> {
-                tellViewers(new ProtocolMessage.AgentMessageEnd(id, end.messageId()));
-                finish(current, End.END, CLOSED, null, SessionState.IDLE);
-            }
+            case AgentEvent.End end -> completed(current, end.messageId());
             case AgentEvent.Stopped stopped -> {
+                settle(current);
                 tellViewers(new ProtocolMessage.AgentMessageStopped(id, stopped.messageId()));
                 finish(current, End.STOPPED, CLOSED, null, SessionState.IDLE);
             }
@@ -650,6 +658,68 @@ final class Chat {
                 }
             }
         }
+    }
+
+    /** The images of {@code current}, whose files are copied while the chat goes on ({@code PIC-25}). */
+    private AnswerPictures pictures(Answer current) {
+        current.pictures = new AnswerPictures(
+                (path, then) -> chats.copies().copy(id, path, chats.workingDirectory(), copied -> {
+                    synchronized (this) {
+                        then.accept(copied);
+                        if (current.completedId != null && current.pictures.complete()) {
+                            end(current);
+                        }
+                    }
+                }),
+                image -> {
+                    current.add(image);
+                    tellViewers(TimelineMessages.message(id, current.messageId(), image));
+                    if (image.problem() != null) {
+                        chats.limits().pictureNotShown(id, TimelineMessages.wireName(image.problem()));
+                    }
+                },
+                late -> chats.copies().drop(id, late));
+        return current.pictures;
+    }
+
+    /** The agent has completed the answer: it ends once each of its images has a picture or a reason. */
+    private void completed(Answer current, String messageId) {
+        current.endText();
+        current.completedId = messageId;
+        if (current.pictures.complete()) {
+            end(current);
+            return;
+        }
+        // The agent waits for no choice any more.
+        closeRequests(current);
+        stateChanged();
+        chats.copies().timer().after(PICTURES_TIME, () -> {
+            synchronized (this) {
+                end(current);
+            }
+        });
+    }
+
+    /** Ends a completed answer, with or without its last pictures. */
+    private void end(Answer current) {
+        if (answer == current) {
+            settle(current);
+            tellViewers(new ProtocolMessage.AgentMessageEnd(id, current.completedId));
+            finish(current, End.END, CLOSED, null, SessionState.IDLE);
+        }
+    }
+
+    /** Nothing comes to the text any more, and no picture is waited for. */
+    private void settle(Answer current) {
+        current.endText();
+        current.pictures.giveUp();
+    }
+
+    private void closeRequests(Answer current) {
+        List.copyOf(current.open.keySet()).forEach(requestId -> {
+            current.close(requestId, CLOSED);
+            tellViewers(new ProtocolMessage.AgentApprovalClosed(id, current.messageId(), requestId));
+        });
     }
 
     private void asked(Answer current, AgentEvent.ApprovalRequest request) {
@@ -705,6 +775,16 @@ final class Chat {
         if (answer != current) {
             return;
         }
+        try {
+            write(current, end, outcome, note, after);
+        } finally {
+            // Whatever has failed, the turn does not wait for this answer for ever.
+            current.over.complete(null);
+        }
+    }
+
+    private void write(Answer current, End end, String outcome, NoteKind note, SessionState after) {
+        settle(current);
         answer = null;
         // The session is free from now on, though the agent may take a moment to return from the turn.
         turning = false;
@@ -814,6 +894,11 @@ final class Chat {
             if (answer == null) {
                 return;
             }
+            if (answer.completedId != null) {
+                // Only its pictures are waited for.
+                end(answer);
+                return;
+            }
             session = live;
         }
         adapter.stop(session);
@@ -827,6 +912,11 @@ final class Chat {
 
     /** Stops the answer, or ends the session of an agent that cannot; off this thread, which holds the monitor. */
     private void stopAnswer() {
+        if (answer != null && answer.completedId != null) {
+            // The agent has no answer to stop any more.
+            end(answer);
+            return;
+        }
         if (!chats.canStop()) {
             cut(End.STOPPED, CLOSED, null, SessionState.IDLE, true, Why.RUNAWAY);
             return;
@@ -850,8 +940,13 @@ final class Chat {
      * {@code tell} says whether those who have the chat open hear of it.
      */
     private void cut(End end, String outcome, NoteKind note, SessionState after, boolean tell, Why why) {
+        if (answer != null && answer.completedId != null) {
+            // The agent has said all of it: nothing is cut, only its pictures are not waited for.
+            end(answer);
+        }
         Answer current = answer;
         if (current != null && tell) {
+            settle(current);
             if (current.messageId() != null) {
                 current.open.keySet().forEach(requestId -> tellViewers(
                         new ProtocolMessage.AgentApprovalClosed(id, current.messageId(), requestId)));
