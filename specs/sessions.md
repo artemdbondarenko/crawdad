@@ -746,4 +746,4 @@ are those the clients were shown.
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
 | `SES-16` | Nothing is written to the timeline about the pictures of an answer. | #306 |
-| `SES-46`–`SES-55`, and what `SES-1`, `SES-4`, `SES-20`, `SES-26`, `SES-27`, `SES-38`, `SES-39` and `SES-41` say of them | There are no subchats: the messages, the fields `can_fork`, `main_session_id`, `without_fork` and `mode_reset_id` and the codes are not in the protocol. | #266 |
+| `SES-47`–`SES-55`, and what `SES-4`, `SES-20`, `SES-26`, `SES-27`, `SES-38`, `SES-39` and `SES-41` say of subchats | The service cannot create a subchat: `user.message` and `session.delete` do not have their fields, the summary has no `can_fork`, and the codes are not in the protocol. A link that is in the registry is kept and shown, but nothing acts on a group. `mode_reset_id` is sent and not compared yet. | #266 |

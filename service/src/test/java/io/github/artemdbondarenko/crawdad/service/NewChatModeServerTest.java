@@ -165,9 +165,10 @@ class NewChatModeServerTest {
         devices.revoke("phone", connections);
 
         assertThat(logged).contains("Free modes were reset after a device was revoked: 1 chats, 1 settings");
-        assertThat(laptop.next(SettingsChanged.class)).isEqualTo(new SettingsChanged("ask"));
-        assertThat(free.next(SettingsChanged.class).newChatMode()).isEqualTo("ask");
+        assertThat(laptop.next(SettingsChanged.class).newChatMode()).isEqualTo("ask");
+        // The reset is told last: whoever knows of it has seen the chats in the safe mode.
         assertThat(free.next(SessionChanged.class).summary().modeId()).isEqualTo("ask");
+        assertThat(free.next(SettingsChanged.class).newChatMode()).isEqualTo("ask");
         assertThat(phone.closed.get(5, TimeUnit.SECONDS)).isEqualTo("4001 unpaired");
         assertThat(connect(laptopKey).next(ServiceReady.class).newChatMode()).isEqualTo("ask");
 
@@ -176,12 +177,38 @@ class NewChatModeServerTest {
         devices.add("tablet", Listener.LOOPBACK);
         devices.revoke("tablet", connections);
         assertThat(logged).noneMatch(line -> line.startsWith("Free modes"));
+        assertThat(laptop.next(SettingsChanged.class).newChatMode()).isEqualTo("ask");
 
         // The owner may choose a free mode again.
         free.send(new SessionModeSet(session, "sandbox"));
         assertThat(free.next(SessionChanged.class).summary().modeId()).isEqualTo("sandbox");
         laptop.send(new SettingsNewChatModeSet("sandbox"));
-        assertThat(laptop.next(SettingsChanged.class)).isEqualTo(new SettingsChanged("sandbox"));
+        assertThat(laptop.next(SettingsChanged.class).newChatMode()).isEqualTo("sandbox");
+    }
+
+    @Test
+    @Tag("SES-50")
+    void everyRevocationTellsEveryConnectionOfAnotherResetAlsoWhenNoModeWasFree() throws Exception {
+        Inbox laptop = connect(laptopKey);
+        Inbox another = connect(laptopKey);
+        String first = laptop.next(ServiceReady.class).modeResetId();
+        assertThat(another.next(ServiceReady.class).modeResetId()).isEqualTo(first);
+
+        // A change of the setting is no reset.
+        laptop.send(new SettingsNewChatModeSet("sandbox"));
+        assertThat(laptop.next(SettingsChanged.class)).isEqualTo(new SettingsChanged("sandbox", first));
+        laptop.send(new SettingsNewChatModeSet("ask"));
+        assertThat(laptop.next(SettingsChanged.class)).isEqualTo(new SettingsChanged("ask", first));
+
+        devices.revoke("phone", connections);
+
+        SettingsChanged told = laptop.next(SettingsChanged.class);
+        assertThat(told.newChatMode()).isEqualTo("ask");
+        assertThat(told.modeResetId()).isNotEqualTo(first);
+        another.next(SettingsChanged.class);
+        another.next(SettingsChanged.class);
+        assertThat(another.next(SettingsChanged.class)).isEqualTo(told);
+        assertThat(connect(laptopKey).next(ServiceReady.class).modeResetId()).isEqualTo(told.modeResetId());
     }
 
     @Test

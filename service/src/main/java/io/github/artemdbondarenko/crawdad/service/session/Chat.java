@@ -224,7 +224,8 @@ final class Chat {
 
     synchronized SessionSummary summary() {
         return new SessionSummary(id, entry.shownTitle(), entry.createdAt().toString(), entry.lastTurnAt().toString(),
-                TimelineMessages.wireName(state()), mode.id(), entry.isPinned(), entry.isArchived());
+                TimelineMessages.wireName(state()), mode.id(), entry.isPinned(), entry.isArchived(),
+                entry.mainSessionId(), entry.isSubchat() ? entry.withoutFork() != null : null);
     }
 
     private SessionState state() {

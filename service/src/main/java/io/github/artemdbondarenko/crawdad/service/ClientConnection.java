@@ -94,7 +94,7 @@ final class ClientConnection implements ChatClient {
         }
         // Read and sent in one step with the start, so that every later change of it is told.
         send(new ProtocolMessage.ServiceReady(chats.canStop(), MARKDOWN_VERSION, ModeMessages.of(newChats.policy()),
-                newChats.id(), folderTrusted));
+                newChats.id(), newChats.resetId(), folderTrusted));
         started = true;
         chats.connected(this);
     }
@@ -106,10 +106,13 @@ final class ClientConnection implements ChatClient {
         }
     }
 
-    /** Tells the client the mode of a new chat; one that has not been told any yet gets it from {@link #open}. */
-    synchronized void newChatModeChanged(String modeId) {
+    /**
+     * Tells the client the mode of a new chat and the last reset; one that has not been told any yet gets them from
+     * {@link #open}.
+     */
+    synchronized void settingsChanged(String modeId, String resetId) {
         if (started) {
-            send(new ProtocolMessage.SettingsChanged(modeId));
+            send(new ProtocolMessage.SettingsChanged(modeId, resetId));
         }
     }
 

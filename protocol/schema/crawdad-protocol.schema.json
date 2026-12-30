@@ -51,6 +51,11 @@
       "type": "string",
       "minLength": 1
     },
+    "ModeResetId": {
+      "description": "Another one after every start of the service and every revocation of a device: until then the owner's choice of a free mode for a subchat that is not created yet holds.",
+      "type": "string",
+      "minLength": 1
+    },
     "DraftId": {
       "description": "Identifier the client gives to a new chat before the service has one; it comes back in session.opened.",
       "type": "string",
@@ -147,7 +152,7 @@
       "minLength": 1
     },
     "SessionSummary": {
-      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state, its mode and whether it is pinned or archived.",
+      "description": "What the list shows of a chat: its title, the times of its creation and of its last turn, its state, its mode and whether it is pinned or archived; for a subchat, and only for it, also its main chat and whether it started without a fork of the session of that chat.",
       "type": "object",
       "properties": {
         "session_id": { "$ref": "#/$defs/SessionId" },
@@ -157,9 +162,12 @@
         "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
         "mode_id": { "$ref": "#/$defs/ModeId" },
         "pinned": { "type": "boolean" },
-        "archived": { "type": "boolean" }
+        "archived": { "type": "boolean" },
+        "main_session_id": { "$ref": "#/$defs/SessionId" },
+        "without_fork": { "type": "boolean" }
       },
       "required": ["session_id", "title", "created_at", "last_turn_at", "state", "mode_id", "pinned", "archived"],
+      "dependentRequired": { "main_session_id": ["without_fork"], "without_fork": ["main_session_id"] },
       "additionalProperties": false
     },
     "TimelineEntry": {
@@ -352,7 +360,7 @@
       "additionalProperties": false
     },
     "ServiceReady": {
-      "description": "Service to client, first after the connection opens: whether the agent can stop an answer (turn.stop), the version of the Markdown dialect of the answers, the modes of the agent, the mode of a new chat, and whether the owner trusts the working folder.",
+      "description": "Service to client, first after the connection opens: whether the agent can stop an answer (turn.stop), the version of the Markdown dialect of the answers, the modes of the agent, the mode of a new chat, the id of the last reset of free modes, and whether the owner trusts the working folder.",
       "type": "object",
       "properties": {
         "type": { "const": "service.ready" },
@@ -360,9 +368,10 @@
         "markdown_version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$" },
         "modes": { "type": "array", "items": { "$ref": "#/$defs/Mode" }, "minItems": 1 },
         "new_chat_mode": { "$ref": "#/$defs/ModeId" },
+        "mode_reset_id": { "$ref": "#/$defs/ModeResetId" },
         "folder_trusted": { "type": "boolean" }
       },
-      "required": ["type", "can_stop", "markdown_version", "modes", "new_chat_mode", "folder_trusted"],
+      "required": ["type", "can_stop", "markdown_version", "modes", "new_chat_mode", "mode_reset_id", "folder_trusted"],
       "additionalProperties": false,
       "examples": [
         {
@@ -395,6 +404,7 @@
             }
           ],
           "new_chat_mode": "ask",
+          "mode_reset_id": "c41d7a90",
           "folder_trusted": false
         }
       ]
@@ -699,15 +709,16 @@
       "examples": [{ "type": "settings.new_chat_mode.set", "mode_id": "sandbox" }]
     },
     "SettingsChanged": {
-      "description": "Service to client, on every open connection: the mode of a new chat changed.",
+      "description": "Service to client, on every open connection: the mode of a new chat changed, or a device was revoked.",
       "type": "object",
       "properties": {
         "type": { "const": "settings.changed" },
-        "new_chat_mode": { "$ref": "#/$defs/ModeId" }
+        "new_chat_mode": { "$ref": "#/$defs/ModeId" },
+        "mode_reset_id": { "$ref": "#/$defs/ModeResetId" }
       },
-      "required": ["type", "new_chat_mode"],
+      "required": ["type", "new_chat_mode", "mode_reset_id"],
       "additionalProperties": false,
-      "examples": [{ "type": "settings.changed", "new_chat_mode": "sandbox" }]
+      "examples": [{ "type": "settings.changed", "new_chat_mode": "sandbox", "mode_reset_id": "c41d7a90" }]
     },
     "FolderTrustGet": {
       "description": "Client to service: ask for a page of what the owner is asked to trust; without cursor, the first one of a new listing.",

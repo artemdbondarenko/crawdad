@@ -7,9 +7,12 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 /**
  * The chats of the service, read from their store at start ({@code SES-10}). A chat that was {@code answering} or
@@ -31,13 +34,14 @@ public final class SessionRegistry {
     }
 
     /**
-     * Reads the registry from {@code store}. A missing registry is an empty one and nothing is written.
+     * Reads the registry from {@code store}. A missing registry is an empty one and nothing is written. A link to a main
+     * chat that cannot be one is read as no link ({@code SES-46}).
      *
      * @throws UnusableSessionRegistryException when the registry cannot be used ({@code START-9})
      */
     public static SessionRegistry open(SessionStore store) throws IOException {
         Objects.requireNonNull(store, "store");
-        List<SessionEntry> loaded = store.load();
+        List<SessionEntry> loaded = linked(store.load());
         List<String> interrupted = new ArrayList<>();
         List<SessionEntry> marked = new ArrayList<>(loaded.size());
         for (SessionEntry entry : loaded) {
@@ -52,6 +56,21 @@ public final class SessionRegistry {
             registry.save(marked);
         }
         return registry;
+    }
+
+    /** The entries without the links that lead nowhere, to the chat itself or to a chat that is still a subchat then. */
+    private static List<SessionEntry> linked(List<SessionEntry> loaded) {
+        List<SessionEntry> found = unlinked(loaded, (entry, main) -> main == null || main == entry);
+        return unlinked(found, (entry, main) -> main.isSubchat());
+    }
+
+    /** The entries without the links that {@code broken} says so of; it gets the entry and that of its main chat. */
+    private static List<SessionEntry> unlinked(List<SessionEntry> entries,
+            BiPredicate<SessionEntry, SessionEntry> broken) {
+        Map<String, SessionEntry> byId = new HashMap<>();
+        entries.forEach(entry -> byId.put(entry.sessionId(), entry));
+        return entries.stream().map(entry -> entry.isSubchat() && broken.test(entry, byId.get(entry.mainSessionId()))
+                ? entry.withoutMain() : entry).toList();
     }
 
     /** The chats whose answer the last stop of the service cut without a word in their timelines. */

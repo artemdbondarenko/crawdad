@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -25,6 +26,7 @@ public final class NewChatMode {
     private final String adapter;
     private final Path workingDirectory;
     private final InstantSource clock;
+    private volatile String resetId = newId();
 
     public NewChatMode(ModePolicy policy, NewChatModeStore store, String adapter, Path workingDirectory,
             InstantSource clock) {
@@ -51,6 +53,23 @@ public final class NewChatMode {
     /** The id of the mode in force; a mode that is not available counts as the safe one ({@code SES-32}). */
     public String id() {
         return policy.inForce(store.find(adapter, workingDirectory).map(ChosenMode::id).orElse(null)).id();
+    }
+
+    /**
+     * Names the last reset: another one after every {@link #reset} and in every run. A client that shows a free mode
+     * under an older one has to ask the owner for it again ({@code SES-50}).
+     */
+    public String resetId() {
+        return resetId;
+    }
+
+    /** The present id does not hold any more. */
+    public synchronized void renewResetId() {
+        resetId = newId();
+    }
+
+    private static String newId() {
+        return UUID.randomUUID().toString();
     }
 
     /** The mode the owner set when {@link #id} is another one because it is not available ({@code SES-32}). */
@@ -81,6 +100,7 @@ public final class NewChatMode {
      * and the next start does it again.
      */
     public synchronized int reset(Instant revokedAt) {
+        renewResetId();
         Set<String> confined = policy.modes().stream().filter(mode -> !mode.free()).map(Mode::id)
                 .collect(Collectors.toSet());
         ChosenMode safe = new ChosenMode(policy.safe().id(), null, clock.instant());

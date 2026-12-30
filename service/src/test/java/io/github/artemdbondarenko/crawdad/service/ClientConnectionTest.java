@@ -83,8 +83,9 @@ class ClientConnectionTest {
         assertThat(adapter.sessionsStarted).isZero();
         ProtocolMessage.Mode asSetUp = new ProtocolMessage.Mode("default", "As the agent is set up",
                 "Crawdad does not know what the agent does without asking.", null, null, null, false, false, true, null);
-        assertThat(received()).first()
-                .isEqualTo(new ServiceReady(false, "1.0", List.of(asSetUp), "default", true));
+        ServiceReady ready = (ServiceReady) received().getFirst();
+        assertThat(ready).isEqualTo(
+                new ServiceReady(false, "1.0", List.of(asSetUp), "default", ready.modeResetId(), true));
     }
 
     @Test

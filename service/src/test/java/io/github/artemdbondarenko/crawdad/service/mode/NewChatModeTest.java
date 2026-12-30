@@ -99,6 +99,23 @@ class NewChatModeTest {
     }
 
     @Test
+    @Tag("SES-50")
+    void everyResetAndEveryRunHasAnIdOfItsOwn() throws IOException {
+        NewChatModeStore store = NewChatModeStore.inMemory();
+        NewChatMode mode = in(WORK, store);
+        String first = mode.resetId();
+        mode.set("sandbox", "d1");
+        assertThat(mode.resetId()).isEqualTo(first);
+
+        mode.reset(AT);
+        String second = mode.resetId();
+        // Also with nothing left to reset.
+        mode.reset(AT);
+
+        assertThat(List.of(first, second, mode.resetId(), in(WORK, store).resetId())).doesNotHaveDuplicates();
+    }
+
+    @Test
     @Tag("SES-35")
     void aModeSetAfterTheRevocationStays() throws IOException {
         NewChatModeStore store = NewChatModeStore.inMemory();

@@ -173,8 +173,8 @@ class ProtocolSchemaTest {
     @ParameterizedTest
     @ValueSource(strings = {
         // service.ready without can_stop, or with a string for it
-        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":\"true\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"markdown_version\":\"1.0\",\"can_stop\":\"true\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a tool call with a status outside the list, or with an empty kind
         "{\"type\":\"agent.tool\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"tool_id\":\"t1\",\"kind\":\"execute\",\"title\":\"ls\",\"status\":\"cancelled\"}",
         "{\"type\":\"agent.tool\",\"session_id\":\"s1\",\"message_id\":\"m1\",\"tool_id\":\"t1\",\"kind\":\"\",\"title\":\"ls\",\"status\":\"running\"}",
@@ -406,9 +406,9 @@ class ProtocolSchemaTest {
         // an error that names both
         "{\"type\":\"error\",\"session_id\":\"s1\",\"draft_id\":\"d1\",\"code\":\"invalid_message\",\"message\":\"bad\"}",
         // service.ready without markdown_version, with a version that is not MAJOR.MINOR, or with a session
-        "{\"type\":\"service.ready\",\"can_stop\":true" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"session_id\":\"s1\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"session_id\":\"s1\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a list request with an empty cursor; a page without next_cursor or with a summary of an unknown state
         "{\"type\":\"session.list\",\"cursor\":\"\"}",
         "{\"type\":\"session.list.page\",\"sessions\":[]}",
@@ -461,12 +461,26 @@ class ProtocolSchemaTest {
         assertThat(validate(withSummary(message))).isEmpty();
     }
 
+    @Test
+    @Tag("SES-46")
+    void aSummaryNamesTheMainChatTogetherWithWhetherTheSubchatStartedWithoutAFork() {
+        String summary = "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\","
+                + "\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"mode_id\":\"ask\",\"pinned\":false,"
+                + "\"archived\":false%s}}";
+
+        assertThat(validate(summary.formatted(""))).isEmpty();
+        assertThat(validate(summary.formatted(",\"main_session_id\":\"s0\",\"without_fork\":true"))).isEmpty();
+        assertThat(validate(summary.formatted(",\"main_session_id\":\"s0\""))).isNotEmpty();
+        assertThat(validate(summary.formatted(",\"without_fork\":false"))).isNotEmpty();
+        assertThat(validate(summary.formatted(",\"main_session_id\":\"\",\"without_fork\":false"))).isNotEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         // an id that is not lower-case ASCII, starts with a digit or is too long
         "{\"type\":\"session.mode.set\",\"session_id\":\"s1\",\"mode_id\":\"Ask\"}",
         "{\"type\":\"session.mode.set\",\"session_id\":\"s1\",\"mode_id\":\"1ask\"}",
-        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"mode_reset_id\":\"r1\"}",
         // a change of a mode without its chat or its mode; the mode of a new chat with a chat
         "{\"type\":\"session.mode.set\",\"mode_id\":\"ask\"}",
         "{\"type\":\"session.mode.set\",\"session_id\":\"s1\"}",
@@ -474,32 +488,34 @@ class ProtocolSchemaTest {
         "{\"type\":\"settings.new_chat_mode.set\",\"session_id\":\"s1\",\"mode_id\":\"ask\"}",
         "{\"type\":\"settings.changed\"}",
         // no modes; a label that is empty or too long; a description that is empty
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a property that is missing: one that is not known is null
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a property outside its list, or twice in it
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"delete\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"edit\",\"edit\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"agent\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"container\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"delete\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"edit\",\"edit\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"agent\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"container\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a mode without safe; with null for available; unavailable without the reason; available with one; another reason
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":null}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true,\"unavailable_because\":\"home_folder\"}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"other\"}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":null}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true,\"unavailable_because\":\"home_folder\"}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"other\"}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
         // a text, a summary and service.ready without a field about modes or trust
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\"}",
         "{\"type\":\"session.changed\",\"summary\":{\"session_id\":\"s1\",\"title\":\"t\",\"created_at\":\"2026-12-12T10:00:00Z\",\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"state\":\"idle\",\"pinned\":false,\"archived\":false}}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\"}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\"}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
+        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"ask\"}",
         // a text, a summary and an option with an empty mode
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\",\"mode_id\":\"\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\",\"mode_id\":\"\"}",
@@ -519,14 +535,14 @@ class ProtocolSchemaTest {
     @ValueSource(strings = {
         "{\"type\":\"session.mode.set\",\"session_id\":\"s1\",\"mode_id\":\"ask\"}",
         "{\"type\":\"settings.new_chat_mode.set\",\"mode_id\":\"abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
-        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"auto-2\"}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":null,\"decides\":null,\"bounded_by\":null,\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"data_directory\"}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"home_folder\"}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"home_folder\"}],\"new_chat_mode\":\"ask\",\"folder_trusted\":true}",
-        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"folder_trusted\":false}",
+        "{\"type\":\"settings.changed\",\"new_chat_mode\":\"auto-2\",\"mode_reset_id\":\"r1\"}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":null,\"decides\":null,\"bounded_by\":null,\"safe\":true,\"hides_paths\":true,\"available\":true}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"data_directory\"}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"home_folder\"}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\",\"modes\":[{\"id\":\"ask\",\"label\":\"Ask\",\"description\":\"Asks first.\",\"unasked\":[\"read_command\"],\"decides\":\"owner\",\"bounded_by\":\"os_sandbox\",\"safe\":true,\"hides_paths\":true,\"available\":false,\"unavailable_because\":\"home_folder\"}],\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":true}",
+        "{\"type\":\"service.ready\",\"can_stop\":true,\"markdown_version\":\"1.0\"" + MODES + ",\"new_chat_mode\":\"ask\",\"mode_reset_id\":\"r1\",\"folder_trusted\":false}",
         "{\"type\":\"user.message\",\"session_id\":\"s1\",\"text\":\"hi\",\"mode_id\":\"ask\"}",
         "{\"type\":\"user.message\",\"draft_id\":\"d1\",\"text\":\"hi\",\"mode_id\":\"ask\"}",
         "{\"type\":\"session.history.page\",\"session_id\":\"s1\",\"entries\":[{\"entry\":\"mode\",\"mode_id\":\"ask\",\"by\":\"owner\",\"device\":\"Phone\",\"at\":\"2026-12-12T10:00:00Z\"}],\"before\":null}",

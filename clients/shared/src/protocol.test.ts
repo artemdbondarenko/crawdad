@@ -273,7 +273,7 @@ describe("protocol types generated from the schema", () => {
       },
       { type: "session.deleted", session_id: "s1", agent_record_left: false },
       { type: "settings.new_chat_mode.set", mode_id: "ask" },
-      { type: "settings.changed", new_chat_mode: "ask" },
+      { type: "settings.changed", new_chat_mode: "ask", mode_reset_id: "r1" },
       { type: "folder.trust.get" },
       {
         type: "folder.trust.page",
@@ -294,6 +294,7 @@ describe("protocol types generated from the schema", () => {
         markdown_version: "1.1",
         modes: [UNKNOWN_MODE],
         new_chat_mode: "default",
+        mode_reset_id: "r1",
         folder_trusted: false,
       },
       {
