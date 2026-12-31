@@ -83,12 +83,17 @@ final class Chat {
     /** What the owner sent in one message: a text, pictures, or both. */
     record Sent(String text, Held pictures) {}
 
+    /** An answer that has begun, and what the agent gets for it. */
+    private record Begun(Answer answer, String session, String modeId, String text) {}
+
     private final Chats chats;
     private final AgentAdapter adapter;
     private final SerialTasks turns;
     /** New names for the agent's record of the chat, which wait for no answer ({@code SES-40}). */
     private final SerialTasks records;
     private final String id;
+    /** The id of the main chat, null when this is no subchat; it does not change once others know the chat. */
+    private volatile String mainId;
     private final ChatMode mode;
     private final Set<ChatClient> viewers = new LinkedHashSet<>();
     private SessionEntry entry;
@@ -129,6 +134,7 @@ final class Chat {
         this.records = new SerialTasks(chats.threads());
         this.id = entry.sessionId();
         this.entry = entry;
+        this.mainId = entry.mainSessionId();
         this.mode = new ChatMode(chats.modes(), entry.mode() == null ? null : entry.mode().id(), chats.clock());
         if (entry.mode() != null && !entry.mode().id().equals(mode.id())) {
             LOG.log(Level.INFO, "The mode of chat {0}, {1}, is not available; the safe one is taken",
@@ -143,6 +149,10 @@ final class Chat {
 
     String id() {
         return id;
+    }
+
+    String mainId() {
+        return mainId;
     }
 
     // Subchats
@@ -179,6 +189,7 @@ final class Chat {
      */
     synchronized SessionEntry startedAsSubchat(String mainId, SessionStart start, boolean withoutFork) {
         entry = entry.withExternalId(start.externalId().orElse(null)).asSubchatOf(mainId, withoutFork);
+        this.mainId = mainId;
         live = start.id();
         fresh = false;
         turning = true;
@@ -474,76 +485,13 @@ final class Chat {
             error(from, ErrorCode.AGENT_MODE_NOT_CHANGED, "The agent could not change its mode; send the text again");
             return false;
         }
-        List<Attached> pictures;
-        boolean seen;
-        Answer current;
-        String session;
-        String turnMode;
-        synchronized (this) {
-            // Since the checks before, the connection may have closed, or a revocation taken the trust back.
-            if (refuseDeleting(from) || from.gone() || live == null || refuseUntrusted(from)) {
-                return false;
-            }
-            turnMode = mode.id();
-            if (!shownMode.equals(turnMode)) {
-                // Changed after the client sent the text: the owner has not seen the mode it would run in (SES-30).
-                error(from, ErrorCode.CHAT_MODE_CHANGED,
-                        "The mode of the chat has changed; check it and send the text again");
-                return false;
-            }
-            Optional<List<Attached>> attached = attach(from, sent.pictures());
-            if (attached.isEmpty()) {
-                return false;
-            }
-            pictures = attached.get();
-            try {
-                seen = pictures.isEmpty() || give(pictures);
-            } catch (IOException e) {
-                detach(pictures);
-                notKept(from, e);
-                return false;
-            }
-            try {
-                if (contextLost) {
-                    chats.timelines().append(id,
-                            new TimelineEntry.Note(NoteKind.CONTEXT_LOST, chats.clock().instant()));
-                    contextLost = false;
-                }
-                chats.timelines().append(id, new TimelineEntry.User(sent.text(), at, pictures.stream()
-                        .map(picture -> new TimelineEntry.Picture(picture.id(), picture.header().type(),
-                                picture.header().width(), picture.header().height())).toList(), !seen));
-            } catch (IOException e) {
-                detach(pictures);
-                if (!pictures.isEmpty() && seen) {
-                    dropGiven();
-                }
-                unwritten(e);
-                error(from, ErrorCode.TEXT_NOT_KEPT,
-                        "The text could not be kept in the chat and was not sent to the agent");
-                return false;
-            }
-            session = live;
-            current = new Answer(from, chats.clock().instant(), newDraft(), this::unwritten);
-            current.onImage(pictures(current)::add);
-            answer = current;
-            boolean archived = entry.isArchived();
-            // The first turn of a new chat is in its first summary already.
-            entry = (starting ? entry.withTurnAt(at) : entry.withTurnStartedAt(at)).withArchived(false);
-            turnStartedAt = entry.lastTurnAt();
-            starting = false;
-            stateChanged();
-            if (archived) {
-                LOG.log(Level.INFO, "Chat {0} is unarchived by a new text on {1}", LogText.safe(id),
-                        LogText.safe(from.device().name()));
-                tellAgentThePlace();
-            }
-            if (!seen) {
-                tellViewers(new ProtocolMessage.UserPicturesUnseen(id));
-            }
+        Begun begun = chats.startingTurn(this, archived -> begin(from, sent, shownMode, at, archived));
+        if (begun == null) {
+            return false;
         }
+        Answer current = begun.answer();
         try {
-            adapter.sendMessage(session, forAgent(sent.text(), pictures.size(), seen), turnMode,
-                    event -> report(current, event));
+            adapter.sendMessage(begun.session(), begun.text(), begun.modeId(), event -> report(current, event));
         } catch (RuntimeException e) {
             synchronized (this) {
                 if (answer == current && current.completedId == null) {
@@ -567,6 +515,74 @@ final class Chat {
     }
 
     /**
+     * Puts the text into the timeline and begins its answer; null, after an error, when the agent is not to get it. The
+     * chats of {@code archived}, this one among them if there are any, leave the archive by that.
+     */
+    private synchronized Begun begin(ChatClient from, Sent sent, String shownMode, Instant at, List<Chat> archived) {
+        // Since the checks before, the connection may have closed, or a revocation taken the trust back.
+        if (refuseDeleting(from) || from.gone() || live == null || refuseUntrusted(from)) {
+            return null;
+        }
+        if (!shownMode.equals(mode.id())) {
+            // Changed after the client sent the text: the owner has not seen the mode it would run in (SES-30).
+            error(from, ErrorCode.CHAT_MODE_CHANGED,
+                    "The mode of the chat has changed; check it and send the text again");
+            return null;
+        }
+        Optional<List<Attached>> attached = attach(from, sent.pictures());
+        if (attached.isEmpty()) {
+            return null;
+        }
+        List<Attached> pictures = attached.get();
+        boolean seen;
+        try {
+            seen = pictures.isEmpty() || give(pictures);
+        } catch (IOException e) {
+            detach(pictures);
+            notKept(from, e);
+            return null;
+        }
+        if (!archived.isEmpty() && !chats.saveMoved(archived, false)) {
+            takeBack(pictures, seen);
+            textNotKept(from);
+            return null;
+        }
+        try {
+            if (contextLost) {
+                chats.timelines().append(id,
+                        new TimelineEntry.Note(NoteKind.CONTEXT_LOST, chats.clock().instant()));
+                contextLost = false;
+            }
+            chats.timelines().append(id, new TimelineEntry.User(sent.text(), at, pictures.stream()
+                    .map(picture -> new TimelineEntry.Picture(picture.id(), picture.header().type(),
+                            picture.header().width(), picture.header().height())).toList(), !seen));
+        } catch (IOException e) {
+            takeBack(pictures, seen);
+            if (!archived.isEmpty()) {
+                chats.keepArchived(archived);
+            }
+            unwritten(e);
+            textNotKept(from);
+            return null;
+        }
+        Answer current = new Answer(from, chats.clock().instant(), newDraft(), this::unwritten);
+        current.onImage(pictures(current)::add);
+        answer = current;
+        // The first turn of a new chat is in its first summary already.
+        entry = (starting ? entry.withTurnAt(at) : entry.withTurnStartedAt(at)).withArchived(false);
+        turnStartedAt = entry.lastTurnAt();
+        starting = false;
+        stateChanged();
+        for (Chat chat : archived) {
+            chat.moved(false, "unarchived by a new text on " + from.device().name());
+        }
+        if (!seen) {
+            tellViewers(new ProtocolMessage.UserPicturesUnseen(id));
+        }
+        return new Begun(current, live, mode.id(), forAgent(sent.text(), pictures.size(), seen));
+    }
+
+    /**
      * Gives the adapter the pictures of the message that comes next ({@code PIC-19}) and says whether the agent gets them;
      * not when the adapter fails.
      */
@@ -583,8 +599,16 @@ final class Chat {
         }
     }
 
-    /** Has the adapter forget the pictures of a message that is not sent. */
-    private void dropGiven() {
+    private void textNotKept(ChatClient from) {
+        error(from, ErrorCode.TEXT_NOT_KEPT, "The text could not be kept in the chat and was not sent to the agent");
+    }
+
+    /** Takes the pictures of a message that is not sent out of the chat, and has the adapter forget those it took. */
+    private void takeBack(List<Attached> pictures, boolean given) {
+        detach(pictures);
+        if (pictures.isEmpty() || !given) {
+            return;
+        }
         try {
             adapter.givePictures(live, List.of());
         } catch (RuntimeException e) {
@@ -1183,23 +1207,50 @@ final class Chat {
         change(from, entry.withPinned(pinned), pinned ? "pinned" : "unpinned");
     }
 
-    /** Puts the chat into the archive or takes it out, in Crawdad and then with the agent ({@code SES-39}). */
-    synchronized void archive(ChatClient from, boolean archived) {
-        if (from.gone() || refuseDeleting(from) || archived == entry.isArchived()) {
-            return;
-        }
-        if (!archived) {
-            if (change(from, entry.withArchived(false), "unarchived")) {
-                tellAgentThePlace();
-            }
-            return;
-        }
+    // The archive: Chats moves a chat, together with those that go with it (SES-52)
+
+    synchronized boolean isArchived() {
+        return entry.isArchived();
+    }
+
+    /** Whether the chat is not to move into the archive or out of it; {@code from} hears why, if at all. */
+    synchronized boolean refusesMove(ChatClient from, boolean archived) {
+        return from.gone() || refuseDeleting(from) || archived == entry.isArchived();
+    }
+
+    /** Whether its group is to stay because this chat is being deleted; one that is gone keeps nobody back. */
+    synchronized boolean keepsGroup(ChatClient from) {
+        return !deleted && refuseDeleting(from);
+    }
+
+    /** Why the chat may not go into the archive now ({@code SES-39}); {@code asked} when it is the one asked for. */
+    synchronized Optional<Chats.Refusal> refusesArchive(boolean asked) {
         if (answer != null || starting || turning || inLine > 0) {
-            error(from, ErrorCode.CHAT_BUSY, "The chat has an answer under way");
-            return;
+            return Optional.of(new Chats.Refusal(ErrorCode.CHAT_BUSY,
+                    (asked ? "The chat" : "A chat of the group") + " has an answer under way", null));
         }
-        if (change(from, entry.withArchived(true).withPinned(false), "archived")) {
+        return Optional.empty();
+    }
+
+    /** Whether the chat changes its place when its group goes there. */
+    synchronized boolean movesTo(boolean archived) {
+        return !deleted && archived != entry.isArchived();
+    }
+
+    /** The entry of the chat in its new place. An archived chat is not pinned. */
+    synchronized SessionEntry entryIn(boolean archived) {
+        return entry.withArchived(archived).withPinned(!archived && entry.isPinned());
+    }
+
+    /** The registry has the new place: tells everyone, then the agent ({@code SES-40}); {@code what} is for the log. */
+    synchronized void moved(boolean archived, String what) {
+        entry = entryIn(archived);
+        LOG.log(Level.INFO, "Chat {0} is {1}", LogText.safe(id), LogText.safe(what));
+        tellSummary();
+        if (archived) {
             putAway();
+        } else {
+            tellAgentThePlace();
         }
     }
 
@@ -1223,7 +1274,7 @@ final class Chat {
         String externalId;
         boolean archived;
         synchronized (this) {
-            externalId = entry.externalId();
+            externalId = deleted ? null : entry.externalId();
             archived = entry.isArchived();
         }
         if (externalId != null) {

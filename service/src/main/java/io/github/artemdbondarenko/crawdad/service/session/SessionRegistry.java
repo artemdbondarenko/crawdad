@@ -85,19 +85,34 @@ public final class SessionRegistry {
 
     /** Adds a new chat; when it cannot be saved, there is none. */
     synchronized void add(SessionEntry entry) throws IOException {
-        List<SessionEntry> changed = new ArrayList<>(entries);
-        changed.add(entry);
-        save(changed);
+        add(entry, List.of());
+    }
+
+    /** Adds a new chat and changes others in the same write; when it cannot be saved, nothing has changed. */
+    synchronized void add(SessionEntry entry, List<SessionEntry> changed) throws IOException {
+        List<SessionEntry> all = new ArrayList<>(with(changed));
+        all.add(entry);
+        save(all);
     }
 
     /** Puts {@code entry} in the place of the one of the same chat; when it cannot be saved, the old one stays. */
     synchronized void replace(SessionEntry entry) throws IOException {
-        save(with(entry));
+        replaceAll(List.of(entry));
+    }
+
+    /** As {@link #replace}, for several chats in one write ({@code SES-52}). */
+    synchronized void replaceAll(List<SessionEntry> changed) throws IOException {
+        save(with(changed));
     }
 
     /** As {@link #replace}, but the change holds for this run also when it cannot be saved, which the log tells. */
     synchronized void keep(SessionEntry entry) {
-        keepAll(with(entry));
+        keepAll(List.of(entry));
+    }
+
+    /** As {@link #keep}, for several chats in one write. */
+    synchronized void keepAll(List<SessionEntry> changed) {
+        holdAll(with(changed));
     }
 
     /** Removes the chat, if it is here; when that cannot be saved, the chat stays. */
@@ -108,11 +123,13 @@ public final class SessionRegistry {
         }
     }
 
-    private List<SessionEntry> with(SessionEntry changed) {
-        return entries.stream().map(entry -> entry.sessionId().equals(changed.sessionId()) ? changed : entry).toList();
+    private List<SessionEntry> with(List<SessionEntry> changed) {
+        Map<String, SessionEntry> byId = new HashMap<>();
+        changed.forEach(entry -> byId.put(entry.sessionId(), entry));
+        return entries.stream().map(entry -> byId.getOrDefault(entry.sessionId(), entry)).toList();
     }
 
-    private void keepAll(List<SessionEntry> changed) {
+    private void holdAll(List<SessionEntry> changed) {
         entries = List.copyOf(changed);
         try {
             store.save(changed);
@@ -148,7 +165,7 @@ public final class SessionRegistry {
             }
         }
         if (count > 0) {
-            keepAll(changed);
+            holdAll(changed);
         }
         return new Reset(count, List.copyOf(safeNow));
     }

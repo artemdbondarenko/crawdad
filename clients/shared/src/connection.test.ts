@@ -2344,6 +2344,14 @@ describe("several chats", () => {
     expect(connection.chats.list.recordLeft).toBe("s2");
     expect(connection.conversation).toEqual(before);
 
+    // What is refused because the chat is being deleted does not end the deletion.
+    socket.receive(changed(of("s4")));
+    connection.deleteChat(of("s4"));
+    socket.receive(deleting("s4"));
+    expect(connection.chats.list.failure?.sessionId).toBe("s4");
+    socket.receive(deleted("s4", true));
+    expect(connection.chats.list.recordLeft).toBe("s4");
+
     socket.receive(changed(of("s3")));
     connection.pinChat("s3", true);
     expect(connection.chats.list).not.toHaveProperty("recordLeft");

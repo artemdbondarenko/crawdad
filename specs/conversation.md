@@ -1229,7 +1229,7 @@ in [Pictures in the chat](pictures.md#messages).
 | `chat_not_created` | the chat could not be written |
 | `fork_unavailable` | the agent could not fork the session of the main chat, or did not in time; no subchat was created ([`SES-48`](sessions.md)) |
 | `timeline_unreadable` | the timeline of the chat could not be read |
-| `text_not_kept` | the text could not be written to the timeline and was not sent to the agent |
+| `text_not_kept` | the text could not be written to the timeline, or its chat could not leave the archive, and it was not sent to the agent |
 | `picture_gone` | a picture of the message is not there for this device; the message was not sent to the agent |
 | `agent_not_released` | the agent has not let go of an answer that was stopped |
 | `agent_failed` | the agent could not answer |
