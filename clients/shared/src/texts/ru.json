@@ -58,19 +58,41 @@
   "app.settings.unreadable": "Не удалось прочитать файл настроек {file}: {error}",
   "app.start_again": "Когда исправите это, запустите Crawdad ещё раз.",
   "change.added": "Добавлено:",
+  "change.binary": "Двоичный файл",
+  "change.binary_size": {
+    "by": "count",
+    "one": "Двоичный файл, {count} байт",
+    "few": "Двоичный файл, {count} байта",
+    "many": "Двоичный файл, {count} байт"
+  },
+  "change.empty": "Файл пуст",
+  "change.gone": "Этот файл больше не отличается от последнего коммита",
+  "change.line_ends": "Отличаются только концы строк: LF и CRLF",
+  "change.link": "Это ссылка; показан путь, на который она ведёт",
+  "change.lossy": "Часть байтов этого файла не удалось прочитать",
+  "change.not_read": "Содержимое не прочитано: файл не открывается или изменений слишком много",
+  "change.reading": "Читаю файл…",
   "change.removed": "Убрано:",
   "change.same": "Без изменений:",
+  "change.same_content": "Содержимое файла не изменилось",
   "change.show_same": {
     "by": "lines",
     "one": "Показать {lines} строку без изменений",
     "few": "Показать {lines} строки без изменений",
     "many": "Показать {lines} строк без изменений"
   },
+  "change.too_large": "Файл слишком большой, чтобы его показать",
   "changes.closed_folders": {
     "by": "count",
     "one": "Git не смог открыть {count} папку.",
     "few": "Git не смог открыть {count} папки.",
     "many": "Git не смог открыть {count} папок."
+  },
+  "changes.count": {
+    "by": "count",
+    "one": "{count} изменённый файл",
+    "few": "{count} изменённых файла",
+    "many": "{count} изменённых файлов"
   },
   "changes.executable.added": "Теперь может запускаться как программа",
   "changes.executable.removed": "Больше не может запускаться как программа",
@@ -338,6 +360,19 @@
   "composer.send": "Отправить",
   "composer.stop": "Остановить",
   "column.changes": "Изменения",
+  "column.changes.count": {
+    "by": "count",
+    "one": "Изменения: {count} файл",
+    "few": "Изменения: {count} файла",
+    "many": "Изменения: {count} файлов"
+  },
+  "column.changes.count_recent": {
+    "by": "count",
+    "one": "Изменения: {count} файл. За последний час менялись правила git или репозиторий",
+    "few": "Изменения: {count} файла. За последний час менялись правила git или репозиторий",
+    "many": "Изменения: {count} файлов. За последний час менялись правила git или репозиторий"
+  },
+  "column.changes.recent": "Изменения: за последний час менялись правила git или репозиторий",
   "column.chat": "Чат",
   "column.chat.waiting": "Чат: ждёт вашего ответа",
   "column.chats": "Чаты",

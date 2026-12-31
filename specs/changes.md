@@ -375,5 +375,4 @@ Two codes of `error` ([Codes of errors](conversation.md#codes-of-errors)) belong
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `VIEW-1`, `VIEW-2`, `VIEW-4`, `VIEW-7`, `VIEW-8` | There is the widget `changes` with the tree of the files, for a UI package to place, but `default` does not place it. The code of a chosen file is not shown: there is no widget `change` and no `changes-button`. While the widget is in the page, the service is told that the owner sees the files, folded or not. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
-| `VIEW-6`, `VIEW-9` | The sign of recent changes and the number of changed files are not on the strip of the folded files. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
+| `VIEW-1`, `VIEW-6`, `VIEW-8` | There is no widget `changes-button`: in the narrow window of `default`, and in any layout without a column for `changes`, the panel cannot be opened over the conversation. A layout that places `changes` or `change` outside a column shows it at all times. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |

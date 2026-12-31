@@ -2,7 +2,7 @@
   "format": 1,
   "variants": [
     {
-      "media": "(min-width: 48rem)",
+      "media": "(min-width: 70rem)",
       "root": {
         "region": "app",
         "slots": [
@@ -39,6 +39,72 @@
                 ]
               }
             ]
+          },
+          {
+            "slot": "files",
+            "column": "changes",
+            "widgets": ["changes"]
+          },
+          {
+            "slot": "code",
+            "column": "file",
+            "folded": true,
+            "widgets": ["change"]
+          }
+        ]
+      }
+    },
+    {
+      "media": "(min-width: 48rem)",
+      "one_of": ["chats", "changes", "file"],
+      "root": {
+        "region": "app",
+        "slots": [
+          {
+            "slot": "side",
+            "column": "chats",
+            "folded": true,
+            "widgets": ["new-chat", "chat-list"]
+          },
+          {
+            "slot": "talk",
+            "column": "chat",
+            "regions": [
+              {
+                "region": "talk",
+                "slots": [
+                  {
+                    "slot": "head",
+                    "screens": {
+                      "pairing": ["title", "status"],
+                      "chat": ["chat-name", "status"]
+                    }
+                  },
+                  {
+                    "slot": "main",
+                    "screens": {
+                      "pairing": ["pairing"],
+                      "chat": ["pairing-request", "conversation"]
+                    }
+                  },
+                  {
+                    "slot": "foot",
+                    "widgets": ["composer", "mode"]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "slot": "files",
+            "column": "changes",
+            "widgets": ["changes"]
+          },
+          {
+            "slot": "code",
+            "column": "file",
+            "folded": true,
+            "widgets": ["change"]
           }
         ]
       }

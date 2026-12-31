@@ -31,18 +31,15 @@ const UNTRACKED: ChangedFileEntry = {
 };
 
 describe("the widget with the changed files", () => {
-  let sent: { type: string }[];
   let changes: ChangesRegistry;
   let widget: ChangesWidget;
   let revisions = 0;
 
   beforeEach(() => {
     defineWidgets(customElements);
-    // The widget of the test before leaves the page only now, and says so to its own registry.
-    const messages: { type: string }[] = [];
-    sent = messages;
-    changes = new ChangesRegistry((message) => messages.push(message));
+    changes = new ChangesRegistry();
     changes.connected();
+    changes.watch(true);
     widget = document.createElement("cd-changes") as ChangesWidget;
     // The rest of the page is nothing to this widget.
     const connection = { changes, conversation: {}, subscribe: () => () => {} };
@@ -91,13 +88,12 @@ describe("the widget with the changed files", () => {
     expect(widget.querySelector("[aria-selected=true]")?.textContent).toContain("app.ts");
   });
 
-  it("VIEW-2: the service hears whether the widget is on the page", () => {
+  it("PAGE-4: the widget shows what is new when it comes back to the page", () => {
     widget.remove();
     changes.told({ type: "changes.changed", ...READY, state: "no_git", revision: null });
     expect(said("changes-message")).toEqual([]);
     document.body.append(widget);
     expect(said("changes-message")).toHaveLength(1);
-    expect(sent).toEqual([true, false, true].map((open) => ({ type: "changes.watch", open })));
     count({ files: 1 }, [TRACKED]);
     expect(files()).toEqual(["app.ts"]);
     expect(widget.childElementCount).toBe(1);

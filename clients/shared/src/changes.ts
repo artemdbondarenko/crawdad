@@ -47,6 +47,8 @@ export interface Changes {
   /** The last revision that was read; the one of `status` follows as long as the owner can see it. */
   readonly listed?: ChangesListed;
   readonly chosen?: ChosenFile;
+  /** How many times the owner has chosen a file, the same one again too. */
+  readonly choices: number;
   /** The checkbox **Show files that are not in git** (`VIEW-9`). */
   readonly showsUntracked: boolean;
 }
@@ -79,6 +81,7 @@ export class ChangesRegistry {
   private status: ChangesStatus | undefined;
   private listed: ChangesListed | undefined;
   private chosen: ChosenFile | undefined;
+  private choices = 0;
   private showsUntracked = true;
   private list: { readonly status: ChangesStatus; readonly entries: Entry[] } | undefined;
   private reading:
@@ -101,6 +104,7 @@ export class ChangesRegistry {
       ...(this.status && { status: this.status }),
       ...(this.listed && { listed: this.listed }),
       ...(this.chosen && { chosen: this.chosen }),
+      choices: this.choices,
       showsUntracked: this.showsUntracked,
     };
   }
@@ -128,10 +132,13 @@ export class ChangesRegistry {
   /** The owner chooses a file by its `pathName`; nothing happens for one that is not listed. */
   choose(path: string): void {
     const file = this.find(path);
-    if (!file || path === this.chosen?.path) return;
-    this.chosen = { path, file };
-    this.reading = undefined;
-    this.readFile();
+    if (!file) return;
+    this.choices++;
+    if (path !== this.chosen?.path) {
+      this.chosen = { path, file };
+      this.reading = undefined;
+      this.readFile();
+    }
     this.changed();
   }
 

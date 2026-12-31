@@ -1,6 +1,8 @@
 import {
   appTitle,
+  changedCount,
   textsOf,
+  type Changes,
   type ChatList,
   type Conversation,
   type PairFetch,
@@ -132,7 +134,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
 
   const columns = new Columns(doc, texts, () => {
     guard.changed();
-    checkField();
+    checkSight();
   });
 
   const container = (key: "region" | "slot" | "screen", name: string): HTMLDivElement => {
@@ -166,14 +168,31 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     return element;
   };
 
-  // A widget that only moves is back in the page by now, so this is asked after the move (VOICE-9).
-  const checkField = (): void => {
-    const field = made.get("composer");
-    if (!field?.isConnected || field.closest("[hidden]")) dictation.drop();
+  const isInSight = (id: WidgetId): boolean => {
+    const element = made.get(id);
+    return element?.isConnected === true && !element.closest("[hidden]");
+  };
+  // A widget that only moves is back in the page by now, so this is asked after the move.
+  const checkSight = (): void => {
+    if (!isInSight("composer")) dictation.drop(); // VOICE-9
+    const seesChanges = isInSight("changes") || isInSight("change");
+    connection.changes.watch(seesChanges && doc.visibilityState !== "hidden"); // VIEW-2
   };
 
   const showWaiting = (): void => {
     columns.wait(waitingColumns(connection.conversation, connection.chats.list));
+  };
+
+  let choices = connection.changes.changes.choices;
+  const showChanges = (changes: Changes): void => {
+    columns.tell({
+      count: changedCount(changes),
+      recent: (changes.status?.recent ?? 0) > 0,
+      hasFile: changes.chosen !== undefined,
+    });
+    if (changes.choices === choices) return;
+    choices = changes.choices;
+    columns.open("file");
   };
 
   let current = -1;
@@ -189,11 +208,14 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     // Folded before it is in the page: a widget looks there for its place as soon as it is connected.
     columns.show(!pairingShown);
     root.replaceChildren(tree);
-    checkField();
+    checkSight();
   };
 
   showWaiting();
+  // Before the widgets: the code comes into a column that is unfolded already.
+  connection.changes.subscribe(showChanges);
   build();
+  doc.addEventListener("visibilitychange", checkSight);
   connection.chats.subscribe(showWaiting);
   for (const query of queries) query?.addEventListener("change", build);
   connection.subscribe((conversation) => {
@@ -204,7 +226,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     pairingShown = shown;
     showScreens();
     columns.show(!pairingShown);
-    checkField();
+    checkSight();
   });
 }
 

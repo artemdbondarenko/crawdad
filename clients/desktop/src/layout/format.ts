@@ -17,6 +17,7 @@ export const WIDGET_IDS = [
   "chat-name",
   "pairing-request",
   "changes",
+  "change",
 ] as const;
 
 export type WidgetId = (typeof WIDGET_IDS)[number];

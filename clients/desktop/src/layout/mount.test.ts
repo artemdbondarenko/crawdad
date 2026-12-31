@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChangesRegistry,
   ChatRegistry,
+  type ChangedFileEntry,
+  type ChangesStatus,
   type Conversation,
   type SessionSummary,
 } from "@crawdad/shared";
@@ -16,7 +18,8 @@ class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
-  readonly changes = new ChangesRegistry();
+  readonly asked: { type: string }[] = [];
+  readonly changes = new ChangesRegistry((message) => this.asked.push(message));
   conversation: Conversation = {
     visit: 0,
     state: "connected",
@@ -389,7 +392,7 @@ describe("mountPage", () => {
     expect(drop).toHaveBeenCalledOnce();
   });
 
-  it("UIPKG-9, LAYOUT-7: default has the chats and the chat as columns in a wide window, and none in a narrow one", () => {
+  it("UIPKG-9, LAYOUT-7: default has four columns in a wide window, one of three beside the chat in a medium one, and none in a narrow one", () => {
     const columns = (): (string | undefined)[] =>
       [...root.querySelectorAll<HTMLElement>("[data-column]")].map(
         (slot) => slot.dataset["column"],
@@ -398,8 +401,13 @@ describe("mountPage", () => {
     expect(root.querySelector("[data-column], [data-role^=column]")).toBeNull();
 
     media.set(WIDE, true);
-    expect(columns()).toEqual(["chats", "chat"]);
-    expect(root.querySelector("[data-folded]")).toBeNull();
+    const folded = (): (string | undefined)[] =>
+      [...root.querySelectorAll<HTMLElement>("[data-folded]")].map((one) => one.dataset["column"]);
+    expect(columns()).toEqual(["chats", "chat", "changes", "file"]);
+    expect(folded()).toEqual(["chats", "file"]);
+    media.set("(min-width: 70rem)", true);
+    expect(columns()).toEqual(["chats", "chat", "changes", "file"]);
+    expect(folded()).toEqual(["file"]);
     const inside = (column: string): (string | undefined)[] =>
       [...root.querySelectorAll<HTMLElement>(`[data-column=${column}] [data-widget]`)]
         .filter((widget) => !widget.closest("[hidden]"))
@@ -413,7 +421,9 @@ describe("mountPage", () => {
       "composer",
       "mode",
     ]);
+    expect(inside("changes")).toEqual(["changes"]);
     click("chats", "column-fold");
+    media.set("(min-width: 70rem)", false);
     media.set(WIDE, false);
     expect(columns()).toEqual([]);
     expect(one("cd-chat-list").closest("[hidden]")).toBeNull();
@@ -433,7 +443,7 @@ describe("mountPage", () => {
       replace(...nodes);
     };
     mount(BUILTIN_LAYOUT);
-    expect(strips).toEqual([true, true]);
+    expect(strips).toEqual([false, true, true, false]);
   });
 
   it("LAYOUT-9, UI-62: the archive stays unfolded in the list while the chats are folded", () => {
@@ -491,5 +501,138 @@ describe("mountPage", () => {
     document.title = "";
     mount({ format: 1, variants: [{ root: { region: "app", slots: [] } }] });
     expect(document.title).toBe("Crawdad (desktop)");
+  });
+});
+
+describe("the changes in the page of default", () => {
+  const WIDEST = "(min-width: 70rem)";
+  const file = (path: string, more: Partial<ChangedFileEntry> = {}): ChangedFileEntry => ({
+    ...{ kind: "file", path, file_id: path, change: "changed", content: "text", ...more },
+  });
+  const FILES = [file("src/app.ts"), file("notes.txt", { change: "new", untracked: true })];
+  let revision = 0;
+
+  /** The service has counted, and answers when it is asked for the list. */
+  const count = (entries: ChangedFileEntry[], more: Partial<ChangesStatus> = {}): void => {
+    const name = `r${++revision}`;
+    const status = {
+      ...{ revision: name, state: "ready" as const, files: entries.length },
+      untracked: entries.filter(({ untracked }) => untracked).length,
+      ...{ hidden_files: 0, hidden_folders: 0, closed_folders: 0, nested: 0, recent: 0 },
+      ...more,
+    };
+    connection.changes.told({ type: "changes.changed", ...status });
+    connection.changes.page({ type: "changes.page", revision: name, entries, next_cursor: null });
+  };
+  const answer = (path: string, ...added: string[]): void =>
+    connection.changes.filePage({
+      ...{ type: "changes.file.page", revision: `r${revision}`, file_id: path, next_cursor: null },
+      lines: added.map((text) => ({ change: "added", text })),
+    });
+  const open = (width: "wide" | "medium"): void => {
+    media.matchMedia(WIDE);
+    media.set(WIDE, true);
+    media.matchMedia(WIDEST);
+    media.set(WIDEST, width === "wide");
+    connection.changes.connected();
+    mount(BUILTIN_LAYOUT);
+  };
+  const part = (column: string, role: string): HTMLElement =>
+    one(`[data-column=${column}] > [data-role=${role}]`);
+  const unfolded = (): (string | undefined)[] =>
+    [...root.querySelectorAll<HTMLElement>("[data-column]:not([data-folded])")].map(
+      (slot) => slot.dataset["column"],
+    );
+  const press = (path: string): void => {
+    const names = [
+      ...root.querySelectorAll<HTMLElement>("[data-role=changes-file] [data-role=file-name]"),
+    ];
+    names.find((name) => path.endsWith(name.textContent))?.click();
+  };
+  const watched = (): unknown[] =>
+    connection.asked
+      .filter(({ type }) => type === "changes.watch")
+      .map((ask) => "open" in ask && ask.open);
+
+  it("S-CHG-1, VIEW-1, VIEW-2: the owner chooses a file while a message is half typed", () => {
+    open("wide");
+    const field = one("textarea") as HTMLTextAreaElement;
+    field.value = "half typed";
+    field.focus();
+    count([]);
+    expect(one("cd-changes [data-role=changes-message]").textContent).toBe(
+      "No changes since the last commit",
+    );
+    part("file", "column-strip").click();
+    expect(unfolded()).toEqual(["chats", "chat", "changes"]);
+
+    count(FILES);
+    expect(part("changes", "column-head").textContent).toContain("2");
+    press("src/app.ts");
+    expect(unfolded()).toEqual(["chats", "chat", "changes", "file"]);
+    field.focus();
+    answer("src/app.ts", "let a;");
+    expect(one("[data-role=change-code]").textContent).toContain("let a;");
+    count(FILES);
+    answer("src/app.ts", "let b;");
+    expect(one("[data-role=change-code]").textContent).toContain("let b;");
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("half typed");
+  });
+
+  it("S-CHG-2, S-CHG-8: the number follows the checkbox and the commit", () => {
+    open("wide");
+    count(FILES);
+    const badge = (): string => part("changes", "column-strip").textContent;
+    expect(badge()).toBe("2Changes");
+    one("[data-role=changes-untracked]").click();
+    expect(badge()).toBe("1Changes");
+    count([], { recent: 1 });
+    expect(badge()).toBe("!Changes");
+  });
+
+  it("UIPKG-9, VIEW-1: in a medium window the code takes the place of the files, a second press too", () => {
+    open("medium");
+    count(FILES);
+    expect(unfolded()).toEqual(["chat", "changes"]);
+    press("src/app.ts");
+    expect(unfolded()).toEqual(["chat", "file"]);
+    part("changes", "column-strip").click();
+    expect(unfolded()).toEqual(["chat", "changes"]);
+    press("src/app.ts");
+    expect(unfolded()).toEqual(["chat", "file"]);
+    media.set(WIDEST, true);
+    expect(unfolded()).toContain("file");
+    // Only a press unfolds it, not what comes later.
+    one("[data-column=file] [data-role=column-fold]").click();
+    count(FILES);
+    expect(unfolded()).not.toContain("file");
+  });
+
+  it("VIEW-2: the service hears whether the files or the code are in sight", () => {
+    open("wide");
+    const fold = (column: string): void =>
+      one(`[data-column=${column}] [data-role=column-fold]`).click();
+    expect(watched()).toEqual([true]);
+    count(FILES);
+    press("src/app.ts");
+    fold("changes");
+    fold("chats");
+    expect(watched()).toEqual([true]);
+    fold("file");
+    expect(watched()).toEqual([true, false]);
+    part("changes", "column-strip").click();
+    expect(watched()).toEqual([true, false, true]);
+
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(watched()).toEqual([true, false, true, false]);
+    seen.mockRestore();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(watched()).toHaveLength(5);
+    // The narrow window has no changes yet.
+    media.set(WIDEST, false);
+    media.set(WIDE, false);
+    expect(watched().at(-1)).toBe(false);
   });
 });

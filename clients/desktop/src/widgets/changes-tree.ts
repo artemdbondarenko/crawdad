@@ -1,8 +1,8 @@
 import { pathName, type ChangedFileEntry, type Texts } from "@crawdad/shared";
-import { nameLine, pathNodes, pathPieces } from "../file-path";
+import { nameLine, oldPathLine, pathPieces } from "../file-path";
 import { place } from "../place";
 import { changeMark, fileIcon, fileType } from "./file-icons";
-import { mark, phraseNodes } from "./marks";
+import { mark } from "./marks";
 
 /** Folders deeper than this are not nested any more: their files have the rest of the path in their names. */
 const MAX_DEPTH = 32;
@@ -181,18 +181,14 @@ export class ChangesTree {
 
   private drawFile(row: HTMLElement, { name, file }: TreeFile): void {
     const { doc, texts } = this;
-    const { escaped, old_path: old, executable } = file;
+    const { executable } = file;
     row.append(
       changeMark(doc, texts, file.change),
       fileIcon(doc, texts, fileType(file)),
       this.name(name),
     );
-    if (old !== undefined) {
-      const line = mark(doc, "old-path", "");
-      const path = pathNodes(doc, texts, pathName({ path: old, ...(escaped && { escaped }) }));
-      line.append(...phraseNodes(doc, texts.compose("changes.old_path", { path })));
-      row.append(line);
-    }
+    const old = oldPathLine(doc, texts, file);
+    if (old) row.append(old);
     if (executable)
       row.append(mark(doc, "changes-executable", texts.say(`changes.executable.${executable}`)));
   }

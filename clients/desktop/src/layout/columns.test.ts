@@ -34,7 +34,8 @@ const unfolded = (): ColumnId[] => ALL.filter((id) => !part(id, "column-body").h
 
 beforeEach(() => {
   changed = vi.fn<() => void>();
-  columns = new Columns(document, textsOf("en"), changed);
+  columns = new Columns(document, textsOf("en", "en-US"), changed);
+  columns.tell({ count: undefined, recent: false, hasFile: true });
 });
 
 describe("Columns", () => {
@@ -150,6 +151,74 @@ describe("Columns", () => {
     unfold("chats");
     variant([], ["chats", "changes", "file"]);
     expect(unfolded()).toEqual(["chats", "chat"]);
+  });
+
+  const strip = (id: ColumnId): HTMLElement => part(id, "column-strip");
+  const count = (id: ColumnId, at: string): HTMLElement =>
+    part(id, at).querySelector("[data-role=column-count]") as HTMLElement;
+
+  it("VIEW-1: the strip of the code does nothing until a file is chosen, also in the next variant", () => {
+    columns.tell({ count: 1, recent: false, hasFile: false });
+    variant(["file"]);
+    expect(strip("file").getAttribute("aria-disabled")).toBe("true");
+    unfold("file");
+    expect(unfolded()).toEqual(["chats", "chat", "changes"]);
+    expect(changed).not.toHaveBeenCalled();
+    columns.tell({ count: 1, recent: false, hasFile: true });
+    expect(strip("file").getAttribute("aria-disabled")).toBe("false");
+    unfold("file");
+    expect(unfolded()).toEqual(ALL);
+  });
+
+  it("VIEW-1: the number of changed files is at the title of the files and on their strip, nowhere else", () => {
+    variant([]);
+    columns.tell({ count: 1234, recent: false, hasFile: false });
+    for (const at of ["column-head", "column-strip"]) {
+      expect(count("changes", at).textContent).toBe("1,234");
+      expect(count("changes", at).getAttribute("aria-label")).toBe("1,234 changed files");
+      expect(ALL.filter((id) => !count(id, at).hidden)).toEqual(["changes"]);
+    }
+    expect(strip("changes").getAttribute("aria-label")).toBe("Changes: 1,234 files");
+    columns.tell({ count: undefined, recent: false, hasFile: false });
+    expect(count("changes", "column-head").hidden).toBe(true);
+    expect(strip("changes").hasAttribute("aria-label")).toBe(false);
+  });
+
+  it("VIEW-6: the strip of the files has the sign of recent changes, and says it in words", () => {
+    variant(["changes"]);
+    const sign = strip("changes").querySelector("[data-role=column-sign]") as HTMLElement;
+    const hour = "ules of git or the repository changed within the last hour";
+    expect(sign.hidden).toBe(true);
+    columns.tell({ count: undefined, recent: true, hasFile: false });
+    expect(sign.hidden).toBe(false);
+    expect(strip("changes").getAttribute("aria-label")).toBe(`Changes: r${hour}`);
+    columns.tell({ count: 1, recent: true, hasFile: false });
+    expect(strip("changes").getAttribute("aria-label")).toBe(`Changes: 1 file. R${hour}`);
+    expect(strip("changes").title).toBe(`Changes: 1 file. R${hour}`);
+    expect(strip("chat").querySelector<HTMLElement>("[data-role=column-sign]")?.hidden).toBe(true);
+  });
+
+  it("VIEW-1, VIEW-2: a column opened from another one leaves the focus, unless its place has folded", () => {
+    variant(["chats", "file"], ["chats", "changes", "file"]);
+    const field = part("chat", "column-body").querySelector("input") as HTMLElement;
+    field.focus();
+    columns.open("file");
+    expect(unfolded()).toEqual(["chat", "file"]);
+    expect(document.activeElement).toBe(field);
+
+    unfold("changes");
+    part("changes", "column-body").querySelector("input")?.focus();
+    columns.open("file");
+    expect(unfolded()).toEqual(["chat", "file"]);
+    expect(document.activeElement).toBe(foldButton("file"));
+    expect(changed).toHaveBeenCalledTimes(3);
+  });
+
+  it("VIEW-1: a column opened where there is none is unfolded in the variant that has it", () => {
+    columns.start();
+    columns.open("file");
+    variant(["file"]);
+    expect(unfolded()).toEqual(ALL);
   });
 
   it("LAYOUT-9: what a column holds stays as it is, scrolled to the same place", () => {

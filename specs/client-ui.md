@@ -313,6 +313,7 @@ Covers: `PAGE-3`.
   | `data-change` | a file in the tree; a line of code | `new`, `changed`, `deleted`, `renamed`; `same`, `added`, `removed` |
   | `data-role="file-icon"`, `data-file-type` | the icon of a file | `java`, `javascript`, `typescript`, `python`, `bash`, `json`, `yaml`, `diff`, `markdown`, `picture`, `settings`, `link`, `binary`, `other` |
   | `data-role="change-code"`, `"change-part"`, `"change-line"`, `data-line` | the code of a changed file ([`VIEW-4`](changes.md)), lines of it that are shown together, a line | the number of the line |
+  | `data-role="change-head"`, `"change-path"`, `"change-note"` | what is above the code: the whole path of the file, and what the code alone does not say | — |
   | `data-role="change-says"`, `"change-more"` | the words for a screen reader before added, removed and unchanged lines, the button that shows folded lines | — |
   | `data-role="change-mark"`, `"change-sign"`, `"old-path"`, `"changes-executable"` | the mark at the corner of the icon, the sign in it, the path before a rename, the line that the right to run changed | — |
   | `data-role="changes-hidden"`, `"changes-nested"`, `"recent-sign"`, `"recent-list"` | the line about what is not shown, the nested repositories in it, a `details`, the sign of recent changes, the list it opens ([`VIEW-6`](changes.md)) | — |
@@ -504,4 +505,4 @@ A variant with columns, as the one of `default` for a window of medium width; th
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `STYLE-4`, for the hooks of subchats (`main-chat` outside the list, `subchat-line`, the action `subchat`) | The client shows subchats only in the list. | #266 |
-| `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | `default` has the columns of the chats and of the chat, both unfolded at first. It has none for the files and the code: the widgets `change` and `changes-button` are not there, `default` does not place `changes`, and no strip carries a number. | #209 |
+| `PAGE-2`, `STYLE-4`, `UIPKG-9` | There is no widget `changes-button`, so `default` shows no changes in a window narrower than 48rem. | #209 |

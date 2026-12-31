@@ -1,6 +1,7 @@
 import type { HighlightedPiece, Texts } from "@crawdad/shared";
 import { pieceNode } from "./code-lines";
 import { examineCode, type CodePiece } from "./invisible";
+import { sameLines } from "./line-map";
 import { mark } from "./widgets/marks";
 
 /** A line of a changed file; the old and the new ones are in one text (`VIEW-4`). */
@@ -44,18 +45,23 @@ interface Stretch {
   readonly folded: boolean;
 }
 
+type LinePieces = readonly HighlightedPiece[] | undefined;
+
+/** What a view takes over from the one before it, by the number of the line in the new one. */
+interface Kept {
+  readonly unfolded: ReadonlySet<number>;
+  readonly colours: readonly LinePieces[];
+}
+
 /**
  * The code of a changed file (`VIEW-4`): its lines as plain elements, with the numbers and the signs drawn by the CSS,
  * so that nobody copies them. Long code comes in parts, and so do its colours, whenever they are there.
  */
 export class ChangedCode {
   readonly element: HTMLElement;
-  private readonly code: HTMLElement;
-  private lines: readonly NumberedLine[] = [];
-  private colours: LineColours = {};
-  /** The lines that are on the page as a whole. */
-  private shown = new Map<number, HTMLElement>();
-  private work: Work[] = [];
+  private view: CodeView | undefined;
+  /** Another content of the same file; it takes the place of `view` once it is whole. */
+  private next: CodeView | undefined;
   private isPlanned = false;
 
   constructor(
@@ -66,12 +72,126 @@ export class ChangedCode {
   ) {
     this.element = doc.createElement("pre");
     this.element.dataset["role"] = "change-code";
-    this.code = doc.createElement("code");
-    this.element.append(this.code);
+    // It scrolls, also from the keyboard.
+    this.element.tabIndex = 0;
   }
 
-  /** Shows the lines of another file, or of another content of it; the first part at once. */
+  /** Shows the lines of another file from their beginning; the first part at once. */
   show(lines: readonly ChangedLine[]): void {
+    this.view = this.viewOf(lines);
+    this.next = undefined;
+    this.element.replaceChildren(this.view.element);
+    this.element.scrollTop = 0;
+    this.go();
+  }
+
+  /**
+   * Shows another content of the same file: the parts the owner unfolded stay, and so does the place of reading
+   * (`VIEW-7`). Returns false when it is the content that is shown.
+   */
+  update(lines: readonly ChangedLine[]): boolean {
+    const { view } = this;
+    if (!view) {
+      this.show(lines);
+      return true;
+    }
+    if (isSameContent((this.next ?? view).lines, lines)) return false;
+    const text = (line: ChangedLine): string => line.text;
+    const places = sameLines(view.lines.map(text), lines.map(text));
+    const unfolded = new Set<number>();
+    const colours: LinePieces[] = [];
+    for (const [line, place] of places.entries()) {
+      if (place === undefined) continue;
+      if (view.unfolded.has(line)) unfolded.add(place);
+      colours[place] = view.colours[line];
+    }
+    const next = this.viewOf(lines, { unfolded, colours });
+    next.work.push(() => {
+      this.replace(view, next, places);
+      return true;
+    });
+    this.next = next;
+    this.go();
+    return true;
+  }
+
+  /** Gives the lines that came last their colours. */
+  colour(colours: LineColours): void {
+    (this.next ?? this.view)?.colour(colours);
+    this.go();
+  }
+
+  private viewOf(lines: readonly ChangedLine[], kept?: Kept): CodeView {
+    return new CodeView(this.doc, this.texts, lines, () => this.go(), kept);
+  }
+
+  /** Puts `next` in the place of `view` so that the first line in sight stays where it is on the screen. */
+  private replace(view: CodeView, next: CodeView, places: readonly (number | undefined)[]): void {
+    const { element } = this;
+    const { scrollTop } = element;
+    const top = element.getBoundingClientRect().top;
+    const before = view.linesInOrder();
+    const first = before.findIndex(([, line]) => line.getBoundingClientRect().bottom > top);
+    let kept: { line: HTMLElement; top: number } | undefined;
+    // The nearest line that is still there, the one below before the one above.
+    for (let away = 0; first >= 0 && !kept && away < before.length; away++) {
+      for (const at of [first + away, first - away]) {
+        const [index, old] = before[at] ?? [];
+        const place = index === undefined ? undefined : places[index];
+        const line = place === undefined ? undefined : next.shown.get(place);
+        if (!old || !line) continue;
+        kept = { line, top: old.getBoundingClientRect().top };
+        break;
+      }
+    }
+
+    const hadFocus = view.element.contains(this.doc.activeElement);
+    this.view = next;
+    this.next = undefined;
+    element.replaceChildren(next.element);
+    element.scrollTop = scrollTop;
+    if (kept) element.scrollTop += kept.line.getBoundingClientRect().top - kept.top;
+    if (hadFocus) element.focus({ preventScroll: true });
+  }
+
+  /** Does one part now and the others later. */
+  private go(): void {
+    const room = { left: PART };
+    // The one on the page first: the owner may have unfolded something in it.
+    for (const view of [this.view, this.next]) {
+      while (room.left > 0 && view?.work[0]?.(room)) view.work.shift();
+    }
+    this.plan();
+  }
+
+  private plan(): void {
+    if (this.isPlanned || !(this.view?.work.length || this.next?.work.length)) return;
+    this.isPlanned = true;
+    this.later(() => {
+      this.isPlanned = false;
+      this.go();
+    });
+  }
+}
+
+/** One content of a file; what is left of drawing it is in `work`. */
+class CodeView {
+  readonly element: HTMLElement;
+  readonly lines: readonly NumberedLine[];
+  /** The lines that are drawn as a whole. */
+  readonly shown = new Map<number, HTMLElement>();
+  /** The lines of the parts that the owner unfolded. */
+  readonly unfolded: Set<number>;
+  readonly work: Work[];
+  colours: readonly LinePieces[];
+
+  constructor(
+    private readonly doc: Document,
+    private readonly texts: Texts,
+    lines: readonly ChangedLine[],
+    private readonly go: () => void,
+    kept: Kept = { unfolded: new Set(), colours: [] },
+  ) {
     let now = 0;
     let before = 0;
     this.lines = lines.map(({ change, text }) => {
@@ -79,54 +199,56 @@ export class ChangedCode {
       if (change !== "removed") now++;
       return { change, text, number: change === "removed" ? before : now };
     });
-    this.colours = {};
-    this.shown = new Map();
-    this.code.replaceChildren();
+    this.colours = kept.colours;
+    this.unfolded = new Set(kept.unfolded);
+    this.element = doc.createElement("code");
     this.work = stretches(lines).map((stretch) => {
       const part = this.doc.createElement("span");
       part.dataset["role"] = "change-part";
-      this.code.append(part);
-      return stretch.folded ? this.fold(part, stretch) : this.put(part, stretch);
+      this.element.append(part);
+      if (!stretch.folded) return this.put(part, stretch);
+      if (!this.isUnfolded(stretch)) return this.fold(part, stretch);
+      this.unfold(stretch);
+      return this.put(part, stretch);
     });
-    this.go();
   }
 
-  /** Gives the lines that `show` got their colours. */
-  colour(colours: LineColours): void {
-    this.colours = colours;
-    // A line that comes later has them from the start.
+  /** The lines that are drawn, from the top. */
+  linesInOrder(): readonly (readonly [number, HTMLElement])[] {
+    return [...this.shown].sort(([a], [b]) => a - b);
+  }
+
+  /** A line that comes later has its colours from the start. */
+  colour({ now, before }: LineColours): void {
+    const old = this.colours;
+    this.colours = this.lines.map(
+      ({ change, number }) => (change === "removed" ? before : now)?.[number - 1],
+    );
     const lines = [...this.shown];
     let next = 0;
     this.work.push((room) => {
       while (room.left > 0) {
         const [index, element] = lines[next++] ?? [];
         if (index === undefined || !element) return true;
-        const pieces = this.pieces(index);
         room.left -= LINE;
+        if (isSameColour(old[index], this.colours[index])) continue;
+        const pieces = this.pieces(index);
         // A line of so many pieces came in parts, and is not worth doing again.
-        if (pieces.length > PART || !pieces.some((piece) => "token" in piece)) continue;
+        if (pieces.length > PART) continue;
         room.left -= pieces.length;
         element.replaceChildren(...this.said(index), ...this.nodes(pieces), "\n");
       }
       return false;
     });
-    this.go();
   }
 
-  /** Does one part now and the others later. */
-  private go(): void {
-    const room = { left: PART };
-    while (room.left > 0 && this.work[0]?.(room)) this.work.shift();
-    this.plan();
+  private isUnfolded({ from, to }: Stretch): boolean {
+    for (let line = from; line < to; line++) if (this.unfolded.has(line)) return true;
+    return false;
   }
 
-  private plan(): void {
-    if (this.isPlanned || this.work.length === 0) return;
-    this.isPlanned = true;
-    this.later(() => {
-      this.isPlanned = false;
-      this.go();
-    });
+  private unfold({ from, to }: Stretch): void {
+    for (let line = from; line < to; line++) this.unfolded.add(line);
   }
 
   private fold(part: HTMLElement, stretch: Stretch): Work {
@@ -137,6 +259,7 @@ export class ChangedCode {
       more.textContent = this.texts.say("change.show_same", { lines: stretch.to - stretch.from });
       more.addEventListener("click", () => {
         more.remove();
+        this.unfold(stretch);
         // The first lines come with the press, before anything that waits.
         this.work.unshift(this.put(part, stretch));
         this.go();
@@ -185,11 +308,7 @@ export class ChangedCode {
   }
 
   private pieces(index: number): readonly CodePiece[] {
-    const line = this.lines[index];
-    if (!line) return [];
-    const { now, before } = this.colours;
-    const colours = (line.change === "removed" ? before : now)?.[line.number - 1];
-    return examineCode(line.text, colours).pieces;
+    return examineCode(this.lines[index]?.text ?? "", this.colours[index]).pieces;
   }
 
   private nodes(pieces: readonly CodePiece[]): Node[] {
@@ -203,6 +322,19 @@ export class ChangedCode {
     if (!change || change === before) return [];
     return [mark(this.doc, "change-says", this.texts.say(`change.${change}`))];
   }
+}
+
+function isSameContent(one: readonly ChangedLine[], other: readonly ChangedLine[]): boolean {
+  return (
+    one.length === other.length &&
+    one.every(({ change, text }, at) => change === other[at]?.change && text === other[at].text)
+  );
+}
+
+function isSameColour(one: LinePieces = [], other: LinePieces = []): boolean {
+  const kinds = (pieces: readonly HighlightedPiece[]): string =>
+    pieces.some(({ kind }) => kind) ? JSON.stringify(pieces) : "";
+  return kinds(one) === kinds(other);
 }
 
 /** The lines in the stretches that are shown and folded, in their order. */
