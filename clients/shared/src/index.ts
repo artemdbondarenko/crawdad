@@ -9,6 +9,7 @@ export type {
   ApprovalAnswer,
   ApprovalOption,
   ChangedFileEntry,
+  ChangesFilePage,
   ChangesEntry,
   NestedEntry,
   RecentEntry,

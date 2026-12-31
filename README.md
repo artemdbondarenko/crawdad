@@ -174,8 +174,29 @@ The rules are in [Voice input](specs/voice-input.md).
 In the default chat, your messages appear on the right. A vertical line marks a quote within a reply.
 Only notices and errors carry a label.
 
-In a window at least 768 pixels wide, the button with an arrow folds the list of chats or the chat into a strip at
-the side, and a click on the strip unfolds it. An orange sign on a strip says that a chat waits for your answer.
+In a window at least 768 pixels wide, the page has columns: the list of chats, the chat, the changed files and the
+code of one of them. The button with an arrow folds a column into a strip at the side, and a click on the strip unfolds
+it. In a window narrower than 1120 pixels, one of the other three is unfolded beside the chat at a time. An orange sign
+on a strip says that a chat waits for your answer.
+
+### What has changed in the folder
+
+The column **Changes** shows the files in the working folder that differ from the last commit of git, whoever changed
+them, and follows the agent as it works. Choose a file to see its code beside the chat, with the added and the removed
+lines marked. After a commit the list is empty.
+
+- The panel only shows. It changes neither the files nor the repository.
+- Files that the rules of git hide, such as an `.env` listed in `.gitignore`, are not shown; under the list you see how
+  many there are. Every other file is shown as it is, also one with a secret in it, and to every paired device.
+- A yellow sign says that rules of git, or the repository itself, changed within the last hour. Select it to see which:
+  the agent can hide a file from you with such a rule.
+- The panel needs git on the computer of the service and a folder you trust. It does not work in your home folder.
+- A window narrower than 768 pixels, such as that of a phone, does not show the changes yet
+  ([issue 209](https://github.com/artemdbondarenko/crawdad/issues/209)).
+
+The rules are in [Changes in the working folder](specs/changes.md).
+
+### Where the chats are kept
 
 Crawdad keeps every chat with the agent on the computer where its service runs. The list of chats, and
 each chat as you saw it, outlive a reload of the page, a restart of the service and a reboot. The agent

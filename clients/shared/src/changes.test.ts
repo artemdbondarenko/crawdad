@@ -297,6 +297,16 @@ describe("the changes in the working folder", () => {
     expect(service.take()).toEqual([]);
   });
 
+  it("VIEW-1: counts every choice of a file that is listed, the same one again too, and reads it once", () => {
+    const service = watching();
+    expect(service.now.choices).toBe(0);
+    service.registry.choose("a");
+    service.registry.choose("a");
+    service.registry.choose("nowhere");
+    expect(service.now.choices).toBe(2);
+    expect(service.take()).toEqual([lines("r1", "0")]);
+  });
+
   it("VIEW-1, VIEW-9: the number is that of the files the owner wants to see", () => {
     const service = new Service();
     expect(changedCount(service.now)).toBeUndefined();

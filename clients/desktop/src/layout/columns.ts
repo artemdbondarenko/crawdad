@@ -15,6 +15,16 @@ const WAITING: Partial<Record<ColumnId, "column.chats.waiting" | "column.chat.wa
   chat: "column.chat.waiting",
 };
 
+/** What the columns of the files and of the code say of the changes (`VIEW-1`, `VIEW-6`). */
+export interface ColumnChanges {
+  /** The number of changed files; undefined while none is shown. */
+  readonly count: number | undefined;
+  /** Rules of git or the repository changed a short while ago. */
+  readonly recent: boolean;
+  /** Until a file is chosen there is no code to unfold. */
+  readonly hasFile: boolean;
+}
+
 /** The columns that fold to the left; the others fold to the right. */
 const TO_THE_LEFT: ReadonlySet<ColumnId> = new Set<ColumnId>(["chats", "chat"]);
 
@@ -28,6 +38,8 @@ interface Column {
   /** What the strip says, and the sign before it. */
   readonly words: HTMLElement;
   readonly sign: HTMLElement;
+  /** The number of changed files, at the title and on the strip. */
+  readonly counts: readonly HTMLElement[];
   folded: boolean;
   /** How far everything in the column was scrolled when it was hidden: a browser may forget that. */
   scrolled: ReadonlyMap<Element, number>;
@@ -43,6 +55,7 @@ export class Columns {
   private columns: Column[] = [];
   private oneOf: readonly ColumnId[] = [];
   private waiting: ReadonlySet<ColumnId> = new Set();
+  private changes: ColumnChanges = { count: undefined, recent: false, hasFile: false };
 
   /** `changed` is called after the owner folded or unfolded a column. */
   constructor(
@@ -80,20 +93,21 @@ export class Columns {
     const sign = this.part("span", "column-sign");
     sign.ariaHidden = "true";
     const words = this.part("span", "column-words");
-    strip.append(pictureOf(this.doc, left ? "foldRight" : "foldLeft"), sign, words);
-    head.append(name, fold);
+    const counts = [this.part("span", "column-count"), this.part("span", "column-count")] as const;
+    strip.append(pictureOf(this.doc, left ? "foldRight" : "foldLeft"), sign, counts[1], words);
+    head.append(name, counts[0], fold);
     slot.dataset["column"] = id;
     slot.append(head, body, strip);
 
     const choice = this.choices.get(id);
     const folded = choice ? choice === "folded" : foldedAtFirst;
     const column = {
-      ...{ id, slot, head, fold, body, strip, words, sign },
+      ...{ id, slot, head, fold, body, strip, words, sign, counts },
       folded,
       scrolled: new Map(),
     };
     this.columns.push(column);
-    this.drawSign(column);
+    this.drawStrip(column);
     fold.addEventListener("click", () => this.fold(column));
     strip.addEventListener("click", () => this.unfold(column));
     return body;
@@ -108,34 +122,78 @@ export class Columns {
   /** Marks the strips of the columns in which something waits for the owner (`LAYOUT-10`). */
   wait(waiting: ReadonlySet<ColumnId>): void {
     this.waiting = waiting;
-    for (const column of this.columns) this.drawSign(column);
+    for (const column of this.columns) this.drawStrip(column);
   }
 
-  private drawSign({ id, words, sign }: Column): void {
+  /** Shows what there is to say of the changes. */
+  tell(changes: ColumnChanges): void {
+    this.changes = changes;
+    for (const column of this.columns) this.drawStrip(column);
+  }
+
+  /**
+   * Unfolds a column because of what the owner did in another one, also in a variant that comes later. The focus stays
+   * where it is, unless that column has folded for this one (`LAYOUT-8`).
+   */
+  open(id: ColumnId): void {
+    const column = this.columns.find((one) => one.id === id);
+    if (column) column.folded = false;
+    const focused = this.doc.activeElement;
+    this.choose(id, "unfolded");
+    if (column && focused?.closest("[hidden]")) column.fold.focus({ preventScroll: true });
+  }
+
+  private drawStrip({ id, words, sign, counts, strip }: Column): void {
+    const { count, recent, hasFile } = this.changes;
     const waiting = this.waiting.has(id) ? WAITING[id] : undefined;
-    sign.hidden = waiting === undefined;
-    sign.textContent = waiting ? "!" : "";
+    const hasSign = waiting !== undefined || (id === "changes" && recent);
+    sign.hidden = !hasSign;
+    sign.textContent = hasSign ? "!" : "";
     const said = this.texts.say(waiting ?? TITLES[id]);
     if (words.textContent !== said) words.textContent = said;
+
+    for (const badge of counts) {
+      badge.hidden = id !== "changes" || count === undefined;
+      badge.textContent = badge.hidden ? "" : this.texts.number(count ?? 0);
+      badge.role = "img";
+      badge.ariaLabel = badge.hidden
+        ? null
+        : this.texts.say("changes.count", { count: count ?? 0 });
+    }
+    if (id === "changes") {
+      const more = this.saidOfChanges();
+      strip.ariaLabel = more ?? null;
+      strip.title = more ?? "";
+    }
+    strip.ariaDisabled = String(id === "file" && !hasFile);
+  }
+
+  private saidOfChanges(): string | undefined {
+    const { count, recent } = this.changes;
+    if (count === undefined) return recent ? this.texts.say("column.changes.recent") : undefined;
+    return this.texts.say(recent ? "column.changes.count_recent" : "column.changes.count", {
+      count,
+    });
   }
 
   private fold(column: Column): void {
     if (this.isLast(column)) return;
     column.folded = true;
-    this.choose(column, "folded");
+    this.choose(column.id, "folded");
     column.strip.focus({ preventScroll: true });
   }
 
   private unfold(column: Column): void {
+    if (column.strip.ariaDisabled === "true") return;
     column.folded = false;
-    this.choose(column, "unfolded");
+    this.choose(column.id, "unfolded");
     column.fold.focus({ preventScroll: true });
   }
 
-  private choose(column: Column, choice: "folded" | "unfolded"): void {
+  private choose(id: ColumnId, choice: "folded" | "unfolded"): void {
     // Set anew, it becomes the latest one.
-    this.choices.delete(column.id);
-    this.choices.set(column.id, choice);
+    this.choices.delete(id);
+    this.choices.set(id, choice);
     this.show(true);
     this.changed();
   }

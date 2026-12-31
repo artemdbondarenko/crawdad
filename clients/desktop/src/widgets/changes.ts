@@ -31,12 +31,7 @@ export class ChangesWidget extends Widget {
     const changes = this.context?.connection.changes;
     if (!changes || this.stop) return;
     this.draw(changes.changes);
-    const unsubscribe = changes.subscribe((now) => this.draw(now));
-    changes.watch(true);
-    this.stop = () => {
-      unsubscribe();
-      changes.watch(false);
-    };
+    this.stop = changes.subscribe((now) => this.draw(now));
   }
 
   override disconnectedCallback(): void {

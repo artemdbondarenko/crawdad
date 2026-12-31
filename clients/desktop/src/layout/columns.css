@@ -36,7 +36,25 @@
   writing-mode: vertical-rl;
 }
 
-/* Something in the folded column waits for the owner (LAYOUT-10). */
+/* There is no code until a file is chosen (VIEW-1). */
+[data-role="column-strip"][aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The number of changed files (VIEW-1). */
+[data-role="column-count"] {
+  writing-mode: horizontal-tb;
+  min-width: 1lh;
+  border-radius: calc(var(--cd-radius) * 2);
+  padding: 0 calc(var(--cd-space) / 2);
+  background: var(--cd-color-accent);
+  color: var(--cd-color-bg);
+  font-size: calc(var(--cd-font-size) * 0.85);
+  text-align: center;
+}
+
+/* Something in the folded column waits for the owner (LAYOUT-10), or rules of git changed (VIEW-6). */
 [data-role="column-sign"] {
   writing-mode: horizontal-tb;
   min-width: 1lh;
@@ -45,4 +63,8 @@
   color: var(--cd-color-bg);
   font-weight: bold;
   text-align: center;
+}
+
+[data-column="changes"] > [data-role="column-strip"] > [data-role="column-sign"] {
+  background: var(--cd-color-notice);
 }

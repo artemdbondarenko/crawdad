@@ -1,9 +1,9 @@
 /*
- * The layout of default, that of a usual desktop chat. In a wide window two columns stand side by side, and each folds
- * into a strip: New chat with the list of chats, and the chat. The chat has its title with the state of the connection,
- * the conversation, and the message field with the mode under it at the bottom. In a narrow window the list is above
- * the conversation and limited in height. The list and the conversation scroll on their own, so everything else is
- * always in sight. No @layer here (STYLE-2).
+ * The layout of default, that of a usual desktop chat. In a wide window columns stand side by side, and each folds into
+ * a strip: New chat with the list of chats, the chat, the changed files and the code of one. The chat has its title with
+ * the state of the connection, the conversation, and the message field with the mode under it at the bottom. In a narrow
+ * window the list is above the conversation and limited in height. The list and the conversation scroll on their own, so
+ * everything else is always in sight. No @layer here (STYLE-2).
  */
 [data-region="app"] {
   height: 100vh;
@@ -191,6 +191,7 @@
   [data-slot="talk"] {
     position: relative;
     flex: 1;
+    border-right: var(--cd-border-width) solid var(--cd-color-border);
   }
 
   [data-region="talk"] {
@@ -215,6 +216,33 @@
     padding-inline-end: calc(var(--cd-space) * 2 + 2lh);
   }
 
+  [data-slot="files"] {
+    flex: 0 0 17rem;
+    border-right: var(--cd-border-width) solid var(--cd-color-border);
+  }
+
+  [data-slot="code"] {
+    flex: 1.25;
+  }
+
+  /* They fold to the right, and the button is on the side of the chat. */
+  :is([data-slot="files"], [data-slot="code"]) > [data-role="column-head"] {
+    border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  }
+
+  :is([data-slot="files"], [data-slot="code"]) [data-role="column-fold"] {
+    order: -1;
+  }
+
+  :is([data-slot="files"], [data-slot="code"]) [data-role="column-title"] {
+    margin-inline-end: auto;
+  }
+
+  :is([data-slot="files"], [data-slot="code"]) [data-widget] {
+    display: block;
+    height: 100%;
+  }
+
   /* A strip is as wide as it needs, and what is beside it takes the room. */
   [data-column][data-folded] {
     flex: none;
@@ -225,7 +253,14 @@
     border-right: 0;
   }
 
-  [data-slot="side"]:not([data-folded]):has(+ [data-folded]) {
+  /* Without the chat and the code the files take the room, and without the files the chats. */
+  [data-slot="talk"][data-folded]:has(~ [data-slot="code"][data-folded])
+    ~ [data-slot="files"]:not([data-folded]),
+  [data-slot="side"]:not([data-folded]):has(
+      ~ [data-slot="talk"][data-folded]
+        ~ [data-slot="files"][data-folded]
+        ~ [data-slot="code"][data-folded]
+    ) {
     flex: 1;
   }
 }

@@ -1,0 +1,47 @@
+/*
+ * The code of a changed file (VIEW-4). The path stays above the code, which scrolls when the layout gives the widget a
+ * height. Every colour and spacing comes from a token of base (STYLE-3).
+ */
+[data-widget="change"] {
+  min-height: 0;
+}
+
+[data-role="change"] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+[data-role="change-head"] {
+  flex: none;
+  max-height: 50%;
+  overflow: auto;
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+}
+
+/* The spaces in a path are all shown, and it does not turn the text after it around (VIEW-5). */
+[data-role="change-path"] {
+  display: block;
+  font-family: var(--cd-font-mono);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  white-space: pre-wrap;
+}
+
+[data-role="change-note"] {
+  display: block;
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.8);
+}
+
+[data-role="change"] > [data-role="changes-message"] {
+  margin: 0;
+  padding: var(--cd-space);
+}
+
+[data-role="change"] > [data-role="change-code"] {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

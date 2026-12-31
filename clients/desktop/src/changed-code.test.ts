@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { textsOf } from "@crawdad/shared";
 import { ChangedCode, type ChangedLine } from "./changed-code";
 
@@ -151,5 +151,167 @@ describe("ChangedCode", () => {
     expect(all("change-says").map((words) => words.textContent)).toEqual(["Removed:", "Added:"]);
     all("change-more")[0]?.click();
     expect(tokens().slice(0, 2)).toEqual(["0", "1"]);
+  });
+});
+
+describe("ChangedCode with another content of the same file", () => {
+  const ROW = 20;
+  const texts = (from: number, to: number, sign = "+"): string[] =>
+    Array.from({ length: to - from }, (_, i) => `${sign}line ${from + i}`);
+
+  // jsdom lays nothing out: here every line and every button is one row.
+  beforeEach(() => {
+    let drawn: Element | null = null;
+    let places = new Map<Element, number>();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      // Counted once for a content: long code asks for every line.
+      if (drawn !== code.element.firstElementChild || !places.has(this)) {
+        drawn = code.element.firstElementChild;
+        const rows = code.element.querySelectorAll("[data-line], button");
+        places = new Map([...rows].map((row, at) => [row, at]));
+        places.set(code.element, 0);
+      }
+      const top =
+        this === code.element ? 0 : (places.get(this) ?? -1) * ROW - code.element.scrollTop;
+      return { top, bottom: top + ROW } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The first line in sight and where it is. */
+  const inSight = (): string => {
+    const line = all("change-line").find((one) => one.getBoundingClientRect().bottom > 0);
+    const words = line?.lastChild?.previousSibling?.textContent ?? "";
+    return `${words} at ${line?.getBoundingClientRect().top}`;
+  };
+
+  it("S-CHG-5, VIEW-7: the line the owner reads stays where it is when lines come above", () => {
+    code.show(lines(...texts(0, 100)));
+    code.element.scrollTop = 1_005;
+    expect(inSight()).toBe("line 50 at -5");
+    expect(code.update(lines(...texts(200, 220), ...texts(0, 100)))).toBe(true);
+    expect(inSight()).toBe("line 50 at -5");
+    code.update(lines(...texts(30, 100), ...texts(300, 340)));
+    expect(inSight()).toBe("line 50 at -5");
+  });
+
+  it("VIEW-7: when that line is gone, the nearest one that is still there keeps its place", () => {
+    code.show(lines(...texts(0, 100)));
+    code.element.scrollTop = 1_000;
+    code.update(lines(...texts(200, 210), ...texts(0, 49), ...texts(53, 100)));
+    // Line 48 was the nearest, two rows above the first one in sight.
+    expect(inSight()).toBe("line 54 at 0");
+    expect(code.element.scrollTop).toBe(60 * ROW);
+  });
+
+  it("VIEW-7: of two lines as near, the one below keeps its place", () => {
+    code.show(lines(...texts(0, 100)));
+    code.element.scrollTop = 1_000;
+    code.update(lines(...texts(0, 49), ...texts(200, 210), ...texts(52, 100)));
+    expect(all("change-line")[59]?.textContent).toBe("line 52\n");
+    expect(code.element.scrollTop).toBe(57 * ROW);
+  });
+
+  it("VIEW-7: a content with nothing of the one before starts where it was scrolled to", () => {
+    code.show(lines(...texts(0, 100)));
+    code.element.scrollTop = 400;
+    code.update(lines(...texts(200, 300)));
+    expect(code.element.scrollTop).toBe(400);
+  });
+
+  it("VIEW-7: the parts the owner unfolded stay unfolded, the others stay folded", () => {
+    const [first, second] = [texts(0, 30, " "), texts(50, 80, " ")];
+    code.show(lines(...first, "+x", ...second));
+    all("change-more")[1]?.click();
+    code.update(lines(...first, "+x", "+y", ...second));
+    expect(all("change-more").map((more) => more.textContent)).toEqual(["Show 27 unchanged lines"]);
+    // Also in the content after that one.
+    code.update(lines("+w", ...first, "+x", ...second));
+    expect(all("change-more")).toHaveLength(1);
+    expect(shown().at(-1)).toBe("same 62");
+  });
+
+  it("VIEW-7: the same content again touches nothing", () => {
+    code.show(lines(...texts(0, 3)));
+    const [line] = all("change-line");
+    expect(code.update(lines(...texts(0, 3)))).toBe(false);
+    expect(code.update(lines(...texts(0, 2), "-line 2"))).toBe(true);
+    expect(all("change-line")[0]).not.toBe(line);
+    expect(shown()).toEqual(["added 1", "added 2", "removed 1"]);
+  });
+
+  it("VIEW-7: long code stays as it was until the new one is whole, and the last of several wins", () => {
+    code.show(lines(...texts(0, 5_000)));
+    finish();
+    code.element.scrollTop = 4_000 * ROW;
+    code.update(lines("+new", ...texts(0, 5_000)));
+    expect(all("change-line")).toHaveLength(5_000);
+    expect(inSight()).toBe("line 4000 at 0");
+    code.update(lines("+newer", "+x", ...texts(0, 5_000)));
+    expect(code.update(lines("+newer", "+x", ...texts(0, 5_000)))).toBe(false);
+    finish();
+    expect(all("change-line")).toHaveLength(5_002);
+    expect(all("change-line")[0]?.textContent).toBe("Added:newer\n");
+    expect(inSight()).toBe("line 4000 at 0");
+  });
+
+  it("VIEW-4, VIEW-7: colours are for the content that came last, and another file ends what is under way", () => {
+    code.show(lines(...texts(0, 2_000)));
+    finish();
+    code.update(lines("+new", ...texts(0, 2_000)));
+    code.colour({ now: [[{ kind: "keyword", text: "new" }]] });
+    expect(code.element.querySelector("[data-token]")).toBeNull();
+    finish();
+    expect(code.element.querySelector("[data-token]")?.textContent).toBe("new");
+
+    code.update(lines("+newer", ...texts(0, 2_000)));
+    code.show(lines("+other"));
+    finish();
+    expect(code.element.textContent).toBe("Added:other\n");
+  });
+
+  it("VIEW-7: the lines that stay have their colours at once, and new colours take their place", () => {
+    const colours = (kind: "keyword" | "string", ...words: string[]) => ({
+      now: words.map((text) => [{ kind, text }]),
+    });
+    const tokens = (): string[] =>
+      [...code.element.querySelectorAll<HTMLElement>("[data-token]")].map(
+        (token) => `${token.dataset["token"]} ${token.textContent}`,
+      );
+    code.show(lines("+a", "+b"));
+    code.colour(colours("keyword", "a", "b"));
+    code.update(lines("+c", "+a", "+b"));
+    expect(tokens()).toEqual(["keyword a", "keyword b"]);
+    const [, , last] = all("change-line");
+    const word = last?.firstElementChild;
+    code.colour({
+      now: [[{ kind: "string", text: "c" }], [{ text: "a" }], [{ kind: "keyword", text: "b" }]],
+    });
+    expect(tokens()).toEqual(["string c", "keyword b"]);
+    // What has its colours already is left alone, with what the owner has selected in it.
+    expect(last?.firstElementChild).toBe(word);
+  });
+
+  it("VIEW-2, VIEW-7: the focus stays in the code, and never comes to it from elsewhere", () => {
+    code.show(lines(...texts(0, 20, " "), "+x"));
+    all("change-more")[0]?.focus();
+    code.update(lines(...texts(0, 20, " "), "+y"));
+    expect(document.activeElement).toBe(code.element);
+    const field = document.createElement("textarea");
+    document.body.append(field);
+    field.focus();
+    code.update(lines(...texts(0, 20, " "), "+z"));
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("VIEW-7: another file starts at its beginning, with everything folded", () => {
+    code.update(lines(...texts(0, 30, " "), "+x"));
+    all("change-more")[0]?.click();
+    code.element.scrollTop = 100;
+    code.show(lines(...texts(0, 30, " "), "+x"));
+    expect(code.element.scrollTop).toBe(0);
+    expect(all("change-more")).toHaveLength(1);
   });
 });

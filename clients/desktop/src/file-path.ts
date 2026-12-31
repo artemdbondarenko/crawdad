@@ -1,7 +1,7 @@
-import type { Texts } from "@crawdad/shared";
+import { pathName, type ChangedFileEntry, type Texts } from "@crawdad/shared";
 import { pieceNode } from "./code-lines";
 import { examineCode, type CodePiece } from "./invisible";
-import { mark } from "./widgets/marks";
+import { mark, phraseNodes } from "./widgets/marks";
 
 /** What of a long name stays in sight however little room there is, and the length from which a name is long. */
 const TAIL = 12;
@@ -44,6 +44,19 @@ export function pathPieces(name: string): CodePiece[] {
 /** The path whole, as nodes. */
 export function pathNodes(doc: Document, texts: Texts, name: string): Node[] {
   return pathPieces(name).map((piece) => pieceNode(doc, texts, piece));
+}
+
+/** The line with the path a renamed file had before; undefined for any other file. */
+export function oldPathLine(
+  doc: Document,
+  texts: Texts,
+  { old_path: old, escaped }: ChangedFileEntry,
+): HTMLElement | undefined {
+  if (old === undefined) return undefined;
+  const line = mark(doc, "old-path", "");
+  const path = pathNodes(doc, texts, pathName({ path: old, ...(escaped && { escaped }) }));
+  line.append(...phraseNodes(doc, texts.compose("changes.old_path", { path })));
+  return line;
 }
 
 /** A name in one line. The CSS shortens a long one in the middle: its beginning gives way, its end does not. */
