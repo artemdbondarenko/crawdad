@@ -62,6 +62,7 @@ export function oldPathLine(
 /** A name in one line. The CSS shortens a long one in the middle: its beginning gives way, its end does not. */
 export function nameLine(doc: Document, texts: Texts, name: string): HTMLElement {
   const line = mark(doc, "file-name", "");
+  line.lang = "";
   const nodes = (pieces: readonly CodePiece[]) => pieces.map((one) => pieceNode(doc, texts, one));
   const pieces = pathPieces(name);
   const start = mark(doc, "file-name-start", "");

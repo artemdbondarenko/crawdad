@@ -23,7 +23,8 @@ const CODE: Slot = { slot: "code", column: "file", folded: true, widgets: ["chan
  * chats, and the chat: its title with the state of the connection, the conversation under a request to confirm a new
  * device, and at the bottom the message field with the mode. In a wide window both are columns that fold, with the changed
  * files and the code of one beside them; in one of medium width one of the three is beside the chat. In a narrow one the
- * list is above the conversation, and there are no changes. The pairing screen has the name of the application instead.
+ * list is above the conversation, and a button by the title opens the changes in its place. The pairing screen has the
+ * name of the application instead.
  */
 export const BUILTIN_LAYOUT: Layout = {
   format: 1,
@@ -40,7 +41,24 @@ export const BUILTIN_LAYOUT: Layout = {
     {
       root: {
         region: "app",
-        slots: [HEAD, { slot: "side", widgets: ["new-chat", "chat-list"] }, MAIN, FOOT],
+        slots: [
+          {
+            slot: "head",
+            screens: {
+              pairing: ["title", "status"],
+              chat: ["chat-name", "status", "changes-button"],
+            },
+          },
+          { slot: "side", widgets: ["new-chat", "chat-list"] },
+          {
+            slot: "main",
+            screens: {
+              pairing: ["pairing"],
+              chat: ["pairing-request", "conversation", "changes", "change"],
+            },
+          },
+          FOOT,
+        ],
       },
     },
   ],

@@ -2,7 +2,7 @@
  * The layout of default, that of a usual desktop chat. In a wide window columns stand side by side, and each folds into
  * a strip: New chat with the list of chats, the chat, the changed files and the code of one. The chat has its title with
  * the state of the connection, the conversation, and the message field with the mode under it at the bottom. In a narrow
- * window the list is above the conversation and limited in height. The list and the conversation scroll on their own, so
+ * window the list is above the conversation and limited in height, and the changes open in place of the conversation. The list and the conversation scroll on their own, so
  * everything else is always in sight. No @layer here (STYLE-2).
  */
 [data-region="app"] {
@@ -89,6 +89,12 @@
   flex: auto;
 }
 
+/* The changes in place of the conversation have all its room, up to the edges, and scroll on their own (VIEW-8). */
+[data-slot="main"] :is([data-widget="changes"], [data-widget="change"]) {
+  flex: 1;
+  margin: 0 calc(var(--cd-space) * -2);
+}
+
 /* Lines of text stay short enough to read in a wide window. */
 [data-slot="main"] > [data-screen] {
   max-width: 50rem;
@@ -158,6 +164,20 @@
     max-height: 30vh;
     max-height: 30dvh;
     border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  }
+
+  /* The title keeps some room: without it the button goes to a line of its own. */
+  [data-slot="head"] > [data-screen="chat"] {
+    flex-wrap: wrap;
+    gap: calc(var(--cd-space) / 2) var(--cd-space);
+  }
+
+  [data-slot="head"] [data-widget="chat-name"] {
+    flex: 1 1 10rem;
+  }
+
+  [data-slot="head"] [data-widget="changes-button"] {
+    margin-inline-start: auto;
   }
 }
 

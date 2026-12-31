@@ -68,6 +68,7 @@ export class ChangeWidget extends Widget {
     const { texts } = this;
     const doc = this.ownerDocument;
     const name = mark(doc, "change-path", "");
+    name.lang = "";
     name.append(...pathNodes(doc, texts, path));
     const parts = [name];
     if (!file) return parts;

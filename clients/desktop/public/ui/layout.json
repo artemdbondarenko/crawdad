@@ -117,7 +117,7 @@
             "slot": "head",
             "screens": {
               "pairing": ["title", "status"],
-              "chat": ["chat-name", "status"]
+              "chat": ["chat-name", "status", "changes-button"]
             }
           },
           {
@@ -128,7 +128,7 @@
             "slot": "main",
             "screens": {
               "pairing": ["pairing"],
-              "chat": ["pairing-request", "conversation"]
+              "chat": ["pairing-request", "conversation", "changes", "change"]
             }
           },
           {

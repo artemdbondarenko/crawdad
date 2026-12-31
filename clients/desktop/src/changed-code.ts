@@ -72,6 +72,7 @@ export class ChangedCode {
   ) {
     this.element = doc.createElement("pre");
     this.element.dataset["role"] = "change-code";
+    this.element.lang = ""; // LANG-5
     // It scrolls, also from the keyboard.
     this.element.tabIndex = 0;
   }
@@ -255,6 +256,7 @@ class CodeView {
     return (room) => {
       const more = this.doc.createElement("button");
       more.type = "button";
+      more.lang = this.texts.language;
       more.dataset["role"] = "change-more";
       more.textContent = this.texts.say("change.show_same", { lines: stretch.to - stretch.from });
       more.addEventListener("click", () => {
@@ -320,7 +322,9 @@ class CodeView {
     const change = this.lines[index]?.change;
     const before = this.lines[index - 1]?.change ?? "same";
     if (!change || change === before) return [];
-    return [mark(this.doc, "change-says", this.texts.say(`change.${change}`))];
+    const words = mark(this.doc, "change-says", this.texts.say(`change.${change}`));
+    words.lang = this.texts.language;
+    return [words];
   }
 }
 

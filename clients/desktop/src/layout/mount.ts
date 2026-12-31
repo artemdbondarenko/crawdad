@@ -1,6 +1,5 @@
 import {
   appTitle,
-  changedCount,
   textsOf,
   type Changes,
   type ChatList,
@@ -8,6 +7,7 @@ import {
   type PairFetch,
   type Texts,
 } from "@crawdad/shared";
+import { newsOf } from "../changes-news";
 import { browserPictures, type PictureTools } from "../pictures/tools";
 import { Dictation, isMicrophoneOn } from "../voice/dictation";
 import { ButtonGuard } from "../widgets/guard";
@@ -20,6 +20,7 @@ import {
 } from "../widgets/widget";
 import { Columns } from "./columns";
 import type { ColumnId, Layout, Region, WidgetId } from "./format";
+import { ChangesPanel } from "./panel";
 
 /** What the page needs; everything but the connection defaults to the browser's own. */
 export interface PageOptions {
@@ -72,11 +73,16 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   dictation.subscribe(showTitle);
   showTitle();
   const guard = new ButtonGuard(view ?? window, options.buttonPauseMs);
+  const panel = new ChangesPanel(doc, texts, () => {
+    guard.changed();
+    checkSight();
+  });
   const context: WidgetContext = {
     connection,
     dictation,
     fetch: options.fetch,
     guard,
+    panel,
     pictures: options.pictures ?? browserPictures(doc),
     reload: options.reload ?? (() => view?.location.reload()),
     texts,
@@ -181,18 +187,36 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
 
   const showWaiting = (): void => {
     columns.wait(waitingColumns(connection.conversation, connection.chats.list));
+    panel.wait(isShownWaiting(connection.chats.list));
   };
 
   let choices = connection.changes.changes.choices;
   const showChanges = (changes: Changes): void => {
     columns.tell({
-      count: changedCount(changes),
-      recent: (changes.status?.recent ?? 0) > 0,
+      ...newsOf(changes),
       hasFile: changes.chosen !== undefined,
     });
     if (changes.choices === choices) return;
     choices = changes.choices;
     columns.open("file");
+    panel.openCode();
+  };
+
+  /** What the variant has of the changes outside its columns, and the conversation in whose place it is shown. */
+  const placePanel = (tree: HTMLElement): void => {
+    const placed = (id: WidgetId): Widget | undefined => {
+      const element = made.get(id);
+      return element && tree.contains(element) ? element : undefined;
+    };
+    const free = (id: WidgetId): Widget | undefined => {
+      const element = placed(id);
+      return element?.closest("[data-column]") ? undefined : element;
+    };
+    panel.place({
+      files: free("changes"),
+      code: free("change"),
+      conversation: placed("conversation"),
+    });
   };
 
   let current = -1;
@@ -207,6 +231,7 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
     showScreens();
     // Folded before it is in the page: a widget looks there for its place as soon as it is connected.
     columns.show(!pairingShown);
+    placePanel(tree);
     root.replaceChildren(tree);
     checkSight();
   };
@@ -214,6 +239,12 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   showWaiting();
   // Before the widgets: the code comes into a column that is unfolded already.
   connection.changes.subscribe(showChanges);
+  // Before the conversation, too: another chat begins in sight, where the panel was.
+  let { visit } = connection.conversation;
+  connection.subscribe((conversation) => {
+    if (conversation.visit !== visit || PAIRING_STATES.has(conversation.state)) panel.close();
+    visit = conversation.visit;
+  });
   build();
   doc.addEventListener("visibilitychange", checkSight);
   connection.chats.subscribe(showWaiting);
@@ -230,15 +261,18 @@ export function mountPage(root: HTMLElement, layout: Layout, options: PageOption
   });
 }
 
+/** Whether the chat that is shown waits for the answer to a request of its agent. */
+function isShownWaiting({ chats, archive, current }: ChatList): boolean {
+  return [...chats, ...archive].some(
+    ({ session_id, state }) => session_id === current && state === "waiting",
+  );
+}
+
 /** The columns in which something waits for the owner's answer: the chat that is shown, or another one (`LAYOUT-10`). */
 function waitingColumns(shown: Conversation, list: ChatList): ReadonlySet<ColumnId> {
   const waiting = [...list.chats, ...list.archive].filter(({ state }) => state === "waiting");
   const columns = new Set<ColumnId>();
-  if (
-    waiting.some(({ session_id }) => session_id === list.current) ||
-    shown.trust ||
-    shown.pairingRequest?.state === "open"
-  ) {
+  if (isShownWaiting(list) || shown.trust || shown.pairingRequest?.state === "open") {
     columns.add("chat");
   }
   if (waiting.some(({ session_id }) => session_id !== list.current)) columns.add("chats");

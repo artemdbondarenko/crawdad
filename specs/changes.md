@@ -311,10 +311,13 @@ gets a sign that it waits. The owner unfolds the chat, answers, and goes on with
   the screen, or the nearest line that is still there. While the connection is lost, what was shown last stays. The chosen file stays chosen when the
   owner goes to another chat. When the chosen file no longer differs, the panel MUST say so in its place
   and keep the tree. When a revision is gone, the client MUST ask for the current one.
-- **VIEW-8.** Where the layout has no columns, as in the narrow window of `default` ([`UIPKG-9`](client-ui.md)), the open panel MUST take the
-  place of the conversation, with **Back to the chat** at its top; the message field stays in sight ([`UI-42`](conversation.md)), and sending a
-  message does not close the panel. The tree and the code are shown one at a time, with a way back to the tree. While the chat waits for the owner's
-  answer to a request, the panel MUST say so next to **Back to the chat**. Going back MUST show the conversation where it was.
+- **VIEW-8.** Where the layout has no columns, as in the narrow window of `default` ([`UIPKG-9`](client-ui.md)), the
+  open panel MUST take the place of the conversation, with **Back to the chat** at its top; `changes-button` closes it
+  too, and so does going to another chat or a new one; the message field stays in sight ([`UI-42`](conversation.md)),
+  and sending a message does not close the panel. The tree and the code are shown one at a time, with a way back to the
+  tree. While the chat waits for the owner's answer to a request, the panel MUST say so next to **Back to the chat**.
+  Going back MUST show the conversation where it was; when its end was in sight, its end, or the request that came
+  meanwhile; and the end after the owner sent a message.
 - **VIEW-9.** Above the tree the panel MUST have the checkbox **Show files that are not in git**, on when the page is loaded. While it is off, these
   files MUST NOT be in the tree or in the number, and the line of `VIEW-6` MUST say how many are not shown for this reason. When no other
   file changed, the panel MUST say that no file in git has changes instead of **No changes since the last commit**. The code of a file that
@@ -375,4 +378,3 @@ Two codes of `error` ([Codes of errors](conversation.md#codes-of-errors)) belong
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `VIEW-1`, `VIEW-6`, `VIEW-8` | There is no widget `changes-button`: in the narrow window of `default`, and in any layout without a column for `changes`, the panel cannot be opened over the conversation. A layout that places `changes` or `change` outside a column shows it at all times. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |

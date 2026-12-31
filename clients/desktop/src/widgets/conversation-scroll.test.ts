@@ -324,6 +324,33 @@ describe("following the answer", () => {
       show(0, user("b"), agent("1"));
       hide(false, 100);
       expect(main.scrollTop).toBe(500);
+
+      // A request came: the owner who was at the end sees it, the one who read above stays there.
+      let shown = 0;
+      const anchor = around.querySelector("[data-role=question-anchor]");
+      Element.prototype.scrollIntoView = () => {
+        // The room above is taken by then.
+        expect(anchor?.hasAttribute("data-reserved")).toBe(true);
+        shown++;
+      };
+      hide(true);
+      show(0, user("b"), agent("1", ["r1", "open"]));
+      hide(false, 500, 1200);
+      expect(shown).toBe(1);
+      show(1200, user("b"), agent("1", ["r1", "closed"]));
+      main.scrollTop = 100;
+      main.dispatchEvent(new Event("scroll"));
+      hide(true);
+      main.dispatchEvent(new Event("scroll"));
+      show(0, user("b"), agent("1", ["r1", "closed"], ["r2", "open"]));
+      hide(false, 100, 1200);
+      expect([shown, main.scrollTop]).toEqual([1, 100]);
+
+      // The field may be in sight without the conversation: what the owner sends brings them to the end.
+      hide(true);
+      show(0, user("b"), agent("1"), user("c"));
+      hide(false, 100, 1200);
+      expect(main.scrollTop).toBe(700);
     } finally {
       delete (window as Partial<Window & typeof globalThis>).ResizeObserver;
     }

@@ -89,6 +89,9 @@ export const ENGLISH = {
     one: "Git could not open {count} folder.",
     other: "Git could not open {count} folders.",
   },
+  "changes.back_to_chat": "Back to the chat",
+  "changes.back_to_files": "Back to the files",
+  "changes.chat_waiting": "The chat is waiting for your answer.",
   "changes.count": {
     by: "count",
     one: "{count} changed file",

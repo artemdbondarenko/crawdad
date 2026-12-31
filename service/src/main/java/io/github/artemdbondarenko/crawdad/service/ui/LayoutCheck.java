@@ -22,7 +22,7 @@ public final class LayoutCheck {
 
     /** The widgets the client has ({@code PAGE-2}). */
     static final Set<String> WIDGETS = Set.of("title", "status", "new-chat", "pairing", "conversation", "mode",
-            "composer", "chat-list", "chat-name", "pairing-request", "changes", "change");
+            "composer", "chat-list", "chat-name", "pairing-request", "changes", "change", "changes-button");
 
     /** The parts of the page that fold ({@code LAYOUT-7}). */
     static final Set<String> COLUMNS = Set.of("chats", "chat", "changes", "file");

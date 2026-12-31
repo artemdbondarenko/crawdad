@@ -71,6 +71,8 @@ export class ConversationWidget extends Widget {
   private pictures: PictureWindow | undefined;
   private scrollTarget: EventTarget | undefined;
   private readonly end = new EndOfScroll();
+  /** The owner was at the end when the conversation was last in sight. */
+  private atEnd = false;
   /** Tells when the room of the conversation changes, such as when the message field grows. */
   private room: ResizeObserver | undefined;
   private watched: Element | undefined;
@@ -151,6 +153,9 @@ export class ConversationWidget extends Widget {
     const open = openRequests(entries);
     const waiting = [...open].some((id) => this.open.has(id));
     const sent = !above && entries.length > this.shown && entries.at(-1)?.kind === "user";
+    // UI-38: what the owner sent, or a request that came to the end, is in sight once the hidden chat is shown again.
+    const asked = this.atEnd && !waiting && open.size > 0;
+    if (this.isAway() && (sent || asked)) this.arriving = true;
     this.open = open;
     this.shown = entries.length;
 
@@ -159,10 +164,10 @@ export class ConversationWidget extends Widget {
       this.room?.disconnect();
       this.room?.observe(scroller);
       this.room?.observe(this.list);
-      this.scrollTarget?.removeEventListener("scroll", this.refreshPin);
+      this.scrollTarget?.removeEventListener("scroll", this.scrolled);
       this.scrollTarget =
         scroller === this.ownerDocument.scrollingElement ? this.ownerDocument : scroller;
-      this.scrollTarget.addEventListener("scroll", this.refreshPin);
+      this.scrollTarget.addEventListener("scroll", this.scrolled);
       this.watched = scroller;
     }
     // Loading earlier text or changing its style can move a request that is already visible.
@@ -187,7 +192,10 @@ export class ConversationWidget extends Widget {
       scroller.scrollTop = scroller.scrollHeight;
       kept = true;
     }
-    if (!away) this.end.remember(scroller, kept);
+    if (!away) {
+      this.end.remember(scroller, kept);
+      this.atEnd = this.end.isKept(scroller);
+    }
 
     const hidden = conversation.hasOlder === undefined;
     if (hidden !== this.older.hidden || above) {
@@ -202,13 +210,18 @@ export class ConversationWidget extends Widget {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.room?.disconnect();
-    this.scrollTarget?.removeEventListener("scroll", this.refreshPin);
+    this.scrollTarget?.removeEventListener("scroll", this.scrolled);
     this.scrollTarget = undefined;
     this.watched = undefined;
     this.displayed = undefined;
     this.pin?.reset();
     this.pictures?.close();
   }
+
+  private readonly scrolled = (): void => {
+    if (this.watched && !this.isAway()) this.atEnd = this.end.isKept(this.watched);
+    this.refreshPin();
+  };
 
   private readonly refreshPin = (): void => {
     const scroller = this.watched;
@@ -277,6 +290,8 @@ export class ConversationWidget extends Widget {
    */
   private arrive(scroller: Element): boolean {
     this.arriving = false;
+    // The room for the pinned question is taken first, or it would push the buttons of the request out of sight.
+    this.refreshPin();
     const request = this.openRequest();
     if (request) {
       request.scrollIntoView({ block: "start" });

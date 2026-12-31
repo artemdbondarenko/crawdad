@@ -1215,7 +1215,7 @@ describe("tool calls, requests and Stop", () => {
         .filter((widget) => !widget.closest("[hidden]"))
         .map((widget) => widget.dataset["widget"]);
     expect(["head", "side", "main", "foot"].map(shown)).toEqual([
-      ["chat-name", "status"],
+      ["chat-name", "status", "changes-button"],
       ["new-chat", "chat-list"],
       ["pairing-request", "conversation"],
       ["composer", "mode"],
