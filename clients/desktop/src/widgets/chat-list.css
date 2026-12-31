@@ -10,7 +10,8 @@
 }
 
 [data-role="chat-list"],
-[data-role="archive-list"] {
+[data-role="archive-list"],
+[data-role="subchats"] {
   list-style: none;
   margin: var(--cd-space) 0;
   padding: 0;
@@ -21,9 +22,77 @@
 }
 
 [data-role="chat-list"] > li,
-[data-role="archive-list"] > li {
+[data-role="archive-list"] > li,
+[data-role="subchats"] > li {
   position: relative;
   margin-bottom: calc(var(--cd-space) / 2);
+}
+
+/* UI-68: the subchats are indented under their main chat, and a line joins them to it. */
+[data-role="subchats"] {
+  margin: calc(var(--cd-space) / 2) 0 0;
+  padding-inline-start: calc(var(--cd-space) * 2.5);
+}
+
+[data-role="subchats"] > li::before,
+[data-role="subchats"] > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--cd-space) * -1.25);
+  inset-block-start: calc(var(--cd-space) / -2);
+  border-inline-start: var(--cd-border-width) solid var(--cd-color-border);
+}
+
+[data-role="subchats"] > li::before {
+  width: calc(var(--cd-space) * 1.25);
+  height: calc(var(--cd-space) * 3);
+  border-block-end: var(--cd-border-width) solid var(--cd-color-border);
+  border-end-start-radius: var(--cd-radius);
+}
+
+[data-role="subchats"] > li:not(:last-child)::after {
+  inset-block-end: calc(var(--cd-space) / -2);
+}
+
+/* The button that folds them stands before the title of the main chat. */
+[data-role="subchats-toggle"] {
+  position: absolute;
+  inset-block-start: calc(var(--cd-space) / 2);
+  inset-inline-start: calc(var(--cd-space) / 4);
+  border-color: transparent;
+  padding: calc(var(--cd-space) / 4) calc(var(--cd-space) / 2);
+  background: transparent;
+  color: var(--cd-color-muted);
+  line-height: 1;
+}
+
+[data-role="subchats-toggle"]::before {
+  content: "▸" / "";
+}
+
+[data-role="subchats-toggle"][aria-expanded="true"]::before {
+  content: "▾" / "";
+}
+
+li:has(> [data-role="subchats-toggle"]:not([hidden])) > [data-role="chat-choice"] {
+  padding-inline-start: calc(var(--cd-space) * 3);
+}
+
+[data-role="subchats-mark"] {
+  margin-inline-start: calc(var(--cd-space) * 3);
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.8);
+}
+
+[data-role="subchats-mark"] + [data-role="subchats-mark"] {
+  margin-inline-start: calc(var(--cd-space) / 2);
+}
+
+[data-role="subchats-mark"][data-chat-state="waiting"] {
+  border-inline-start: calc(var(--cd-border-width) * 4) solid var(--cd-color-notice);
+  padding-inline-start: calc(var(--cd-space) / 2);
+  color: var(--cd-color-fg);
+  font-weight: bold;
 }
 
 [data-role="chat-choice"] {
@@ -56,7 +125,19 @@
   unicode-bidi: isolate;
 }
 
+[data-role="chat-subchat-of"] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-role="chat-subchat-of"] [data-role="main-chat"] {
+  unicode-bidi: isolate;
+}
+
 [data-role="chat-time"],
+[data-role="chat-subchat-of"],
 [data-role="chat-mark"] {
   color: var(--cd-color-muted);
   font-size: calc(var(--cd-font-size) * 0.8);
@@ -105,8 +186,11 @@
   height: 1.25em;
 }
 
-li:is(:hover, :focus-within) > [data-role="chat-more"],
-[data-role="chat-choice"][aria-current="true"] + [data-role="chat-more"],
+/* Not by the pointer over the whole row, which has the subchats in it too. */
+[data-role="subchats-toggle"]:is(:hover, :focus) ~ [data-role="chat-more"],
+[data-role="chat-choice"]:is(:hover, :focus) ~ [data-role="chat-more"],
+[data-role="chat-more"]:is(:hover, :focus),
+[data-role="chat-choice"][aria-current="true"] ~ [data-role="chat-more"],
 [data-role="chat-more"][aria-expanded="true"] {
   opacity: 1;
 }
@@ -161,6 +245,10 @@ li:is(:hover, :focus-within) > [data-role="chat-more"],
   display: block;
   width: 100%;
   margin-bottom: calc(var(--cd-space) / 4);
+}
+
+li:has(> [data-role="subchats-toggle"]:not([hidden])) > [data-role="chat-new-title"] {
+  padding-inline-start: calc(var(--cd-space) * 3);
 }
 
 [data-role="chats-failure"] {

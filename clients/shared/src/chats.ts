@@ -9,7 +9,7 @@ export type ChatSort = "last_turn" | "created" | "title";
 export interface ChatList {
   /**
    * Sorted, with the pinned chats above the others, and above those the chats that wait for the owner when
-   * `waitingFirst` is on.
+   * `waitingFirst` is on. The subchats of a chat stand right after it (`UI-69`), see `mainChatOf`.
    */
   chats: readonly SessionSummary[];
   /** The archived chats, sorted the same way; they are not among `chats` (`UI-62`). */
@@ -31,6 +31,18 @@ export interface ChatFailure {
   /** Absent for a chat the list does not have. */
   title?: string;
   error: ServiceError;
+}
+
+/**
+ * The chat of `chats` that `chat` stands under, which are those of the list or those of the archive (`UI-68`);
+ * undefined for a chat that stands by itself.
+ */
+export function mainChatOf(
+  chat: SessionSummary,
+  chats: ReadonlyMap<string, SessionSummary>,
+): SessionSummary | undefined {
+  const main = chat.main_session_id === undefined ? undefined : chats.get(chat.main_session_id);
+  return main?.main_session_id === undefined ? main : undefined;
 }
 
 /** The order of two titles: below zero when `a` comes first. */
@@ -81,18 +93,10 @@ export class ChatRegistry {
   }
 
   get list(): ChatList {
-    const compare = this.compare[this.sort];
-    const sorted = [...this.chats.values()].sort(
-      (a, b) =>
-        this.waiting(b) - this.waiting(a) ||
-        Number(b.pinned) - Number(a.pinned) ||
-        compare(a, b) ||
-        byLastTurn(a, b) ||
-        byId(a, b),
-    );
+    const all = [...this.chats.values()];
     const list: ChatList = {
-      chats: sorted.filter((chat) => !chat.archived),
-      archive: sorted.filter((chat) => chat.archived),
+      chats: this.sorted(all.filter((chat) => !chat.archived)),
+      archive: this.sorted(all.filter((chat) => chat.archived)),
       sort: this.sort,
       waitingFirst: this.waitingFirst,
     };
@@ -102,8 +106,37 @@ export class ChatRegistry {
     return list;
   }
 
-  private waiting(chat: SessionSummary): number {
-    return this.waitingFirst && chat.state === "waiting" ? 1 : 0;
+  /** These chats, each main chat with its subchats after it (`UI-69`). */
+  private sorted(chats: readonly SessionSummary[]): SessionSummary[] {
+    const compare = this.compare[this.sort];
+    const order: Compare = (a, b) => compare(a, b) || byLastTurn(a, b) || byId(a, b);
+    const known = new Map(chats.map((chat) => [chat.session_id, chat]));
+    const groups = new Map<string, SessionSummary[]>();
+    for (const chat of chats) {
+      const id = (mainChatOf(chat, known) ?? chat).session_id;
+      const group = groups.get(id);
+      if (group) group.push(chat);
+      else groups.set(id, [chat]);
+    }
+    return [...groups]
+      .flatMap(([id, group]) => {
+        const main = known.get(id);
+        if (!main) return [];
+        const latest = group.reduce((one, other) => (byLastTurn(one, other) <= 0 ? one : other));
+        return {
+          // Where the group stands: as its main chat would, had that the last turn of them all.
+          place: { ...main, last_turn_at: latest.last_turn_at },
+          waits: this.waitingFirst && group.some(({ state }) => state === "waiting"),
+          chats: [main, ...group.filter((chat) => chat !== main).sort(order)],
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.waits) - Number(a.waits) ||
+          Number(b.place.pinned) - Number(a.place.pinned) ||
+          order(a.place, b.place),
+      )
+      .flatMap((group) => group.chats);
   }
 
   /** Calls `listener` on every change; returns the function that stops it. */

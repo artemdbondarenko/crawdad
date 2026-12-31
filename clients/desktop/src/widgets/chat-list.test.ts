@@ -663,6 +663,210 @@ describe("the menu of a chat", () => {
     });
   });
 
+  describe("subchats", () => {
+    const sub = (id: string, main: string, hour: number, state: SessionSummary["state"] = "idle") =>
+      connection.chats.update(
+        chat(id, hour, { main_session_id: main, without_fork: false, state }),
+      );
+    const rowOf = (id: string) => {
+      const found = [...root.querySelectorAll<HTMLElement>("li")].find(
+        (item) => item.querySelector('[data-role="chat-title"]')?.textContent === `Chat ${id}`,
+      );
+      if (!found) throw new Error(`No chat ${id}`);
+      return found;
+    };
+    const under = (id: string) =>
+      [...role("subchats", rowOf(id)).children].map((item) => role("chat-title", item).textContent);
+    const toggle = (id: string) => role<HTMLButtonElement>("subchats-toggle", rowOf(id));
+    const marks = (id: string) =>
+      [...rowOf(id).querySelectorAll<HTMLElement>('[data-role="subchats-mark"]')].map((one) => [
+        one.dataset["chatState"],
+        one.textContent,
+      ]);
+
+    beforeEach(() => {
+      sub("a1", "a", 3);
+      sub("a2", "a", 4);
+    });
+
+    it("UI-68: are a list in the row of their main chat; other chats have none", () => {
+      expect(titles()).toEqual(["Chat a", "Chat a2", "Chat a1", "Chat b"]);
+      expect(under("a")).toEqual(["Chat a2", "Chat a1"]);
+      expect(role("subchats", rowOf("a")).tagName).toBe("OL");
+      expect(role("subchats", rowOf("a")).getAttribute("aria-label")).toBe(
+        "Subchats of the chat Chat a",
+      );
+      // Painted over the choice, which would take the press when it is disabled.
+      expect(role("chat-choice", rowOf("a")).nextElementSibling).toBe(toggle("a"));
+      expect(toggle("b").hidden).toBe(true);
+      expect(role("subchats", rowOf("b")).hidden).toBe(true);
+      choices()[1]?.click();
+      expect(connection.opened).toEqual(["a2"]);
+    });
+
+    it("UI-68, STYLE-4: the group folds and unfolds in place", () => {
+      expect(toggle("a").getAttribute("aria-expanded")).toBe("true");
+      expect(role("subchats", rowOf("a")).hidden).toBe(false);
+      toggle("a").click();
+      expect(toggle("a").getAttribute("aria-expanded")).toBe("false");
+      expect(role("subchats", rowOf("a")).hidden).toBe(true);
+      // A change of the list leaves it folded.
+      sub("a1", "a", 5);
+      expect(role("subchats", rowOf("a")).hidden).toBe(true);
+      toggle("a").click();
+      expect(role("subchats", rowOf("a")).hidden).toBe(false);
+    });
+
+    it("UI-68: a folded group shows how many subchats wait and answer", () => {
+      sub("a1", "a", 3, "waiting");
+      sub("a2", "a", 4, "answering");
+      sub("a3", "a", 5, "answering");
+      expect(marks("a")).toEqual([]);
+      toggle("a").click();
+      expect(marks("a")).toEqual([
+        ["waiting", "1 waiting for you"],
+        ["answering", "2 answering…"],
+      ]);
+      sub("a1", "a", 3);
+      expect(marks("a")).toEqual([["answering", "2 answering…"]]);
+      sub("a2", "a", 4);
+      sub("a3", "a", 5);
+      expect(marks("a")).toEqual([]);
+    });
+
+    it("UI-68: showing a subchat unfolds its group, which can be folded again", () => {
+      toggle("a").click();
+      connection.chats.show("b");
+      expect(role("subchats", rowOf("a")).hidden).toBe(true);
+      connection.chats.show("a1");
+      expect(role("subchats", rowOf("a")).hidden).toBe(false);
+      toggle("a").click();
+      sub("a2", "a", 6);
+      expect(role("subchats", rowOf("a")).hidden).toBe(true);
+    });
+
+    it("UI-68, UI-62: go into the archive in the row of the main chat, and are counted there", () => {
+      const away = { archived: true };
+      connection.chats.update(chat("a", 1, away));
+      connection.chats.update(
+        chat("a1", 3, { ...away, main_session_id: "a", without_fork: false }),
+      );
+      connection.chats.update(
+        chat("a2", 4, { ...away, main_session_id: "a", without_fork: false }),
+      );
+      expect(role("archive-toggle").textContent).toBe("Archived (3)");
+      expect(role("archive-list").children).toHaveLength(1);
+      expect(under("a")).toEqual(["Chat a2", "Chat a1"]);
+    });
+
+    it("UI-68: one archived alone has a row of its own that names its main chat", () => {
+      connection.chats.update(
+        chat("a1", 3, { archived: true, main_session_id: "a", without_fork: false }),
+      );
+      expect(under("a")).toEqual(["Chat a2"]);
+      const archived = role("archive-list").children;
+      expect(archived).toHaveLength(1);
+      expect(role("chat-subchat-of", archived[0]).textContent).toBe("Subchat of Chat a");
+      expect(role("main-chat", archived[0]).textContent).toBe("Chat a");
+      // Whole on hovering, as the row may cut it off.
+      expect(role("chat-subchat-of", archived[0]).title).toBe("Subchat of Chat a");
+      connection.chats.update(chat("a", 1, { title: "<b>New</b>" }));
+      expect(role("main-chat", archived[0]).textContent).toBe("<b>New</b>");
+      expect(root.querySelector("b")).toBeNull();
+    });
+
+    it("UI-68: one whose main chat is gone is an ordinary chat", () => {
+      connection.chats.remove("a");
+      expect(titles()).toEqual(["Chat a2", "Chat a1", "Chat b"]);
+      expect(role("chat-list").children).toHaveLength(3);
+      expect(root.querySelector('[data-role="main-chat"]')).toBeNull();
+    });
+
+    it("UI-60: the menu of a subchat has no Pin, and opens for it alone", () => {
+      const click = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      role("chat-title", rowOf("a1")).dispatchEvent(click);
+      expect(words()).toEqual(["Rename", "Archive", "Delete…"]);
+      expect(menus()).toHaveLength(1);
+      expect(menus()[0]?.parentElement).toBe(rowOf("a1"));
+    });
+
+    it("UI-61: a new name is typed undisturbed while the chats move", () => {
+      role<HTMLButtonElement>("chat-more", rowOf("a1")).click();
+      pause();
+      entry("Rename").click();
+      const input = field();
+      if (!input) throw new Error("No field");
+      input.value = "typing";
+      let left = 0;
+      input.addEventListener("blur", () => left++);
+
+      sub("a1", "a", 7);
+      connection.chats.update(chat("b", 8));
+      // The whole group goes into the archive, which is folded.
+      for (const [id, main] of [["a"], ["a1", "a"], ["a2", "a"]] as const) {
+        const more = main === undefined ? {} : { main_session_id: main, without_fork: false };
+        connection.chats.update(chat(id, 1, { archived: true, ...more }));
+      }
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("typing");
+      expect(input.closest("[hidden]")).toBeNull();
+      expect(left).toBe(0);
+      press("Escape");
+      expect(field()).toBeNull();
+      expect(role("chat-list").children).toHaveLength(1);
+      expect(under("a")).toHaveLength(2);
+      expect(document.activeElement).toBe(role("archive-toggle"));
+    });
+
+    it("UI-61, LAYOUT-9: a renamed chat stays in its list also while the column is folded", () => {
+      role<HTMLButtonElement>("chat-more", rowOf("a1")).click();
+      pause();
+      entry("Rename").click();
+      const column = root.querySelector("cd-chat-list")?.parentElement;
+      if (!column) throw new Error("No column");
+      column.hidden = true;
+      sub("a1", "a", 7);
+      const away = { archived: true, main_session_id: "a", without_fork: false };
+      connection.chats.update(chat("a1", 3, away));
+      column.hidden = false;
+      expect(field()?.closest("[hidden]")).toBeNull();
+      expect(field()?.closest("li")?.parentElement).toBe(role("subchats", rowOf("a")));
+    });
+
+    it("UI-61: a renamed main chat stays while the archive takes its group chat by chat", () => {
+      connection.chats.setSort("created");
+      connection.chats.remove("a2");
+      connection.chats.update(chat("c", 9));
+      role<HTMLButtonElement>("chat-more", rowOf("a")).click();
+      pause();
+      entry("Rename").click();
+      role("chat-choice", rowOf("a1")).focus();
+
+      connection.chats.update(chat("a", 1, { archived: true }));
+      expect(document.activeElement).toBe(role("chat-choice", rowOf("a1")));
+      expect(rowOf("a1").parentElement).toBe(role("chat-list"));
+      expect(under("a")).toEqual([]);
+    });
+
+    it("UI-68: the focus stays in sight when its row does not", () => {
+      role("chat-choice", rowOf("b")).focus();
+      sub("b", "a", 2);
+      expect(document.activeElement).toBe(role("chat-choice", rowOf("b")));
+      // Archived alone, then back into a group that is folded.
+      const lone = { main_session_id: "a", without_fork: false };
+      connection.chats.update(chat("b", 2, { archived: true, ...lone }));
+      expect(document.activeElement).toBe(role("archive-toggle"));
+      role("archive-toggle").click();
+      toggle("a").click();
+      role("chat-choice", rowOf("b")).focus();
+      sub("b", "a", 2);
+      expect(document.activeElement).toBe(toggle("a"));
+      // The last subchats are gone, and the button with them.
+      for (const id of ["a1", "a2", "b"]) connection.chats.remove(id);
+      expect(document.activeElement).toBe(role("chat-choice", rowOf("a")));
+    });
+  });
+
   it("UI-61: Rename puts a field in the row, and Enter sends the name", () => {
     connection.chats.update(chat("a", 1, { state: "waiting" }));
     const input = rename("a");

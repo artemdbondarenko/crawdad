@@ -235,6 +235,7 @@ Covers: `PAGE-3`.
   | `data-role="subchats"` | the subchats under their main chat (`UI-68`) | — |
   | `data-role="subchats-toggle"` | the button that folds them, which `aria-expanded` tells to be unfolded | — |
   | `data-role="subchats-mark"`, `data-chat-state` | how many subchats of a folded group wait or answer | `waiting`, `answering` |
+  | `data-role="chat-subchat-of"` | the line in the row of a subchat archived alone that names its main chat (`UI-68`) | — |
   | `data-role="main-chat"` | the title of the main chat: above the conversation, in the line of `UI-67`, in the row of a subchat archived alone | — |
   | `data-role="subchat-line"`, `data-without-fork` | the line a subchat begins with (`UI-67`) | present when the agent does not know the main chat |
   | `data-role="chat-more"` | the button **⋯** in the row of a chat (`UI-60`); `aria-expanded` tells whether its menu is open | — |
@@ -499,5 +500,5 @@ A variant with columns, as the one of `default` for a window of medium width; th
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `STYLE-4`, for the hooks of subchats (`subchats`, `subchats-toggle`, `subchats-mark`, `main-chat`, `subchat-line`, the action `subchat`) | The client has no subchats. | #266 |
+| `STYLE-4`, for the hooks of subchats (`main-chat` outside the list, `subchat-line`, the action `subchat`) | The client shows subchats only in the list. | #266 |
 | `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | `default` has the columns of the chats and of the chat, both unfolded at first. It has none for the files and the code: there are no widgets for them, and no strip carries a number. | #209 |
