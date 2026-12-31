@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ChangesRegistry,
   ChatRegistry,
   type Conversation,
   type SessionSummary,
@@ -21,6 +22,7 @@ class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   readonly sent: string[] = [];
   conversation: Conversation = {
     visit: 0,

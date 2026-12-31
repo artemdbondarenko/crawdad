@@ -1,0 +1,267 @@
+/*
+ * The changed files (VIEW-3). The tree scrolls between the checkbox and what is not shown when the layout gives the
+ * widget a height. Every colour and spacing comes from a token of base (STYLE-3).
+ */
+[data-widget="changes"] {
+  min-height: 0;
+}
+
+[data-role="changes"] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+[data-role="changes"] > :not([data-role="changes-tree"]) {
+  flex: none;
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+}
+
+[data-role="changes"] > label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cd-space);
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+}
+
+[data-role="changes-message"] {
+  color: var(--cd-color-muted);
+}
+
+[data-role="changes-message"] > p {
+  margin: var(--cd-space) 0;
+}
+
+[data-role="changes-message"] > p:first-child {
+  color: var(--cd-color-fg);
+}
+
+[data-role="changes-tree"] {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+[data-role="changes-tree"],
+[data-role="changes-tree"] [role="group"] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Room for the line around the row with the focus, which would be cut off at the edge. */
+[data-role="changes-tree"] {
+  padding: calc(var(--cd-border-width) * 2);
+}
+
+[data-role="changes-tree"] [role="group"] {
+  padding-inline-start: calc(var(--cd-space) * 1.5);
+}
+
+[data-role="changes-row"] {
+  position: relative;
+  padding: calc(var(--cd-space) / 4) var(--cd-space);
+  padding-inline-start: calc(var(--cd-space) * 5);
+  cursor: pointer;
+}
+
+[data-role="changes-folder"] > [data-role="changes-row"] {
+  padding-inline-start: calc(var(--cd-space) * 2.5);
+  color: var(--cd-color-muted);
+}
+
+[data-role="changes-folder"] > [data-role="changes-row"]::before {
+  content: "▸";
+  content: "▸" / "";
+  position: absolute;
+  inset-inline-start: var(--cd-space);
+}
+
+[data-role="changes-folder"][aria-expanded="true"] > [data-role="changes-row"]::before {
+  content: "▾";
+  content: "▾" / "";
+}
+
+[data-role="changes-row"]:hover,
+[data-role="changes-file"][aria-selected="true"] > [data-role="changes-row"] {
+  background: var(--cd-color-surface);
+}
+
+[data-role="changes-file"][aria-selected="true"] > [data-role="changes-row"] {
+  box-shadow: inset calc(var(--cd-border-width) * 3) 0 var(--cd-color-accent);
+}
+
+/* The focus is on the item, which has everything in the folder in it; the line is around its row. */
+[data-role="changes-tree"] [role="treeitem"]:focus-visible {
+  outline: none;
+}
+
+[role="treeitem"]:focus-visible > [data-role="changes-row"] {
+  outline: calc(var(--cd-border-width) * 2) solid var(--cd-color-accent);
+  outline-offset: 0;
+}
+
+/* VIEW-5: a long name gives way in the middle; the spaces in it are all shown. */
+[data-role="file-name"] {
+  display: flex;
+  unicode-bidi: isolate;
+  white-space: pre;
+}
+
+[data-role="file-name-start"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-role="file-name-end"] {
+  flex: none;
+}
+
+[data-role="changes-file"][data-change="new"]
+  :is([data-role="file-name"], [data-role="change-mark"]) {
+  color: var(--cd-color-change-new);
+}
+
+[data-role="changes-file"][data-change="changed"]
+  :is([data-role="file-name"], [data-role="change-mark"]) {
+  color: var(--cd-color-change-changed);
+}
+
+[data-role="changes-file"][data-change="deleted"]
+  :is([data-role="file-name"], [data-role="change-mark"]) {
+  color: var(--cd-color-change-deleted);
+}
+
+[data-role="changes-file"][data-change="renamed"]
+  :is([data-role="file-name"], [data-role="change-mark"]) {
+  color: var(--cd-color-change-renamed);
+}
+
+/* On both parts: a line through a flex box does not reach them. */
+[data-role="changes-file"][data-change="deleted"] [data-role="file-name"] > * {
+  text-decoration: line-through;
+}
+
+[data-role="old-path"],
+[data-role="changes-executable"] {
+  display: block;
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.8);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  white-space: pre-wrap;
+}
+
+[data-role="file-icon"] {
+  position: absolute;
+  inset-block-start: calc(var(--cd-space) / 4);
+  inset-inline-start: var(--cd-space);
+  color: var(--cd-color-file-other);
+}
+
+[data-role="file-icon"] > svg {
+  display: block;
+  width: 1.6em;
+  height: 1.6em;
+}
+
+[data-role="file-icon"] text {
+  font-family: var(--cd-font-body);
+  font-weight: bold;
+}
+
+/* The mark stands on the lower right corner of the icon. */
+[data-role="change-mark"] {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(var(--cd-space) / 4 + 1em);
+  inset-inline-start: calc(var(--cd-space) + 1em);
+}
+
+[data-role="change-mark"] > svg {
+  display: block;
+  width: 0.7em;
+  height: 0.7em;
+}
+
+[data-role="change-sign"] {
+  color: var(--cd-color-bg);
+}
+
+[data-file-type="java"] {
+  color: var(--cd-color-file-java);
+}
+
+[data-file-type="javascript"] {
+  color: var(--cd-color-file-javascript);
+}
+
+[data-file-type="typescript"] {
+  color: var(--cd-color-file-typescript);
+}
+
+[data-file-type="python"] {
+  color: var(--cd-color-file-python);
+}
+
+[data-file-type="bash"] {
+  color: var(--cd-color-file-bash);
+}
+
+[data-file-type="json"] {
+  color: var(--cd-color-file-json);
+}
+
+[data-file-type="yaml"] {
+  color: var(--cd-color-file-yaml);
+}
+
+[data-file-type="diff"] {
+  color: var(--cd-color-file-diff);
+}
+
+[data-file-type="markdown"] {
+  color: var(--cd-color-file-markdown);
+}
+
+[data-file-type="picture"] {
+  color: var(--cd-color-file-picture);
+}
+
+[data-role="changes-hidden"] {
+  max-height: 50%;
+  overflow: auto;
+  border-top: var(--cd-border-width) solid var(--cd-color-border);
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.85);
+}
+
+[data-role="changes-hidden"] p {
+  margin: 0;
+}
+
+[data-role="changes-hidden"] ul {
+  margin: calc(var(--cd-space) / 2) 0;
+  padding-inline-start: calc(var(--cd-space) * 2);
+  overflow-wrap: anywhere;
+}
+
+[data-role="changes-hidden"] li {
+  unicode-bidi: isolate;
+  white-space: pre-wrap;
+}
+
+[data-role="recent-sign"] {
+  margin-top: calc(var(--cd-space) / 2);
+  border-color: var(--cd-color-notice);
+  color: var(--cd-color-fg);
+  font-weight: bold;
+}
+
+[data-role="recent-list"] {
+  margin-top: calc(var(--cd-space) / 2);
+  border-radius: var(--cd-radius);
+  padding: var(--cd-space);
+  background: var(--cd-color-surface);
+  color: var(--cd-color-fg);
+}

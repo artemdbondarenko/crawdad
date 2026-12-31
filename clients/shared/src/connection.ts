@@ -1,3 +1,4 @@
+import { ChangesRegistry } from "./changes";
 import { ChatRegistry, type CompareTitles } from "./chats";
 import { isTooLong, type PictureOutcome, type PictureOutcomes } from "./markdown";
 import { pictureMarks } from "./picture-marks";
@@ -494,6 +495,8 @@ export class ServiceConnection {
   private socket: Socket | undefined;
   /** The list of chats (`UI-20`, `UI-21`). */
   readonly chats: ChatRegistry;
+  /** The changes in the working folder (`VIEW-1`–`VIEW-9`). */
+  readonly changes = new ChangesRegistry((message) => this.socket?.send(JSON.stringify(message)));
   /** The chat that is shown; another object for another chat, so that nothing of one is left in the other. */
   private chat = new ChatView();
   private visit = 0;
@@ -975,6 +978,7 @@ export class ServiceConnection {
     } else if (interrupted || withPictures) {
       this.chat.lost = withPictures ?? "sending";
     }
+    this.changes.lost();
     this.leftDrafts.clear();
     this.deletions.clear();
     this.opens = [];
@@ -1035,6 +1039,15 @@ export class ServiceConnection {
         if (next !== undefined) this.askForList(next);
         return;
       }
+      case "changes.changed":
+        this.changes.told(message);
+        return;
+      case "changes.page":
+        this.changes.page(message);
+        return;
+      case "changes.file.page":
+        this.changes.filePage(message);
+        return;
       case "session.opened":
         if (!this.opened(message)) return;
         break;
@@ -1135,6 +1148,7 @@ export class ServiceConnection {
           return;
         }
         const ofNoChat = message.session_id === undefined && message.draft_id === undefined;
+        if (ofNoChat && this.changes.failed(message.code)) return;
         if (
           ofNoChat &&
           message.code === "pairing_request_closed" &&
@@ -1240,6 +1254,7 @@ export class ServiceConnection {
     this.newChatModeId = message.new_chat_mode;
     this.question = undefined;
     if (!message.folder_trusted) this.ask();
+    this.changes.connected();
     this.chats.read();
     this.askForList();
     if (this.chat.sessionId !== undefined) this.openAgain(this.chat.sessionId);

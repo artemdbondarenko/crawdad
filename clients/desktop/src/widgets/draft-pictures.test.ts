@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  ChangesRegistry,
   ChatRegistry,
   type Conversation,
   type ConversationEntry,
@@ -15,6 +16,7 @@ const yes = (): boolean => true;
 
 class FakeConnection implements ChatConnection {
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   readonly texts: string[] = [];
   readonly messages: Array<{ text: string; pictures: readonly MessagePicture[] }> = [];
   /** Ends the sending of the last message. */

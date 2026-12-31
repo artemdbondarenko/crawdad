@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ChatRegistry, textsOf, type Conversation, type Texts } from "@crawdad/shared";
+import {
+  ChangesRegistry,
+  ChatRegistry,
+  textsOf,
+  type Conversation,
+  type Texts,
+} from "@crawdad/shared";
 import { bracketedTexts } from "@crawdad/shared/test-language";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
@@ -17,6 +23,7 @@ function page(
   const chats = new ChatRegistry();
   const connection: ChatConnection = {
     chats,
+    changes: new ChangesRegistry(),
     conversation: {
       visit: 0,
       state,

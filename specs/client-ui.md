@@ -203,6 +203,8 @@ Covers: `PAGE-3`.
   | `--cd-color-code-comment`, `--cd-color-code-keyword`, `--cd-color-code-string`, `--cd-color-code-number`, `--cd-color-code-name`, `--cd-color-code-property`, `--cd-color-code-meta` | the text of the kinds of highlighted pieces (`STYLE-8`) |
   | `--cd-color-code-added-bg`, `--cd-color-code-removed-bg` | the background of what a diff adds and removes |
   | `--cd-color-code-invisible-bg`, `--cd-color-code-invisible-fg` | the mark of an invisible character in code (`UI-46`), its background and its text |
+  | `--cd-color-change-new`, `--cd-color-change-changed`, `--cd-color-change-deleted`, `--cd-color-change-renamed` | the name of a changed file and the mark at its icon, by what happened to it ([`VIEW-3`](changes.md)) |
+  | `--cd-color-file-java`, `--cd-color-file-javascript`, `--cd-color-file-typescript`, `--cd-color-file-python`, `--cd-color-file-bash`, `--cd-color-file-json`, `--cd-color-file-yaml`, `--cd-color-file-diff`, `--cd-color-file-markdown`, `--cd-color-file-picture`, `--cd-color-file-other` | the icon of a file by its type; the last one is for settings, a link, binary and any other |
   | `--cd-font-body`, `--cd-font-mono` | the font of text and of code and details |
   | `--cd-font-size`, `--cd-line-height` | the base size of text and its line height |
   | `--cd-radius` | the radius of corners |
@@ -211,8 +213,8 @@ Covers: `PAGE-3`.
   | `--cd-field-lines-min`, `--cd-field-lines-max` | how many lines the message field has at first, and at most (`UIPKG-9`) |
 
   A new token MUST be added to this table in the pull request that first uses it. `base` MUST take the
-  tokens of `data-token` and the background of code from the tokens that were there before, so that a
-  package written before them stays readable, and MUST give the mark of an invisible character two
+  tokens of `data-token`, the background of code and the colours of changed files and of their icons from the tokens
+  that were there before, so that a package written before them stays readable, and MUST give the mark of an invisible character two
   colours of its own that are read on each other.
 - **STYLE-4.** These hooks are part of the contract; a widget MUST keep them and a style MAY use
   them:
@@ -306,13 +308,14 @@ Covers: `PAGE-3`.
   | `data-role="changes-back"`, `"changes-waiting"` | the way back to the chat where there are no columns, the line that the chat waits for an answer | — |
   | `data-role="changes-untracked"` | the checkbox of [`VIEW-9`](changes.md) | — |
   | `data-role="changes-message"` | the text in place of the tree or of the code | — |
-  | `data-role="changes-tree"`, `"changes-folder"`, `"changes-file"` | the tree, a folder and a file in it; `aria-selected` marks the chosen file | — |
+  | `data-role="changes-tree"`, `"changes-folder"`, `"changes-file"`, `"changes-row"` | the tree, a folder and a file in it, the line of one; `aria-selected` marks the chosen file, `aria-expanded` an open folder | — |
+  | `data-role="file-name"`, `"file-name-start"`, `"file-name-end"` | the name in a line of the tree, the part that gives way when there is no room for it, the end of a long one | — |
   | `data-change` | a file in the tree; a line of code | `new`, `changed`, `deleted`, `renamed`; `same`, `added`, `removed` |
   | `data-role="file-icon"`, `data-file-type` | the icon of a file | `java`, `javascript`, `typescript`, `python`, `bash`, `json`, `yaml`, `diff`, `markdown`, `picture`, `settings`, `link`, `binary`, `other` |
   | `data-role="change-code"`, `"change-part"`, `"change-line"`, `data-line` | the code of a changed file ([`VIEW-4`](changes.md)), lines of it that are shown together, a line | the number of the line |
   | `data-role="change-says"`, `"change-more"` | the words for a screen reader before added, removed and unchanged lines, the button that shows folded lines | — |
-  | `data-role="change-mark"`, `"old-path"` | the mark at the corner of the icon, the path before a rename | — |
-  | `data-role="changes-hidden"`, `"recent-sign"`, `"recent-list"` | the line about what is not shown, the sign of recent changes, the list it opens ([`VIEW-6`](changes.md)) | — |
+  | `data-role="change-mark"`, `"change-sign"`, `"old-path"`, `"changes-executable"` | the mark at the corner of the icon, the sign in it, the path before a rename, the line that the right to run changed | — |
+  | `data-role="changes-hidden"`, `"changes-nested"`, `"recent-sign"`, `"recent-list"` | the line about what is not shown, the nested repositories in it, a `details`, the sign of recent changes, the list it opens ([`VIEW-6`](changes.md)) | — |
   | `data-role="file-path"`, `"file-note"`, `"file-code"`, `"file-line"`, `"file-fold"` | the path above the code, a note about the content, the code, a line of it, the button of a folded part | — |
 
   The look of a kind of entry MUST come only from `data-kind`, so that a style can show the owner's
@@ -501,4 +504,4 @@ A variant with columns, as the one of `default` for a window of medium width; th
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `STYLE-4`, for the hooks of subchats (`main-chat` outside the list, `subchat-line`, the action `subchat`) | The client shows subchats only in the list. | #266 |
-| `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | `default` has the columns of the chats and of the chat, both unfolded at first. It has none for the files and the code: there are no widgets for them, and no strip carries a number. | #209 |
+| `PAGE-2`, `LAYOUT-10`, `STYLE-4`, `UIPKG-9` | `default` has the columns of the chats and of the chat, both unfolded at first. It has none for the files and the code: the widgets `change` and `changes-button` are not there, `default` does not place `changes`, and no strip carries a number. | #209 |

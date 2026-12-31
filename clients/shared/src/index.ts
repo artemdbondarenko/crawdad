@@ -8,7 +8,10 @@ export type {
   AgentTool,
   ApprovalAnswer,
   ApprovalOption,
+  ChangedFileEntry,
   ChangesEntry,
+  NestedEntry,
+  RecentEntry,
   AgentEntry as AgentTimelineEntry,
   ApprovalEntry as ApprovalTimelineEntry,
   CrawdadProtocolMessage as ProtocolMessage,
@@ -87,6 +90,17 @@ export {
 } from "./connection";
 
 export { MAX_PICTURES, type MessagePicture, type PictureFailure } from "./pictures";
+
+export {
+  ChangesRegistry,
+  changedCount,
+  pathName,
+  type ChangedFileLine,
+  type Changes,
+  type ChangesListed,
+  type ChangesStatus,
+  type ChosenFile,
+} from "./changes";
 
 export {
   ChatRegistry,

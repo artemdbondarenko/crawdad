@@ -299,7 +299,7 @@ gets a sign that it waits. The owner unfolds the chat, answers, and goes on with
   - A file without lines to show says why: binary, with its size; too large; not read; a link; or that only the ends of
     lines, `LF` against `CRLF`, or only the right to run differ. A content that is not UTF-8 is shown with a note that some bytes could not be read.
 - **VIEW-5.** Paths and contents are text ([`UI-11`](conversation.md)). In a path, the client MUST show invisible characters as the marks of
-  `UI-46`, and the bytes the service escaped as such marks too, so that two different names never look the same for that
+  `UI-46`, a tab, a line break and the bytes the service escaped as such marks too, so that two different names never look the same for that
   reason. A path that is too long for the tree is shortened in the middle, never at its end, and is shown whole above the code.
 - **VIEW-6.** Under the tree the panel MUST say how many files and folders the rules of git hide, how many changed files are not
   listed, how many folders git could not open, and how many nested repositories it does not look into, and which. While `recent` is not zero, that line MUST carry a sign.
@@ -375,4 +375,5 @@ Two codes of `error` ([Codes of errors](conversation.md#codes-of-errors)) belong
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `VIEW-1`–`VIEW-9` | The service counts and answers, but there is no panel: the client asks for nothing and shows nothing. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
+| `VIEW-1`, `VIEW-2`, `VIEW-4`, `VIEW-7`, `VIEW-8` | There is the widget `changes` with the tree of the files, for a UI package to place, but `default` does not place it. The code of a chosen file is not shown: there is no widget `change` and no `changes-button`. While the widget is in the page, the service is told that the owner sees the files, folded or not. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
+| `VIEW-6`, `VIEW-9` | The sign of recent changes and the number of changed files are not on the strip of the folded files. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |

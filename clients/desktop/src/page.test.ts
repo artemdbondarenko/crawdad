@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ChangesRegistry,
   ChatRegistry,
   type Conversation,
   type ConversationEntry,
@@ -15,6 +16,7 @@ import type { ChatConnection } from "./widgets/widget";
 class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connecting",
