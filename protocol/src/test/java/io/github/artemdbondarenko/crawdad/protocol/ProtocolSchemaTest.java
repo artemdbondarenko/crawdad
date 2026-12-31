@@ -385,6 +385,11 @@ class ProtocolSchemaTest {
         "{\"type\":\"session.delete\",\"session_id\":\"s1\"}",
         "{\"type\":\"session.delete\",\"session_id\":\"s1\",\"state\":\"idle\"}",
         "{\"type\":\"session.delete\",\"session_id\":\"s1\",\"last_turn_at\":\"2026-12-12T10:00:00Z\"}",
+        "{\"type\":\"session.delete\",\"session_id\":\"s1\",\"state\":\"idle\","
+                + "\"last_turn_at\":\"2026-12-12T10:00:00Z\","
+                + "\"subchats\":[{\"session_id\":\"s2\",\"state\":\"idle\"}]}",
+        "{\"type\":\"session.delete\",\"session_id\":\"s1\",\"state\":\"idle\","
+                + "\"last_turn_at\":\"2026-12-12T10:00:00Z\",\"subchats\":[null]}",
         "{\"type\":\"session.deleted\",\"session_id\":\"s1\"}"
     })
     @Tag("SES-37")

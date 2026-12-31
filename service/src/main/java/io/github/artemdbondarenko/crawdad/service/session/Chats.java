@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionListPage;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ShownChat;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.log.LogText;
@@ -31,8 +32,11 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +44,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -459,14 +464,92 @@ public final class Chats {
     }
 
     /**
-     * Deletes the chat, with the agent's record of it, unless a turn has started in it since the owner was shown
-     * {@code shownState} and {@code shownTurnAt} ({@code SES-41}); the connection need not have it open.
+     * Deletes the chat and its subchats, with the agent's records of them, unless a turn has started in any since the
+     * owner was shown {@code state} and {@code turnAt} and those of {@code subchats}, or these are not all of them
+     * ({@code SES-41}, {@code SES-53}). A deletion under way is joined. The connection need not have the chat open.
      */
-    public void delete(ChatClient client, String sessionId, String shownState, String shownTurnAt) {
+    public void delete(ChatClient client, String sessionId, String state, String turnAt, List<ShownChat> subchats) {
         with(client, sessionId, chat -> {
             synchronized (groups) {
-                chat.delete(client, shownState, shownTurnAt);
+                List<Chat> group = chat.mainId() == null ? goingWith(chat) : List.of(chat);
+                together(group, () -> {
+                    if (chat.joinsDeletion(client)) {
+                        return;
+                    }
+                    List<Chat> others = group.stream().filter(one -> one != chat && !one.isDeleted()).toList();
+                    if (chat.turnStartedSince(state, turnAt) || !areThese(others, subchats)) {
+                        client.send(new ProtocolMessage.Error(sessionId, ErrorCode.CHAT_CHANGED,
+                                "A turn has started or the subchats have changed; look at them and delete it again"));
+                        return;
+                    }
+                    deleteInTurn(others, chat, chat.beginDeletion(client));
+                });
             }
+        });
+    }
+
+    /**
+     * Goes on with the deletion of a main chat with the subchats that are left, unless a turn has started in one since
+     * {@code turns} were its last ones: the subchats were free for a moment.
+     */
+    private void deleteAgain(Chat chat, Deletion main, Map<Chat, Instant> turns) {
+        synchronized (groups) {
+            List<Chat> group = goingWith(chat);
+            together(group, () -> {
+                List<Chat> others = group.stream().filter(one -> one != chat && !one.isDeleted()).toList();
+                if (others.stream().allMatch(one -> one.turnStartedAt().equals(turns.get(one)))) {
+                    deleteInTurn(others, chat, main);
+                } else {
+                    chat.staysAsMain(main, Deletion.CHANGED, () -> {});
+                }
+            });
+        }
+    }
+
+    /** Whether the owner was shown exactly these chats and no turn has started in any since. */
+    private static boolean areThese(List<Chat> subchats, List<ShownChat> shown) {
+        Map<String, ShownChat> byId = new HashMap<>();
+        shown.forEach(one -> byId.put(one.sessionId(), one));
+        return shown.size() == subchats.size() && subchats.stream().allMatch(chat -> {
+            ShownChat seen = byId.get(chat.id());
+            return seen != null && !chat.turnStartedSince(seen.state(), seen.lastTurnAt());
+        });
+    }
+
+    /**
+     * Deletes the subchats one after another, then the main chat. The first failure ends it, also that of a deletion
+     * the group has only joined and whose turn has not come. Only for the holder of the monitors of all these chats.
+     */
+    private void deleteInTurn(List<Chat> subchats, Chat chat, Deletion main) {
+        // What is under way comes first, so that the group hears soon how it ends.
+        Map<Chat, Deletion> parts = new LinkedHashMap<>();
+        subchats.stream().sorted(Comparator.comparing(one -> !one.isDeleting()))
+                .forEach(one -> parts.put(one, one.beginDeletionWith(main)));
+        Map<Chat, Instant> turns = new HashMap<>();
+        subchats.forEach(one -> turns.put(one, one.turnStartedAt()));
+        AtomicBoolean ended = new AtomicBoolean();
+        Consumer<Deletion.Failure> endAt = failure -> {
+            if (failure != null && ended.compareAndSet(false, true)) {
+                parts.forEach((part, deletion) -> part.staysWithGroup(deletion, failure));
+                chat.staysAsMain(main, failure, () -> deleteAgain(chat, main, turns));
+            }
+        };
+        parts.values().stream().filter(Deletion::hasStarted).forEach(part -> part.start().thenAccept(endAt));
+        startNext(new ArrayDeque<>(parts.values()), main, ended, endAt);
+    }
+
+    private static void startNext(Deque<Deletion> left, Deletion main, AtomicBoolean ended,
+            Consumer<Deletion.Failure> endAt) {
+        if (ended.get()) {
+            return;
+        }
+        if (left.isEmpty()) {
+            main.start();
+            return;
+        }
+        left.poll().start().thenAccept(failure -> {
+            endAt.accept(failure);
+            startNext(left, main, ended, endAt);
         });
     }
 

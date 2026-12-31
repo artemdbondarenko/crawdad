@@ -119,10 +119,8 @@ final class Chat {
     private Instant turnStartedAt;
     /** Completes when the live session that ended last has ended with the agent too. */
     private CompletableFuture<Void> lastEnd = CompletableFuture.completedFuture(null);
-    /** The connections that asked for the deletion under way, null when there is none ({@code SES-42}). */
-    private List<ChatClient> deleting;
-    /** The devices that asked for it, as the log names them. */
-    private String askedOn;
+    /** The deletion under way, null when there is none ({@code SES-42}). */
+    private Deletion deleting;
     /** The files of the chat are deleted; nothing may write them again. */
     private boolean deleted;
 
@@ -1137,7 +1135,7 @@ final class Chat {
         }
         if (deleting != null) {
             // With nobody left to ask for it, the deletion does not go on (SES-43).
-            deleting.removeIf(client -> revoked.test(client.device()));
+            deleting.revoked(revoked);
         }
     }
 
@@ -1335,35 +1333,99 @@ final class Chat {
 
     // Deleting
 
-    /**
-     * Stops the answer under way and deletes the chat after the texts taken so far, which are refused
-     * ({@code SES-41}). A deletion under way is joined: {@code from} hears how it ends.
-     */
-    synchronized void delete(ChatClient from, String shownState, String shownTurnAt) {
+    /** Whether {@code from} has its answer already: the chat is gone, or being deleted, and that is joined. */
+    synchronized boolean joinsDeletion(ChatClient from) {
         if (from.gone()) {
-            return;
+            return true;
         }
         if (deleted) {
             error(from, ErrorCode.UNKNOWN_CHAT, "Unknown session: " + id);
-            return;
+            return true;
         }
-        if (deleting != null) {
-            deleting.add(from);
-            askedOn += ", " + LogText.safe(from.device().name());
-            return;
+        if (deleting == null) {
+            return false;
         }
-        if (turnStartedSince(shownState, shownTurnAt)) {
-            error(from, ErrorCode.CHAT_CHANGED, "A turn has started in the chat; look at it and delete it again");
-            return;
-        }
+        deleting.askedBy(from);
+        return true;
+    }
+
+    /**
+     * Stops the answer under way ({@code SES-41}). From now on nothing may change the chat, until the deletion, which
+     * the caller starts, has ended. It comes after the texts taken so far, which are refused.
+     */
+    synchronized Deletion beginDeletion(ChatClient from) {
+        Deletion deletion = markDeleting();
+        deletion.askedBy(from);
+        return deletion;
+    }
+
+    /** The same for a subchat as a part of the deletion of its main chat; one under way becomes a part of it. */
+    synchronized Deletion beginDeletionWith(Deletion main) {
+        Deletion deletion = deleting == null ? markDeleting() : deleting;
+        deletion.partOf(main);
+        return deletion;
+    }
+
+    private Deletion markDeleting() {
         cut(End.STOPPED, DECLINED, null, SessionState.IDLE, true, Why.DELETED);
-        deleting = new ArrayList<>(List.of(from));
-        askedOn = LogText.safe(from.device().name());
-        turns.execute(this::erase);
+        Deletion deletion = new Deletion(begun -> turns.execute(() -> erase(begun)));
+        deleting = deletion;
+        return deletion;
+    }
+
+    synchronized boolean isDeleting() {
+        return deleting != null;
+    }
+
+    synchronized Instant turnStartedAt() {
+        return turnStartedAt;
+    }
+
+    synchronized boolean isDeleted() {
+        return deleted;
+    }
+
+    /**
+     * The deletion of the group has ended before it came to this subchat ({@code SES-53}). The chat is free again after
+     * the texts taken so far, which are refused.
+     */
+    void staysWithGroup(Deletion deletion, Deletion.Failure failure) {
+        deletion.partOf(null);
+        turns.execute(() -> {
+            synchronized (this) {
+                if (deleting != deletion || deletion.isPart() || deletion.hasStarted()) {
+                    return;
+                }
+                if (!deletion.isWanted()) {
+                    deleting = null;
+                } else if (failure == Deletion.REVOKED) {
+                    // Another device asked for this very chat.
+                    deletion.start();
+                } else {
+                    stays(failure);
+                }
+            }
+        });
+    }
+
+    /**
+     * A subchat could not be deleted, and so the main chat stays with it ({@code SES-53}), after its texts too;
+     * {@code again} goes on when that was for want of a device, and one has joined since ({@code SES-43}).
+     */
+    void staysAsMain(Deletion deletion, Deletion.Failure failure, Runnable again) {
+        turns.execute(() -> {
+            synchronized (this) {
+                if (failure != Deletion.REVOKED || !deletion.isWanted()) {
+                    stays(failure);
+                    return;
+                }
+            }
+            again.run();
+        });
     }
 
     /** Whether a turn has started since a summary with this state and time of the last turn. */
-    private boolean turnStartedSince(String shownState, String shownTurnAt) {
+    synchronized boolean turnStartedSince(String shownState, String shownTurnAt) {
         boolean shownBusy = shownState.equals(TimelineMessages.wireName(SessionState.ANSWERING))
                 || shownState.equals(TimelineMessages.wireName(SessionState.WAITING));
         SessionState now = state();
@@ -1378,8 +1440,32 @@ final class Chat {
         }
     }
 
-    /** Deletes the agent's record, the pictures, the timeline and the entry of the registry ({@code SES-43}). */
-    private void erase() {
+    /** Deletes the chat and says how that has ended, to those who wait for it with its group too. */
+    private void erase(Deletion deletion) {
+        synchronized (this) {
+            if (deleting != deletion) {
+                // Its group was given up at the moment its turn came.
+                return;
+            }
+        }
+        Deletion.Failure failure;
+        try {
+            failure = eraseAll();
+        } catch (RuntimeException e) {
+            // The chat would be held back for ever otherwise, and its group with it.
+            LOG.log(Level.WARNING, "Deleting chat " + LogText.safe(id) + " failed", e);
+            synchronized (this) {
+                failure = deleted ? null : stays(notErased("an unexpected failure"));
+            }
+        }
+        deletion.end(failure);
+    }
+
+    /**
+     * Deletes the agent's record, the pictures, the timeline and the entry of the registry ({@code SES-43}); null when
+     * they are gone, or why the chat stays.
+     */
+    private Deletion.Failure eraseAll() {
         CompletableFuture<Void> end;
         synchronized (this) {
             end = lastEnd;
@@ -1388,43 +1474,30 @@ final class Chat {
         end.join();
         String externalId;
         synchronized (this) {
-            if (!mayGoOn()) {
-                return;
+            if (chats.stopped()) {
+                return stays(Deletion.STOPPED);
+            }
+            if (!deleting.isWanted()) {
+                return stays(Deletion.REVOKED);
             }
             externalId = entry.externalId();
         }
         DeleteOutcome outcome = externalId == null ? DeleteOutcome.GONE : deleteRecord(externalId);
         synchronized (this) {
             if (chats.stopped()) {
-                deleting = null;
-                return;
+                return stays(Deletion.STOPPED);
             }
-            switch (outcome) {
-                case BUSY -> notDeleted(ErrorCode.AGENT_RECORD_BUSY, "Another program has the chat open",
-                        "another program holds the agent's record");
-                case FAILED -> notDeleted(ErrorCode.AGENT_DELETE_FAILED, "The agent could not delete its record",
-                        "the agent could not delete its record");
-                case UNKNOWN -> notDeleted(ErrorCode.AGENT_DELETE_UNKNOWN,
+            return switch (outcome) {
+                case BUSY -> stays(new Deletion.Failure(ErrorCode.AGENT_RECORD_BUSY,
+                        "Another program has the chat open", "another program holds the agent's record"));
+                case FAILED -> stays(new Deletion.Failure(ErrorCode.AGENT_DELETE_FAILED,
+                        "The agent could not delete its record", "the agent could not delete its record"));
+                case UNKNOWN -> stays(new Deletion.Failure(ErrorCode.AGENT_DELETE_UNKNOWN,
                         "The agent did not say in time whether it deleted its record",
-                        "the agent did not answer in time");
+                        "the agent did not answer in time"));
                 case DELETED, GONE, UNSUPPORTED -> eraseFiles(outcome);
-            }
+            };
         }
-    }
-
-    /** Whether the deletion goes on; not when the service stops or every device that asked was revoked. */
-    private boolean mayGoOn() {
-        if (chats.stopped()) {
-            deleting = null;
-            return false;
-        }
-        if (deleting.isEmpty()) {
-            LOG.log(Level.WARNING, "Chat {0} could not be deleted on {1}: {2}", LogText.safe(id), askedOn,
-                    "the device was revoked");
-            deleting = null;
-            return false;
-        }
-        return true;
     }
 
     private DeleteOutcome deleteRecord(String externalId) {
@@ -1436,24 +1509,21 @@ final class Chat {
         }
     }
 
-    private void eraseFiles(DeleteOutcome outcome) {
+    private Deletion.Failure eraseFiles(DeleteOutcome outcome) {
         try {
             chats.pictures().deleteChat(id);
         } catch (IOException e) {
             // Not its message, which holds the path of a picture (LOG-10).
-            notDeleted(ErrorCode.CHAT_NOT_DELETED, "A file of the chat could not be deleted",
-                    "a picture: " + PictureStore.kind(e));
-            return;
+            return stays(notErased("a picture: " + PictureStore.kind(e)));
         }
         try {
             chats.timelines().delete(id);
             chats.registry().remove(id);
         } catch (IOException | IllegalArgumentException e) {
-            notDeleted(ErrorCode.CHAT_NOT_DELETED, "A file of the chat could not be deleted", LogText.cause(e));
-            return;
+            return stays(notErased(LogText.cause(e)));
         }
-        LOG.log(Level.INFO, "Chat {0} is deleted on {1}; the agent''s record {2}", LogText.safe(id), askedOn,
-                switch (outcome) {
+        LOG.log(Level.INFO, "Chat {0} is deleted on {1}; the agent''s record {2}", LogText.safe(id),
+                deleting.askedOn(), switch (outcome) {
                     case DELETED -> "is deleted";
                     case UNSUPPORTED -> "is left";
                     default -> "was not found";
@@ -1462,13 +1532,24 @@ final class Chat {
         deleting = null;
         viewers.clear();
         chats.deleted(this, outcome == DeleteOutcome.UNSUPPORTED);
+        return null;
     }
 
-    /** The chat stays; those who asked hear why. */
-    private void notDeleted(ErrorCode code, String text, String why) {
-        LOG.log(Level.WARNING, "Chat {0} could not be deleted on {1}: {2}", LogText.safe(id), askedOn, why);
-        deleting.forEach(client -> error(client, code, text));
+    private static Deletion.Failure notErased(String why) {
+        return new Deletion.Failure(ErrorCode.CHAT_NOT_DELETED, "A file of the chat could not be deleted", why);
+    }
+
+    /** The chat is not deleted; those who asked for it hear why. */
+    private Deletion.Failure stays(Deletion.Failure failure) {
+        if (failure.why() != null) {
+            LOG.log(Level.WARNING, "Chat {0} could not be deleted on {1}: {2}", LogText.safe(id),
+                    deleting.askedOn(), failure.why());
+        }
+        if (failure.code() != null) {
+            deleting.askers().forEach(client -> error(client, failure.code(), failure.text()));
+        }
         deleting = null;
+        return failure;
     }
 
     // The mode

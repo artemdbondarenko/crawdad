@@ -738,4 +738,3 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-53`, and what `SES-41` says of subchats | Deleting acts on one chat, not on its group, and `session.delete` has no `subchats`. After its main chat is deleted, a subchat keeps the link until the next start, which drops it. | #266 |
