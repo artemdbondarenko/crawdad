@@ -101,6 +101,18 @@ export const ENGLISH = {
   "chats.sort.last_turn": "Last message",
   "chats.sort.title": "Title",
   "chats.sort_by": "Sort by {choice}",
+  "chats.subchat_of": "Subchat of {chat}",
+  "chats.subchats": "Subchats of the chat {title}",
+  "chats.subchats.answering": {
+    by: "count",
+    one: "{count} answering…",
+    other: "{count} answering…",
+  },
+  "chats.subchats.waiting": {
+    by: "count",
+    one: "{count} waiting for you",
+    other: "{count} waiting for you",
+  },
   "chats.waiting": "Waiting for you",
   "chats.waiting_first": "Waiting for me",
   "code.copied": "Copied",

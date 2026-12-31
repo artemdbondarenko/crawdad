@@ -109,6 +109,20 @@
   "chats.sort.last_turn": "По последнему сообщению",
   "chats.sort.title": "По названию",
   "chats.sort_by": "Порядок: {choice}",
+  "chats.subchat_of": "Подчат чата {chat}",
+  "chats.subchats": "Подчаты чата «{title}»",
+  "chats.subchats.answering": {
+    "by": "count",
+    "one": "{count} отвечает…",
+    "few": "{count} отвечают…",
+    "many": "{count} отвечают…"
+  },
+  "chats.subchats.waiting": {
+    "by": "count",
+    "one": "{count} ждёт вас",
+    "few": "{count} ждут вас",
+    "many": "{count} ждут вас"
+  },
   "chats.waiting": "Ждёт вас",
   "chats.waiting_first": "Сначала ждущие меня",
   "code.copied": "Скопировано",

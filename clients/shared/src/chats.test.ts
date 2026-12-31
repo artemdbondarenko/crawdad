@@ -110,6 +110,73 @@ describe("ChatRegistry", () => {
     expect(registry.find("a")?.archived).toBe(true);
   });
 
+  describe("a main chat and its subchats", () => {
+    const sub = (id: string, main: string, lastTurn: string, more: Partial<SessionSummary> = {}) =>
+      chat(id, lastTurn, { main_session_id: main, without_fork: false, ...more });
+    const archive = (registry: ChatRegistry) => registry.list.archive.map((one) => one.session_id);
+
+    it("UI-69: keep together, by the latest turn among them, or where the main chat would be", () => {
+      const registry = new ChatRegistry();
+      registry.update(chat("main", "09:00:00", { title: "m", created_at: at("07:00:00") }));
+      registry.update(chat("other", "11:00:00", { title: "n", created_at: at("07:30:00") }));
+      registry.update(sub("a", "main", "10:00:00", { created_at: at("08:01:00") }));
+      registry.update(sub("b", "main", "12:00:00", { title: "0", created_at: at("08:00:00") }));
+      expect(ids(registry)).toEqual(["main", "b", "a", "other"]);
+
+      registry.update(chat("other", "13:00:00", { title: "n", created_at: at("07:30:00") }));
+      expect(ids(registry)).toEqual(["other", "main", "b", "a"]);
+      registry.setSort("created");
+      expect(ids(registry)).toEqual(["other", "main", "a", "b"]);
+      registry.setSort("title");
+      expect(ids(registry)).toEqual(["main", "b", "a", "other"]);
+    });
+
+    it("UI-69: are above when any of them waits, which does not change their own order", () => {
+      const registry = new ChatRegistry();
+      registry.update(chat("pinned", "12:00:00", { pinned: true }));
+      registry.update(chat("main", "09:00:00"));
+      registry.update(sub("a", "main", "11:00:00"));
+      registry.update(sub("b", "main", "10:00:00", { state: "waiting" }));
+      expect(ids(registry)).toEqual(["main", "a", "b", "pinned"]);
+      registry.setWaitingFirst(false);
+      expect(ids(registry)).toEqual(["pinned", "main", "a", "b"]);
+    });
+
+    it("UI-69: are pinned with the main chat", () => {
+      const registry = new ChatRegistry();
+      registry.update(chat("other", "12:00:00"));
+      registry.update(chat("main", "09:00:00", { pinned: true }));
+      registry.update(sub("a", "main", "10:00:00"));
+      expect(ids(registry)).toEqual(["main", "a", "other"]);
+    });
+
+    it("UI-68, UI-69: a subchat archived alone is in the archive by itself and does not move the group", () => {
+      const registry = new ChatRegistry();
+      registry.update(chat("main", "09:00:00"));
+      registry.update(chat("other", "10:00:00"));
+      registry.update(sub("a", "main", "12:00:00", { archived: true, state: "waiting" }));
+      expect(ids(registry)).toEqual(["other", "main"]);
+      expect(archive(registry)).toEqual(["a"]);
+
+      registry.update(chat("main", "09:00:00", { archived: true }));
+      registry.update(chat("other", "10:00:00", { archived: true }));
+      expect(archive(registry)).toEqual(["main", "a", "other"]);
+    });
+
+    it("UI-68: a subchat is an ordinary chat while its main chat is not known, or cannot be one", () => {
+      const registry = new ChatRegistry();
+      registry.update(sub("a", "main", "09:00:00"));
+      registry.update(chat("other", "10:00:00"));
+      expect(ids(registry)).toEqual(["other", "a"]);
+      registry.update(chat("main", "11:00:00"));
+      expect(ids(registry)).toEqual(["main", "a", "other"]);
+
+      registry.update(sub("x", "y", "12:00:00"));
+      registry.update(sub("y", "x", "13:00:00"));
+      expect(ids(registry)).toEqual(["y", "x", "main", "a", "other"]);
+    });
+  });
+
   it("UI-20: keeps what it knew until the list is read anew, then only what the service has", () => {
     const registry = new ChatRegistry();
     registry.update(chat("gone", "10:00:00"));

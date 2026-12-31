@@ -1,5 +1,6 @@
 import {
   chatTitle,
+  mainChatOf,
   type ChatFailure,
   type ChatList,
   type ChatSort,
@@ -22,12 +23,22 @@ const SORTS: readonly ChatSort[] = ["last_turn", "created", "title"];
 /** How long a name may be (`SES-37`). */
 const LONGEST_NAME = 100;
 
+/** The states of its subchats a folded group tells of (`UI-68`). */
+const MARKED = ["waiting", "answering"] as const;
+
+/** The rows each list is to hold: the list, the archive and the subchats of every chat. */
+type Rows = Map<HTMLElement, HTMLElement[]>;
+
 /** One chat of the list and what was drawn in it. */
 interface Item {
   readonly element: HTMLLIElement;
   readonly choice: HTMLButtonElement;
   /** The button **⋯**. */
   readonly more: HTMLButtonElement;
+  /** The button that folds the subchats, how many of them wait or answer while they are folded, and the subchats. */
+  readonly toggle: HTMLButtonElement;
+  readonly marks: HTMLDivElement;
+  readonly subchats: HTMLOListElement;
   chat: SessionSummary;
   drawn: string;
 }
@@ -35,8 +46,9 @@ interface Item {
 /**
  * `chat-list`: every chat with its title, the time of its last turn and a mark of its state (`UI-20`), the way
  * they are sorted and the switch **Waiting for me** (`UI-21`); choosing one shows it (`UI-22`). Each has a menu
- * (`UI-60`), can be renamed in its row (`UI-61`) and deleted after a question (`UI-63`). The archived ones are in a block of their own under the list,
- * folded at first (`UI-62`). The element of a chat stays the same while the list changes, so that the focus and the
+ * (`UI-60`), can be renamed in its row (`UI-61`) and deleted after a question (`UI-63`). Subchats are in the row of
+ * their main chat, which folds them (`UI-68`). The archived ones are in a block of their own under the list, folded
+ * at first (`UI-62`). The element of a chat stays the same while the list changes, so that the focus and the
  * place in the list are kept.
  */
 export class ChatListWidget extends Widget {
@@ -52,13 +64,18 @@ export class ChatListWidget extends Widget {
   private readonly known = new Map<string, Item>();
   private connection: ChatConnection | undefined;
   private guard: ButtonGuard | undefined;
-  private menu: { readonly id: string; readonly menu: ChatMenu } | undefined;
+  /** The menu that is open, and whether its chat was in the archive then. */
+  private menu:
+    { readonly id: string; readonly archived: boolean; readonly menu: ChatMenu } | undefined;
   /** The chat whose title the owner is changing, and the field with it. */
   private renaming: { readonly id: string; readonly field: HTMLInputElement } | undefined;
   /** The question whether to delete a chat. */
   private deleting: { readonly id: string; readonly question: DeleteQuestion } | undefined;
   /** The archive is unfolded. */
   private unfolded = false;
+  /** The main chats whose subchats are folded; only the page remembers them. */
+  private readonly folded = new Set<string>();
+  private current: string | undefined;
   private saidFailure: ChatFailure | undefined;
   private saidRecordLeft: string | undefined;
   private connected = false;
@@ -170,58 +187,138 @@ export class ChatListWidget extends Widget {
     archiveToggle.setAttribute("aria-expanded", String(this.unfolded));
 
     const all = [...chats, ...archive];
-    for (const chat of all) this.item(chat, chat.session_id === current);
+    const byId = new Map(all.map((chat) => [chat.session_id, chat]));
+    if (current !== this.current) {
+      this.current = current;
+      // The chat that is shown now is to be seen in the list.
+      const main = current === undefined ? undefined : byId.get(current)?.main_session_id;
+      if (main !== undefined) this.folded.delete(main);
+    }
+    for (const chat of all) this.item(chat, chat.session_id === current, byId);
     const listed = new Set(all.map((chat) => chat.session_id));
-    for (const id of this.known.keys()) if (!listed.has(id)) this.known.delete(id);
+    for (const id of this.known.keys()) {
+      if (listed.has(id)) continue;
+      this.known.delete(id);
+      this.folded.delete(id);
+    }
     if (this.menu && !listed.has(this.menu.id)) this.menu.menu.close();
     if (this.renaming && !listed.has(this.renaming.id)) this.renaming = undefined;
     if (this.deleting && !listed.has(this.deleting.id)) this.deleting.question.close();
     if (this.menu) {
-      const chat = this.known.get(this.menu.id)?.chat;
-      if (chat) this.menu.menu.setDisabled("archive", !chat.archived && isBusy(chat));
+      const { menu, archived: was } = this.menu;
+      const chat = byId.get(this.menu.id);
+      // The menu was made for a chat of the other list.
+      if (chat && chat.archived !== was) {
+        menu.close(menu.element.contains(this.ownerDocument.activeElement));
+      } else if (chat) menu.setDisabled("archive", !chat.archived && isBusy(chat));
     }
 
-    const rows = this.rowsOf(chats, items);
-    const archivedRows = this.rowsOf(archive, archived);
-    this.keepRenamed(rows, archivedRows);
+    const rows: Rows = new Map([
+      [items, []],
+      [archived, []],
+    ]);
+    this.rowsOf(chats, items, rows);
+    this.rowsOf(archive, archived, rows);
+    this.keepRenamed(rows);
     const scroller = scrollerOf(this);
     const place = scroller.scrollTop;
     const focused = this.ownerDocument.activeElement;
-    const moved = [this.arrange(items, rows), this.arrange(archived, archivedRows)].includes(true);
-    archived.hidden = !this.unfolded || archivedRows.length === 0;
+    const moved = [...rows].map(([list, elements]) => this.arrange(list, elements)).includes(true);
+    archived.hidden = !this.unfolded || archived.children.length === 0;
+    const drawn = new Map<Element, SessionSummary>();
+    for (const { element, chat } of this.known.values()) drawn.set(element, chat);
+    for (const item of this.known.values()) this.drawGroup(item, drawn);
     if (!moved) return;
     scroller.scrollTop = place;
     // A row that went from one list to the other has lost the focus on the way.
     if (!(focused instanceof HTMLElement) || !this.box.contains(focused)) return;
-    if (focused !== this.ownerDocument.activeElement || focused.closest("[hidden]")) {
-      const to = focused.closest("[hidden]") ? archiveToggle : focused;
-      to.focus({ preventScroll: true });
+    const to = this.inSight(focused);
+    if (to !== this.ownerDocument.activeElement) to.focus({ preventScroll: true });
+  }
+
+  /** The element, or, when it is hidden now, what is in sight in its place. */
+  private inSight(element: HTMLElement): HTMLElement {
+    const hidden = hiddenAround(element);
+    if (!hidden) return element;
+    for (const { choice, toggle, subchats } of this.known.values()) {
+      if (hidden === subchats) return this.inSight(toggle);
+      if (hidden === toggle) return this.inSight(choice);
+    }
+    return this.archiveToggle;
+  }
+
+  /** Puts the rows of these chats into `list`, those of subchats into the row of their main chat (`UI-68`). */
+  private rowsOf(chats: readonly SessionSummary[], list: HTMLElement, rows: Rows): void {
+    const together = new Map(chats.map((chat) => [chat.session_id, chat]));
+    for (const chat of chats) {
+      const item = this.known.get(chat.session_id);
+      if (!item) continue;
+      const main = mainChatOf(chat, together);
+      const under = main && this.known.get(main.session_id);
+      rows.get(under ? under.subchats : list)?.push(item.element);
+      rows.set(item.subchats, []);
     }
   }
 
-  private rowsOf(chats: readonly SessionSummary[], list: HTMLElement): HTMLElement[] {
-    return chats.flatMap((chat) => {
-      const item = this.known.get(chat.session_id);
-      if (!item) return [];
-      // The menu was made for a chat of the other list.
-      if (this.menu?.id === chat.session_id && !list.contains(item.element)) {
-        this.menu.menu.close(this.menu.menu.element.contains(this.ownerDocument.activeElement));
+  /**
+   * The row whose title the owner is changing stays in the list where it is seen until that ends (`UI-61`), and so
+   * does the row of the main chat around it.
+   */
+  private keepRenamed(rows: Rows): void {
+    let row = this.renaming && this.known.get(this.renaming.id)?.element;
+    // The widget itself may be hidden, in a folded column: the field is seen again when that unfolds.
+    const hidden = row && hiddenAround(row);
+    if (!row || (hidden && hidden !== this.box && this.box.contains(hidden))) return;
+    while (row) {
+      const element: HTMLElement = row;
+      const list = element.parentElement;
+      const here = list && rows.get(list);
+      if (!here) return;
+      if (!here.includes(element)) {
+        for (const there of rows.values()) {
+          const at = there.indexOf(element);
+          if (at >= 0) there.splice(at, 1);
+        }
+        here.splice([...list.children].indexOf(element), 0, element);
       }
-      return [item.element];
-    });
+      row = list.closest("li") ?? undefined;
+    }
   }
 
-  /** The row whose title the owner is changing stays in the list where it is seen until that ends (`UI-61`). */
-  private keepRenamed(rows: HTMLElement[], archivedRows: HTMLElement[]): void {
-    const element = this.renaming && this.known.get(this.renaming.id)?.element;
-    if (!element) return;
-    const [list, here, there] = this.items.contains(element)
-      ? [this.items, rows, archivedRows]
-      : [this.archived, archivedRows, rows];
-    const at = there.indexOf(element);
-    if (at < 0 || !list.contains(element) || list.hidden) return;
-    there.splice(at, 1);
-    here.splice([...list.children].indexOf(element), 0, element);
+  /** Shows the subchats in the row of their main chat, or, folded, how many of them wait and answer (`UI-68`). */
+  private drawGroup(
+    { chat, toggle, marks, subchats }: Item,
+    drawn: ReadonlyMap<Element, SessionSummary>,
+  ): void {
+    const folded = this.folded.has(chat.session_id);
+    const group = [...subchats.children];
+    toggle.hidden = group.length === 0;
+    toggle.setAttribute("aria-expanded", String(!folded));
+    subchats.hidden = folded || group.length === 0;
+    const words = !folded
+      ? []
+      : MARKED.flatMap((state) => {
+          const count = group.filter((row) => drawn.get(row)?.state === state).length;
+          return count === 0
+            ? []
+            : [{ state, text: this.texts.say(`chats.subchats.${state}`, { count }) }];
+        });
+    const drawing = JSON.stringify(words);
+    if (marks.dataset["drawn"] === drawing) return;
+    marks.dataset["drawn"] = drawing;
+    marks.hidden = words.length === 0;
+    marks.replaceChildren(
+      ...words.flatMap(({ state, text }) => {
+        const words = mark(this.ownerDocument, "subchats-mark", text);
+        words.dataset["chatState"] = state;
+        return [words, " "];
+      }),
+    );
+  }
+
+  private fold({ chat: { session_id: id } }: Item): void {
+    if (!this.folded.delete(id)) this.folded.add(id);
+    this.redraw();
   }
 
   /**
@@ -241,7 +338,7 @@ export class ChatListWidget extends Widget {
     for (const child of [...items.children]) if (!kept.has(child)) child.remove();
     const focused = this.ownerDocument.activeElement;
     const still = elements.findIndex(
-      (element) => items.contains(element) && element.contains(focused),
+      (element) => element.parentElement === items && element.contains(focused),
     );
     elements.forEach((element, index) => {
       if (index < still) items.insertBefore(element, elements[still] ?? null);
@@ -311,8 +408,8 @@ export class ChatListWidget extends Widget {
     const entries: MenuEntry[] = [
       { key: "rename", words: texts.say("chats.menu.rename"), act: () => this.rename(item) },
     ];
-    // SES-38: an archived chat cannot be pinned.
-    if (!chat.archived) {
+    // SES-38, SES-51: neither an archived chat nor a subchat can be pinned.
+    if (!chat.archived && chat.main_session_id === undefined) {
       entries.push({
         key: "pin",
         words: texts.say(chat.pinned ? "chats.menu.unpin" : "chats.menu.pin"),
@@ -342,7 +439,7 @@ export class ChatListWidget extends Widget {
     const menu = new ChatMenu(more, more.getAttribute("aria-label") ?? "", entries, guard, () => {
       this.menu = undefined;
     });
-    this.menu = { id, menu };
+    this.menu = { id, archived: chat.archived, menu };
     menu.open();
   }
 
@@ -372,7 +469,7 @@ export class ChatListWidget extends Widget {
       }
     });
     this.renaming = { id, field };
-    item.element.prepend(field);
+    item.choice.before(field);
     this.redraw();
     field.focus();
     field.select();
@@ -392,7 +489,11 @@ export class ChatListWidget extends Widget {
     if (this.connection) this.draw(this.connection.chats.list);
   }
 
-  private item(chat: SessionSummary, current: boolean): HTMLLIElement {
+  private item(
+    chat: SessionSummary,
+    current: boolean,
+    all: ReadonlyMap<string, SessionSummary>,
+  ): HTMLLIElement {
     const doc = this.ownerDocument;
     let item = this.known.get(chat.session_id);
     if (!item) {
@@ -408,14 +509,24 @@ export class ChatListWidget extends Widget {
       more.setAttribute("aria-expanded", "false");
       more.disabled = !this.connected;
       more.append(pictureOf(doc, "more"));
+      const toggle = doc.createElement("button");
+      toggle.type = "button";
+      toggle.dataset["role"] = "subchats-toggle";
+      const marks = doc.createElement("div");
+      const subchats = doc.createElement("ol");
+      subchats.dataset["role"] = "subchats";
       const element = doc.createElement("li");
-      element.append(choice, more);
-      const created: Item = { element, choice, more, chat, drawn: "" };
+      // After the choice, which without a connection is half transparent and would lie over it.
+      element.append(choice, toggle, more, marks, subchats);
+      const created: Item = { element, choice, more, toggle, marks, subchats, chat, drawn: "" };
+      toggle.addEventListener("click", () => this.fold(created));
       more.addEventListener("click", () => this.openMenu(created));
       element.addEventListener("contextmenu", (event) => {
         // The field has a menu of its own, with Paste.
         if (event.target instanceof HTMLInputElement || !this.connected) return;
         event.preventDefault();
+        // Not also in the row of its main chat, which is around it.
+        event.stopPropagation();
         if (this.menu?.id !== created.chat.session_id) this.openMenu(created);
       });
       item = created;
@@ -424,15 +535,19 @@ export class ChatListWidget extends Widget {
     item.chat = chat;
     const listening = current && this.listening;
     const renaming = this.renaming?.id === chat.session_id;
-    const drawing = JSON.stringify([chat, current, listening, renaming]);
+    // The main chat of a subchat that does not stand under it.
+    const main = mainChatOf(chat, all);
+    const alone = main && main.archived !== chat.archived ? main.title : undefined;
+    const drawing = JSON.stringify([chat, current, listening, renaming, alone]);
     if (drawing === item.drawn) return item.element;
     item.drawn = drawing;
 
-    const { choice, more } = item;
-    more.setAttribute(
-      "aria-label",
-      this.texts.say("chats.menu", { title: chatTitle(this.texts, chat.title).words }),
-    );
+    const { choice, more, toggle, subchats } = item;
+    const name = chatTitle(this.texts, chat.title).words;
+    more.setAttribute("aria-label", this.texts.say("chats.menu", { title: name }));
+    for (const part of [toggle, subchats]) {
+      part.setAttribute("aria-label", this.texts.say("chats.subchats", { title: name }));
+    }
     choice.dataset["chatState"] = chat.state;
     if (current) choice.setAttribute("aria-current", "true");
     else choice.removeAttribute("aria-current");
@@ -448,6 +563,16 @@ export class ChatListWidget extends Widget {
     // The field takes the whole width.
     more.hidden = renaming;
     choice.replaceChildren(title, " ", time);
+    if (alone !== undefined) {
+      const { words, lang } = chatTitle(this.texts, alone);
+      const link = mark(doc, "main-chat", words);
+      link.lang = lang;
+      const line = mark(doc, "chat-subchat-of", "");
+      line.append(...phraseNodes(doc, this.texts.compose("chats.subchat_of", { chat: [link] })));
+      // What the row cuts off, as with the title.
+      line.title = line.textContent;
+      choice.append(" ", line);
+    }
     // UI-20: an idle chat has no mark.
     if (chat.state !== "idle") {
       choice.append(" ", mark(doc, "chat-mark", this.texts.say(`chats.${chat.state}`)));
@@ -461,6 +586,11 @@ export class ChatListWidget extends Widget {
     }
     return item.element;
   }
+}
+
+/** What is hidden and has the element in it, if anything. */
+function hiddenAround(element: HTMLElement): HTMLElement | null {
+  return element.closest<HTMLElement>("[hidden]");
 }
 
 /** The title of a chat as text only. */

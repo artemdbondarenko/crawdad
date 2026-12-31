@@ -1281,4 +1281,4 @@ an entry in the client's table of languages.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `UI-66`–`UI-70`, and what `UI-16`, `UI-21`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60` and `UI-62`–`UI-64` say of subchats | The client has no subchats. | #266 |
+| `UI-66`, `UI-67`, `UI-70`, and what `UI-16`, `UI-23`, `UI-27`, `UI-29`, `UI-32`, `UI-40`, `UI-60`, `UI-63` and `UI-64` say of subchats | The client shows subchats in the list and cannot start one: the menu has no **New subchat**. Above the conversation and in it nothing tells a subchat from another chat, and the question before a deletion does not speak of subchats. | #266 |

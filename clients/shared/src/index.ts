@@ -90,6 +90,7 @@ export { MAX_PICTURES, type MessagePicture, type PictureFailure } from "./pictur
 export {
   ChatRegistry,
   chatTitle,
+  mainChatOf,
   titleOrder,
   type ChatFailure,
   type ChatList,
