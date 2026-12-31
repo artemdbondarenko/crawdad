@@ -157,18 +157,23 @@ describe("the window with a picture", () => {
   it("PIC-7: a picture larger than the page is shown whole, and in its actual size on request", () => {
     const { window, dialog, actual } = shown(3840, 100);
     expect(actual.hidden).toBe(false);
+    expect(actual.textContent).toBe("Actual size");
     expect(dialog.hasAttribute("data-actual")).toBe(false);
 
     actual.click();
     expect(dialog.hasAttribute("data-actual")).toBe(true);
-    expect(actual.getAttribute("aria-pressed")).toBe("true");
+    // The button says what a press does now.
+    expect(actual.textContent).toBe("Fit to window");
+    expect(actual.hasAttribute("aria-pressed")).toBe(false);
     actual.click();
     expect(dialog.hasAttribute("data-actual")).toBe(false);
+    expect(actual.textContent).toBe("Actual size");
 
     actual.click();
     window.close();
     window.open(picture(100, 3840));
     expect(actual.hidden).toBe(false);
+    expect(actual.textContent).toBe("Actual size");
     expect(dialog.hasAttribute("data-actual")).toBe(false);
   });
 });

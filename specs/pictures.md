@@ -185,10 +185,11 @@ Covers: `PIC-23`–`PIC-25`, `PIC-27`, `PIC-28`.
   field takes nothing. **New chat** and choosing another chat leave the field without pictures, as
   [`UI-18`](conversation.md) says for the text; the client MUST then send neither the rest of them nor the message.
 - **PIC-7.** The client MUST show the pictures of a message in the entry of the owner, under the text, in their order.
-  Each one MUST open to its full size with the mouse, touch and the keyboard. The place of a picture MUST have its
-  size before it is loaded, so that the conversation does not move (`UI-38`). A picture that cannot be loaded MUST be
-  shown as such. For an entry with `unseen`, the client MUST say under the pictures that the agent has not seen them.
-  Where the client shows a text of the owner elsewhere and there is none, it says **Picture**.
+  Each one MUST open to its full size with the mouse, touch and the keyboard. A picture larger than the page opens
+  whole, with a button that changes to its actual size and back; the button MUST say what a press does. The place of a
+  picture MUST have its size before it is loaded, so that the conversation does not move (`UI-38`). A picture that
+  cannot be loaded MUST be shown as such. For an entry with `unseen`, the client MUST say under the pictures that the
+  agent has not seen them. Where the client shows a text of the owner elsewhere and there is none, it says **Picture**.
 - **PIC-8.** When a picture cannot be sent, the client MUST NOT send the message. When a message with pictures is
   answered with `session.busy` or with an `error` other than `agent_failed`, or is not in the timeline once the client
   is connected again ([`UI-5`](conversation.md)), its text and its pictures MUST be in the field again. In each case
