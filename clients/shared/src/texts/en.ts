@@ -353,6 +353,9 @@ export const ENGLISH = {
   "conversation.older": "Earlier messages",
   "conversation.question": "Question",
   "conversation.stopped": "Stopped",
+  "conversation.subchat_anew":
+    'This is just a new chat: the agent does not know the chat "{title}".',
+  "conversation.subchat_forked": 'The agent remembers the chat "{title}" up to this point.',
   "details.cut": "[The rest of the details was cut.]",
   "details.size": {
     by: "lines",

@@ -21,6 +21,7 @@ import { ShownBlocks } from "../markdown";
 import { align, place, same, setText } from "../place";
 import { errorWords } from "./error-words";
 import { pictureOf } from "./icons";
+import { MainChatButton } from "./main-chat";
 import { mark, nameNodes, phraseNodes, pieceNodes } from "./marks";
 import type { ButtonGuard } from "./guard";
 import { confirmElement, propertiesElement } from "./mode-parts";
@@ -47,11 +48,17 @@ interface Choices {
   hold(button: HTMLButtonElement, action: string): void;
 }
 
+/** On the line of a subchat whose agent does not know the main chat (`STYLE-4`). */
+const WITHOUT_FORK = "data-without-fork";
+
 /** `conversation`: the entries with their tool calls and requests (`UI-3`, `UI-12`–`UI-14`, `UI-19`). */
 export class ConversationWidget extends Widget {
   private readonly list = this.ownerDocument.createElement("ol");
   /** Above the first entry while the timeline goes on there; in sight, it brings the page before (`UI-25`). */
   private readonly older = this.ownerDocument.createElement("button");
+  /** What a subchat begins with, above the first entry (`UI-67`). */
+  private readonly subchatLine = this.ownerDocument.createElement("p");
+  private mainChat: MainChatButton | undefined;
   private olderInSight: IntersectionObserver | undefined;
   private visit: number | undefined;
   /** The owner went to another chat, and nothing of it has been shown yet. */
@@ -93,6 +100,12 @@ export class ConversationWidget extends Widget {
     this.older.dataset["role"] = "older";
     this.older.textContent = this.texts.say("conversation.older");
     this.older.addEventListener("click", () => connection.loadOlder());
+    this.subchatLine.dataset["role"] = "subchat-line";
+    this.subchatLine.hidden = true;
+    this.mainChat = new MainChatButton(this.ownerDocument, this.texts, (id) =>
+      connection.openChat(id),
+    );
+    connection.chats.subscribe(() => this.renamed());
     const view = this.ownerDocument.defaultView;
     if (view && "IntersectionObserver" in view) {
       this.olderInSight = new view.IntersectionObserver((seen) => {
@@ -108,7 +121,7 @@ export class ConversationWidget extends Widget {
     this.pin = new PinnedQuestion(this.ownerDocument, this.texts);
     const history = this.ownerDocument.createElement("div");
     history.dataset["role"] = "history";
-    history.append(this.older, this.list);
+    history.append(this.older, this.subchatLine, this.list);
     this.pictures = new PictureWindow(this.ownerDocument, this.texts);
     this.append(this.pin.root, history, this.pictures.element);
   }
@@ -302,6 +315,45 @@ export class ConversationWidget extends Widget {
       this.entries.map(({ view }) => view.element),
     );
     this.list.hidden = PAIRING_STATES.has(conversation.state);
+    this.drawSubchatLine(conversation);
+  }
+
+  /** The list of chats has changed, and the main chat may have come or have another title (`UI-67`). */
+  private renamed(): void {
+    const scroller = this.watched;
+    if (!this.displayed || !scroller) return;
+    const below = scroller.scrollHeight - scroller.scrollTop;
+    const kept = this.end.isKept(scroller);
+    if (!this.drawSubchatLine(this.displayed)) return;
+    if (!this.isAway()) {
+      // UI-25: a line that comes above moves nothing the owner sees.
+      scroller.scrollTop = scroller.scrollHeight - below;
+      this.end.remember(scroller, kept);
+    }
+    // UI-39: the buttons of a request under the line may have moved.
+    this.guard?.changed();
+  }
+
+  /** Shows the line once the timeline is here from its beginning; whether anything of it has changed. */
+  private drawSubchatLine({ state, fromStart }: Conversation): boolean {
+    const { connection, subchatLine, mainChat } = this;
+    if (!connection || !mainChat) return false;
+    const was = subchatLine.hidden ? "" : subchatLine.textContent;
+    const { current } = connection.chats.list;
+    const chat = current === undefined ? undefined : connection.chats.find(current);
+    const main = chat && connection.chats.mainOf(chat);
+    subchatLine.hidden = !main || !fromStart || PAIRING_STATES.has(state);
+    if (!main || subchatLine.hidden) return was !== "";
+    mainChat.show(main, state === "connected");
+    const forked = chat.without_fork !== true;
+    if (subchatLine.childElementCount === 0 || forked === subchatLine.hasAttribute(WITHOUT_FORK)) {
+      subchatLine.toggleAttribute(WITHOUT_FORK, !forked);
+      const key = forked ? "conversation.subchat_forked" : "conversation.subchat_anew";
+      subchatLine.replaceChildren(
+        ...phraseNodes(this.ownerDocument, this.texts.compose(key, { title: [mainChat.element] })),
+      );
+    }
+    return was !== subchatLine.textContent;
   }
 
   private choices(connection: ChatConnection, modes: readonly Mode[]): Choices {

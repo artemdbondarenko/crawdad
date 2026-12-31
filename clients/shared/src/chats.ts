@@ -161,6 +161,11 @@ export class ChatRegistry {
     return this.chats.get(sessionId);
   }
 
+  /** The main chat of a subchat, wherever each of them is; undefined for any other chat (`UI-67`). */
+  mainOf(chat: SessionSummary): SessionSummary | undefined {
+    return mainChatOf(chat, this.chats);
+  }
+
   /** For the connection: the list is asked for from its first page; what is known stays until it is here. */
   read(): void {
     this.reading = new Map();

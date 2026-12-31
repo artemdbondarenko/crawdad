@@ -504,5 +504,5 @@ A variant with columns, as the one of `default` for a window of medium width; th
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `STYLE-4`, for the hooks of subchats (`main-chat` outside the list, `subchat-line`, the action `subchat`) | The client shows subchats only in the list. | #266 |
+| `STYLE-4`, for the action `subchat` in the menu of a chat | The client cannot start a subchat. | #266 |
 | `PAGE-2`, `STYLE-4`, `UIPKG-9` | There is no widget `changes-button`, so `default` shows no changes in a window narrower than 48rem. | #209 |

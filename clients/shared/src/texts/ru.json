@@ -388,6 +388,8 @@
   "conversation.older": "Более ранние сообщения",
   "conversation.question": "Вопрос",
   "conversation.stopped": "Остановлено",
+  "conversation.subchat_anew": "Это просто новый чат: агент не знает чат «{title}».",
+  "conversation.subchat_forked": "Агент помнит чат «{title}» до этого места.",
   "details.cut": "[Остальные детали обрезаны.]",
   "details.size": {
     "by": "lines",

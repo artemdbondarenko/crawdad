@@ -54,7 +54,9 @@ class FakeConnection implements ChatConnection {
   askAgain(): boolean {
     return true;
   }
-  openChat(): boolean {
+  readonly opened: string[] = [];
+  openChat(sessionId: string): boolean {
+    this.opened.push(sessionId);
     return true;
   }
   loadOlder(): boolean {
@@ -142,6 +144,57 @@ describe("the name of the chat", () => {
     connection.chats.update({ ...chat("a", "Fix the build"), archived: true });
     connection.chats.show("a");
     expect(heading().textContent).toBe("Fix the build");
+  });
+
+  describe("of a subchat", () => {
+    const mainChat = (): HTMLButtonElement | null =>
+      root.querySelector<HTMLButtonElement>('[data-role="main-chat"]');
+
+    beforeEach(() => {
+      connection.chats.update(chat("a", "Fix the build"));
+      connection.chats.update({
+        ...chat("b", "Update"),
+        main_session_id: "a",
+        without_fork: false,
+      });
+      connection.chats.show("b");
+    });
+
+    it("UI-40: has the title of the main chat before it, which shows that chat", () => {
+      expect(heading().textContent).toBe("Update");
+      expect(mainChat()?.textContent).toBe("Fix the build");
+      expect(mainChat()?.nextElementSibling).toBe(heading());
+      mainChat()?.click();
+      expect(connection.opened).toEqual(["a"]);
+
+      connection.chats.update(chat("a", "Fix the <b>build</b>"));
+      expect(mainChat()?.textContent).toBe("Fix the <b>build</b>");
+      expect(mainChat()?.title).toBe("Fix the <b>build</b>");
+      connection.chats.show("a");
+      expect(mainChat()).toBeNull();
+    });
+
+    it("UI-40: names a main chat that is in the archive, or in another place than the subchat", () => {
+      connection.chats.update({ ...chat("a", "Fix the build"), archived: true });
+      expect(mainChat()?.textContent).toBe("Fix the build");
+    });
+
+    it("UI-40: keeps the button, so that the focus stays on it", () => {
+      const button = mainChat();
+      button?.focus();
+      connection.chats.update(chat("a", "Renamed"));
+      expect(mainChat()).toBe(button);
+      expect(document.activeElement).toBe(button);
+    });
+
+    it("UI-40: cannot be opened without a connection, and is not on the pairing screen", () => {
+      connection.change({ state: "lost" });
+      expect(mainChat()?.disabled).toBe(true);
+      connection.change({ state: "unpaired" });
+      expect(mainChat()).toBeNull();
+      connection.change({ state: "connected" });
+      expect(mainChat()?.disabled).toBe(false);
+    });
   });
 
   it("SES-6, UI-40: a chat that began with pictures alone is called Picture", () => {

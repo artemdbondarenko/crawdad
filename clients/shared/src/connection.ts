@@ -367,6 +367,8 @@ export interface Conversation {
   afterDeleted?: true;
   /** The timeline goes on above the first entry; `loadOlder()` brings the next page (`UI-25`). */
   hasOlder?: true;
+  /** The entries begin with the first one of the chat, which is not an empty one (`UI-67`). */
+  fromStart?: true;
   /** The version of the Markdown of answers, as the last `service.ready` said; absent before it (`MD-19`). */
   markdownVersion?: string;
   /** The last request to confirm a new device this connection got, whichever chat is shown. */
@@ -449,6 +451,8 @@ class ChatView {
   /** The pages of the timeline asked for and not here yet; `older` ones go above the others. */
   pagesAsked: Array<"last" | "older"> = [];
   timeline: readonly TimelineEntry[] = [];
+  /** A page of the timeline has come, or the chat began here: `before` tells whether there is more of it. */
+  hasTimeline = false;
   /** The cursor of the page before `timeline`; null when there is none. */
   before: string | null = null;
   entries: ConversationEntry[] = [];
@@ -581,6 +585,7 @@ export class ServiceConnection {
       conversation.hasOlder = true;
     }
     const empty = this.chat.sessionId === undefined;
+    if (this.chat.hasTimeline && this.chat.before === null) conversation.fromStart = true;
     const current = this.mode(empty ? this.newChatModeId : this.chat.modeId);
     if (current) {
       conversation.mode = {
@@ -1282,6 +1287,7 @@ export class ServiceConnection {
       }
       this.chat.draftId = undefined;
       this.chat.sessionId = message.session_id;
+      this.chat.hasTimeline = true;
     } else {
       const index = this.opens.findIndex((open) => open.sessionId === message.session_id);
       const [open] = index < 0 ? [] : this.opens.splice(index, 1);
@@ -1322,6 +1328,7 @@ export class ServiceConnection {
       this.chat.before = page.before;
     } else {
       this.lastPage(page);
+      this.chat.hasTimeline = true;
     }
     const answering =
       this.chat.summary?.state === "answering" || this.chat.summary?.state === "waiting";
