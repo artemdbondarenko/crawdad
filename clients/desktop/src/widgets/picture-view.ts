@@ -27,7 +27,7 @@ export class PictureWindow {
 
   constructor(
     private readonly doc: Document,
-    texts: Texts,
+    private readonly texts: Texts,
   ) {
     this.element = doc.createElement("dialog");
     this.element.dataset["role"] = "full-picture";
@@ -38,7 +38,6 @@ export class PictureWindow {
     this.actual = doc.createElement("button");
     this.actual.type = "button";
     this.actual.dataset["role"] = "picture-actual-size";
-    this.actual.textContent = texts.say("picture.actual_size");
     this.actual.addEventListener("click", () =>
       this.showActual(!this.element.hasAttribute("data-actual")),
     );
@@ -75,7 +74,8 @@ export class PictureWindow {
 
   private showActual(on: boolean): void {
     this.element.toggleAttribute("data-actual", on);
-    this.actual.setAttribute("aria-pressed", String(on));
+    // The button says what a press does, so it has no pressed state.
+    this.actual.textContent = this.texts.say(on ? "picture.fit" : "picture.actual_size");
   }
 }
 

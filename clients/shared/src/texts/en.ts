@@ -491,6 +491,7 @@ export const ENGLISH = {
     "Confirm this device in Crawdad open on a paired device, if it shows the same check value. The wait lasts at most five minutes from when {command} gave the code.",
   picture: "Picture",
   "picture.actual_size": "Actual size",
+  "picture.fit": "Fit to window",
   "picture.not_loaded": "Not loaded. Press to try again.",
   "picture.open": "Open picture {number} of {count}",
   "picture.problem_missing": "Picture not shown: the file is not found or cannot be read",
