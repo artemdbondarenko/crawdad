@@ -121,6 +121,8 @@ class ChatsTest {
     private NewChatMode newChats;
     private PictureStore pictures;
     private Chats chats;
+    /** The chats of every start of the service, also of those that a test left as killed. */
+    private final List<Chats> runs = new ArrayList<>();
     /** The time for the chats, or null for the real one. */
     private volatile Instant now;
     /** Reads the files that an answer names. */
@@ -136,9 +138,11 @@ class ChatsTest {
         start(A, Optional.empty());
     }
 
+    /** Nothing goes on after the test: a chat left as killed would write to the log while another test reads it. */
     @AfterEach
-    void stop() {
-        chats.shutDown();
+    void stop() throws Exception {
+        runs.forEach(Chats::shutDown);
+        everyThreadEnds();
     }
 
     private void start(String workdir, Optional<Instant> lastRevocation) throws Exception {
@@ -152,6 +156,7 @@ class ChatsTest {
                         (delay, task) -> timeouts.add(new Timeout(delay, task))),
                 newChats, folder, lastRevocation, () -> now != null ? now : Instant.now(),
                 task -> threads.add(Thread.ofVirtual().start(task)));
+        runs.add(chats);
     }
 
     private record Timeout(Duration delay, Runnable task) {}
@@ -1121,9 +1126,7 @@ class ChatsTest {
             await(() -> agent.renamed.size() == 3);
             laptop.send(new SessionPinSet(chat[0], true));
             laptop.send(new SessionPinSet(chat[0], false));
-            for (Thread thread : threads) {
-                assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
-            }
+            everyThreadEnds();
             assertThat(laptop.list()).extracting(SessionSummary::title).containsExactly("secret three");
             assertThat(laptop.all).noneMatch(ProtocolMessage.Error.class::isInstance);
         });
@@ -1282,9 +1285,7 @@ class ChatsTest {
             await(() -> agent.moved.size() == 3);
             laptop.send(new UserMessage(chat[0], "again", "ask"));
             laptop.idle(chat[0]);
-            for (Thread thread : threads) {
-                assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
-            }
+            everyThreadEnds();
             assertThat(laptop.all).noneMatch(ProtocolMessage.Error.class::isInstance);
         });
 
@@ -1687,9 +1688,10 @@ class ChatsTest {
         }
     }
 
+    /** Waits also for the threads that others start meanwhile: an iterator would not see them. */
     private void everyThreadEnds() throws InterruptedException {
-        for (Thread thread : threads) {
-            assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+        for (int i = 0; i < threads.size(); i++) {
+            assertThat(threads.get(i).join(Duration.ofSeconds(5))).isTrue();
         }
     }
 
@@ -2118,9 +2120,7 @@ class ChatsTest {
         String left = Files.readString(registry);
         // The agent has started its session only now, and the chat finds out that the service has stopped.
         release.countDown();
-        for (Thread thread : threads) {
-            assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
-        }
+        everyThreadEnds();
 
         assertThat(Files.readString(registry)).isEqualTo(left);
         start(A, Optional.empty());
