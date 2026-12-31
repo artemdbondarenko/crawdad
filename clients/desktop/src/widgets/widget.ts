@@ -5,6 +5,7 @@ import type {
   ServiceConnection,
   Texts,
 } from "@crawdad/shared";
+import type { ChangesPanel } from "../layout/panel";
 import type { PictureTools } from "../pictures/tools";
 import type { Dictation } from "../voice/dictation";
 import type { ButtonGuard } from "./guard";
@@ -45,6 +46,8 @@ export interface WidgetContext {
   readonly pictures: PictureTools;
   /** Holds back buttons that allow, send or stop for a moment (`UI-39`). */
   readonly guard: ButtonGuard;
+  /** The changes in place of the conversation, where they have no column (`VIEW-8`). */
+  readonly panel: ChangesPanel;
   /** Loads the page again once the device is paired (`SCREEN-4`). */
   readonly reload: () => void;
   /** Everything the page says, in its language (`LANG-1`). */

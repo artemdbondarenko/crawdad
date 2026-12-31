@@ -1,0 +1,26 @@
+/* The button that opens the changes in a narrow window (VIEW-1). */
+[data-role="changes-button"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cd-space) / 2);
+}
+
+[data-role="changes-button"][aria-expanded="true"] {
+  border-color: var(--cd-color-accent);
+}
+
+[data-role="changes-count"],
+[data-role="changes-sign"] {
+  min-width: 1lh;
+  border-radius: calc(var(--cd-radius) * 2);
+  padding: 0 calc(var(--cd-space) / 2);
+  background: var(--cd-color-accent);
+  color: var(--cd-color-bg);
+  font-size: calc(var(--cd-font-size) * 0.85);
+  text-align: center;
+}
+
+[data-role="changes-sign"] {
+  background: var(--cd-color-notice);
+  font-weight: bold;
+}

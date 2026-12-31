@@ -88,6 +88,9 @@
     "few": "Git не смог открыть {count} папки.",
     "many": "Git не смог открыть {count} папок."
   },
+  "changes.back_to_chat": "Назад к чату",
+  "changes.back_to_files": "Назад к файлам",
+  "changes.chat_waiting": "Чат ждёт вашего ответа.",
   "changes.count": {
     "by": "count",
     "one": "{count} изменённый файл",

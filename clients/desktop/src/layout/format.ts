@@ -18,6 +18,7 @@ export const WIDGET_IDS = [
   "pairing-request",
   "changes",
   "change",
+  "changes-button",
 ] as const;
 
 export type WidgetId = (typeof WIDGET_IDS)[number];

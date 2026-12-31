@@ -1,0 +1,45 @@
+/* The changes in place of the conversation (VIEW-8): the way back stays above what scrolls. */
+[data-widget]:has(> [data-role="changes-head"]) {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-role="changes-head"] {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: calc(var(--cd-space) / 2) var(--cd-space);
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  padding: calc(var(--cd-space) / 2) var(--cd-space);
+}
+
+[data-role="changes-head"] > button {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--cd-space) / 2);
+}
+
+[data-role="changes-head"] > button > svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* Something in the chat waits for the owner, in the colour of the sign on a strip (LAYOUT-10). */
+[data-role="changes-waiting"] {
+  flex: 1 0 100%;
+  margin: 0;
+  border-inline-start: calc(var(--cd-border-width) * 3) solid var(--cd-color-warning);
+  padding-inline-start: var(--cd-space);
+}
+
+/* Not taken away: a screen reader says only what comes into a line it knows. */
+[data-role="changes-waiting"]:empty {
+  position: absolute;
+  border: none;
+}
+
+[data-role="changes-head"] ~ section {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}

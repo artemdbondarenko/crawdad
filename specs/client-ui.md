@@ -122,7 +122,7 @@ Covers: `PAGE-3`.
   | `composer` | the text field, **Send** and **Stop** (`UI-2`, `UI-15`, `UI-18`); the microphone button and the line about the recording ([`VOICE-1`, `VOICE-7`](voice-input.md)); inside the frame of the field, the pasted pictures ([`PIC-4`](pictures.md)); above the field, the question about trust in the folder (`UI-34`–`UI-37`) | `data-role="chat"`, `data-role="stop"`, `data-role="trust"`, `data-role="voice"`, see `STYLE-4` |
   | `changes` | the changed files as a tree, what is not shown and the sign of recent changes ([`VIEW-3`, `VIEW-6`, `VIEW-9`](changes.md)) | `data-role="changes"`, see `STYLE-4` |
   | `change` | the code of the chosen file with its changes ([`VIEW-4`](changes.md)) | `data-role="change"`, see `STYLE-4` |
-  | `changes-button` | the button that opens the changes where the layout has no columns, with their number ([`VIEW-1`](changes.md)) | `data-role="changes-button"`, `data-role="changes-count"` |
+  | `changes-button` | the button that opens the changes where the layout has no columns, with their number ([`VIEW-1`](changes.md)) | `data-role="changes-button"`, see `STYLE-4` |
 
   A new widget MUST be added to this table, with its hooks, in the same pull request as its code.
   What a widget builds inside itself is its own business, except for the hooks it lists.
@@ -305,7 +305,6 @@ Covers: `PAGE-3`.
   | `data-role="column-head"`, `"column-title"`, `"column-fold"`, `"column-body"` | the line above a column, its title, the button that folds it, what the column holds | — |
   | `data-role="column-strip"`, `"column-sign"`, `"column-words"`, `"column-count"` | the strip of a folded column, the sign that something waits, what the strip says, the number of changed files | — |
   | `data-role="changes"`, `"change"`, `data-changes-state` | the files, the code of one | the state of [`CHG-1`](changes.md) |
-  | `data-role="changes-back"`, `"changes-waiting"` | the way back to the chat where there are no columns, the line that the chat waits for an answer | — |
   | `data-role="changes-untracked"` | the checkbox of [`VIEW-9`](changes.md) | — |
   | `data-role="changes-message"` | the text in place of the tree or of the code | — |
   | `data-role="changes-tree"`, `"changes-folder"`, `"changes-file"`, `"changes-row"` | the tree, a folder and a file in it, the line of one; `aria-selected` marks the chosen file, `aria-expanded` an open folder | — |
@@ -313,11 +312,12 @@ Covers: `PAGE-3`.
   | `data-change` | a file in the tree; a line of code | `new`, `changed`, `deleted`, `renamed`; `same`, `added`, `removed` |
   | `data-role="file-icon"`, `data-file-type` | the icon of a file | `java`, `javascript`, `typescript`, `python`, `bash`, `json`, `yaml`, `diff`, `markdown`, `picture`, `settings`, `link`, `binary`, `other` |
   | `data-role="change-code"`, `"change-part"`, `"change-line"`, `data-line` | the code of a changed file ([`VIEW-4`](changes.md)), lines of it that are shown together, a line | the number of the line |
+  | `data-role="changes-button"`; in it `"changes-count"`, `"changes-sign"` | the button that opens the changes in place of the conversation, their number, and the sign of recent changes ([`VIEW-6`](changes.md)) | `aria-expanded` |
+  | `data-role="changes-head"`; in it `"changes-back"`, `"changes-to-files"`, `"changes-waiting"` | the line above the changes that stand in place of the conversation, and that the chat waits for the owner's answer ([`VIEW-8`](changes.md)) | — |
   | `data-role="change-head"`, `"change-path"`, `"change-note"` | what is above the code: the whole path of the file, and what the code alone does not say | — |
   | `data-role="change-says"`, `"change-more"` | the words for a screen reader before added, removed and unchanged lines, the button that shows folded lines | — |
   | `data-role="change-mark"`, `"change-sign"`, `"old-path"`, `"changes-executable"` | the mark at the corner of the icon, the sign in it, the path before a rename, the line that the right to run changed | — |
   | `data-role="changes-hidden"`, `"changes-nested"`, `"recent-sign"`, `"recent-list"` | the line about what is not shown, the nested repositories in it, a `details`, the sign of recent changes, the list it opens ([`VIEW-6`](changes.md)) | — |
-  | `data-role="file-path"`, `"file-note"`, `"file-code"`, `"file-line"`, `"file-fold"` | the path above the code, a note about the content, the code, a line of it, the button of a folded part | — |
 
   The look of a kind of entry MUST come only from `data-kind`, so that a style can show the owner's
   texts and the agent's answers differently.
@@ -393,7 +393,7 @@ Covers: `PAGE-3`.
   trust scrolls, the field does not; the pictures in it scroll when there are many. From 48rem on the page MUST have
   the columns of `LAYOUT-7`, in the order chats, chat, files, code, each of which scrolls on its own. From 70rem on only the code is folded at first.
   Below that the chat has one of the other three beside it (`one_of`), at first the files. In a window narrower than 48rem the list of chats MUST be above the
-  conversation, limited in height, and scroll on its own, and `changes-button` MUST be in the line above the conversation. In both the list MUST stay in
+  conversation, limited in height, and scroll on its own, and `changes-button` MUST be in the line above the conversation, or under it when the title needs the room. In both the list MUST stay in
   sight while the conversation is scrolled, unless the owner folded it. The owner's texts MUST be on the right, as wide as they need, and the answers take the whole
   width of the conversation. The pairing screen shows the name of the application.
 - **UIPKG-10.** The colours of `default` MUST be those of Solarized Dark, on every screen, with shades of them for the
@@ -505,4 +505,3 @@ A variant with columns, as the one of `default` for a window of medium width; th
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `STYLE-4`, for the action `subchat` in the menu of a chat | The client cannot start a subchat. | #266 |
-| `PAGE-2`, `STYLE-4`, `UIPKG-9` | There is no widget `changes-button`, so `default` shows no changes in a window narrower than 48rem. | #209 |

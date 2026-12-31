@@ -1,5 +1,6 @@
 import type { WidgetId } from "../layout/format";
 import { ChangeWidget } from "./change";
+import { ChangesButtonWidget } from "./changes-button";
 import { ChangesWidget } from "./changes";
 import { ChatListWidget } from "./chat-list";
 import { ChatNameWidget } from "./chat-name";
@@ -27,6 +28,7 @@ export const WIDGETS: Readonly<Record<WidgetId, { tag: string; type: new () => W
   "pairing-request": { tag: "cd-pairing-request", type: PairingRequestWidget },
   changes: { tag: "cd-changes", type: ChangesWidget },
   change: { tag: "cd-change", type: ChangeWidget },
+  "changes-button": { tag: "cd-changes-button", type: ChangesButtonWidget },
 };
 
 /** Defines the custom elements of all widgets in `registry`, once. */

@@ -191,8 +191,8 @@ lines marked. After a commit the list is empty.
 - A yellow sign says that rules of git, or the repository itself, changed within the last hour. Select it to see which:
   the agent can hide a file from you with such a rule.
 - The panel needs git on the computer of the service and a folder you trust. It does not work in your home folder.
-- A window narrower than 768 pixels, such as that of a phone, does not show the changes yet
-  ([issue 209](https://github.com/artemdbondarenko/crawdad/issues/209)).
+- In a window narrower than 768 pixels, such as that of a phone, the button **Changes** above the conversation opens the
+  files in its place. You can go on writing to the agent; **Back to the chat** shows the conversation again.
 
 The rules are in [Changes in the working folder](specs/changes.md).
 

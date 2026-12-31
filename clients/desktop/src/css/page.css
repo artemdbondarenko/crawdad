@@ -10,7 +10,9 @@
 @import "../changed-code.css" layer(widgets);
 @import "../code-block.css" layer(widgets);
 @import "../layout/columns.css" layer(widgets);
+@import "../layout/panel.css" layer(widgets);
 @import "../widgets/change.css" layer(widgets);
+@import "../widgets/changes-button.css" layer(widgets);
 @import "../widgets/changes.css" layer(widgets);
 @import "../widgets/chat-list.css" layer(widgets);
 @import "../widgets/chat-name.css" layer(widgets);

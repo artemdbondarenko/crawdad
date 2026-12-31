@@ -1,4 +1,5 @@
 import type { Texts } from "@crawdad/shared";
+import { saidOfNews, type ChangesNews } from "../changes-news";
 import { iconButton, pictureOf } from "../widgets/icons";
 import type { ColumnId } from "./format";
 
@@ -16,11 +17,7 @@ const WAITING: Partial<Record<ColumnId, "column.chats.waiting" | "column.chat.wa
 };
 
 /** What the columns of the files and of the code say of the changes (`VIEW-1`, `VIEW-6`). */
-export interface ColumnChanges {
-  /** The number of changed files; undefined while none is shown. */
-  readonly count: number | undefined;
-  /** Rules of git or the repository changed a short while ago. */
-  readonly recent: boolean;
+export interface ColumnChanges extends ChangesNews {
   /** Until a file is chosen there is no code to unfold. */
   readonly hasFile: boolean;
 }
@@ -161,19 +158,11 @@ export class Columns {
         : this.texts.say("changes.count", { count: count ?? 0 });
     }
     if (id === "changes") {
-      const more = this.saidOfChanges();
+      const more = saidOfNews(this.texts, this.changes);
       strip.ariaLabel = more ?? null;
       strip.title = more ?? "";
     }
     strip.ariaDisabled = String(id === "file" && !hasFile);
-  }
-
-  private saidOfChanges(): string | undefined {
-    const { count, recent } = this.changes;
-    if (count === undefined) return recent ? this.texts.say("column.changes.recent") : undefined;
-    return this.texts.say(recent ? "column.changes.count_recent" : "column.changes.count", {
-      count,
-    });
   }
 
   private fold(column: Column): void {
@@ -245,7 +234,8 @@ export class Columns {
   }
 }
 
-function scrolledIn(slot: HTMLElement): ReadonlyMap<Element, number> {
+/** How far `slot` and everything in it is scrolled, as far as it is. */
+export function scrolledIn(slot: HTMLElement): ReadonlyMap<Element, number> {
   const scrolled = [slot, ...slot.querySelectorAll("*")].filter(({ scrollTop }) => scrollTop > 0);
   return new Map(scrolled.map((element) => [element, element.scrollTop]));
 }

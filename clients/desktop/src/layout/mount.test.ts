@@ -522,16 +522,20 @@ describe("the changes in the page of default", () => {
       ...more,
     };
     connection.changes.told({ type: "changes.changed", ...status });
-    connection.changes.page({ type: "changes.page", revision: name, entries, next_cursor: null });
+    list(entries);
   };
+  const list = (entries: ChangedFileEntry[]): void =>
+    connection.changes.page({
+      ...{ type: "changes.page", revision: `r${revision}`, entries, next_cursor: null },
+    });
   const answer = (path: string, ...added: string[]): void =>
     connection.changes.filePage({
       ...{ type: "changes.file.page", revision: `r${revision}`, file_id: path, next_cursor: null },
       lines: added.map((text) => ({ change: "added", text })),
     });
-  const open = (width: "wide" | "medium"): void => {
+  const open = (width: "wide" | "medium" | "narrow"): void => {
     media.matchMedia(WIDE);
-    media.set(WIDE, true);
+    media.set(WIDE, width !== "narrow");
     media.matchMedia(WIDEST);
     media.set(WIDEST, width === "wide");
     connection.changes.connected();
@@ -630,9 +634,166 @@ describe("the changes in the page of default", () => {
     seen.mockRestore();
     document.dispatchEvent(new Event("visibilitychange"));
     expect(watched()).toHaveLength(5);
-    // The narrow window has no changes yet.
+    // In the narrow window they are not open yet.
     media.set(WIDEST, false);
     media.set(WIDE, false);
     expect(watched().at(-1)).toBe(false);
+  });
+
+  /** Which of the three stands under the title of the chat in a narrow window. */
+  const inPlace = (): (string | undefined)[] =>
+    [...root.querySelectorAll<HTMLElement>("cd-conversation, cd-changes, cd-change")]
+      .filter((widget) => !widget.closest("[hidden]"))
+      .map((widget) => widget.dataset["widget"]);
+  const role = (name: string): HTMLElement => one(`[data-role=${name}]`);
+  const chat = (id: string, state: SessionSummary["state"]): SessionSummary => ({
+    ...{ session_id: id, title: id, created_at: "2026-12-30T10:00:00Z", state, mode_id: "ask" },
+    ...{ last_turn_at: "2026-12-30T10:00:00Z", pinned: false, archived: false, can_fork: false },
+  });
+  /** Only an open panel asks for the list. */
+  const openPanel = (): void => {
+    role("changes-button").click();
+    count(FILES);
+  };
+
+  it("S-CHG-7, VIEW-1, VIEW-8: on a phone the owner goes from the chat to a file and back", () => {
+    open("narrow");
+    const button = role("changes-button");
+    expect(button.textContent).toBe("Changes!");
+    expect(role("changes-count").hidden && role("changes-sign").hidden).toBe(true);
+    expect(button.hasAttribute("aria-label")).toBe(false);
+    count(FILES);
+    expect(role("changes-count").textContent).toBe("2");
+    expect(button.ariaLabel).toBe("Changes: 2 files");
+    expect([inPlace(), button.ariaExpanded]).toEqual([["conversation"], "false"]);
+
+    const scroller = role("history");
+    scroller.scrollTop = 300;
+    button.click();
+    list(FILES);
+    expect([inPlace(), button.ariaExpanded]).toEqual([["changes"], "true"]);
+    expect(role("changes-to-files").hidden).toBe(true);
+    expect(one("cd-changes").firstElementChild).toBe(role("changes-head"));
+    scroller.scrollTop = 0;
+    role("changes-tree").scrollTop = 40;
+
+    root.querySelector<HTMLElement>("[data-role=changes-file]")?.focus();
+    press("src/app.ts");
+    answer("src/app.ts", "let a;");
+    expect(inPlace()).toEqual(["change"]);
+    expect(one("cd-change").firstElementChild).toBe(role("changes-head"));
+    expect(document.activeElement).toBe(role("changes-to-files"));
+    role("changes-tree").scrollTop = 0;
+    role("changes-to-files").click();
+    expect(inPlace()).toEqual(["changes"]);
+    expect(role("changes-tree").scrollTop).toBe(40);
+    expect(document.activeElement?.getAttribute("role")).toBe("treeitem");
+
+    press("src/app.ts");
+    role("changes-back").click();
+    expect(inPlace()).toEqual(["conversation"]);
+    expect(scroller.scrollTop).toBe(300);
+    expect(document.activeElement).toBe(button);
+    // It opens again where the owner was, and the same button closes it.
+    button.click();
+    expect(inPlace()).toEqual(["change"]);
+    button.click();
+    expect(inPlace()).toEqual(["conversation"]);
+  });
+
+  it("VIEW-6: the button carries the sign of recent changes, without files too", () => {
+    open("narrow");
+    count([], { recent: 1 });
+    expect(role("changes-sign").hidden).toBe(false);
+    expect(role("changes-count").hidden).toBe(true);
+    expect(role("changes-button").title).toMatch(/^Changes: rules of git/);
+  });
+
+  it("S-CHG-7, VIEW-8: the panel stays while the owner writes, and says that the chat waits", () => {
+    open("narrow");
+    connection.chats.update(chat("s1", "answering"));
+    connection.chats.update(chat("s2", "waiting"));
+    connection.chats.show("s1");
+    openPanel();
+    expect(role("changes-waiting").textContent).toBe("");
+    connection.change({ entries: [{ kind: "user", text: "sent" }] });
+    connection.chats.update(chat("s1", "waiting"));
+    expect(inPlace()).toEqual(["changes"]);
+    expect(role("changes-waiting").textContent).toBe("The chat is waiting for your answer.");
+    press("src/app.ts");
+    expect(one("cd-change").contains(role("changes-waiting"))).toBe(true);
+    expect(one("cd-composer").closest("[hidden]")).toBeNull();
+    connection.chats.update(chat("s1", "answering"));
+    expect(role("changes-waiting").textContent).toBe("");
+  });
+
+  it("VIEW-8: another chat, a new one and the pairing screen close the panel", () => {
+    open("narrow");
+    count(FILES);
+    const button = role("changes-button");
+    button.click();
+    connection.change({ visit: 1 });
+    expect(inPlace()).toEqual(["conversation"]);
+    connection.change({ visit: 1, entries: [{ kind: "user", text: "a" }] });
+    button.click();
+    connection.change({ state: "revoked" });
+    connection.change({ state: "connected" });
+    expect(inPlace()).toEqual(["conversation"]);
+  });
+
+  it("VIEW-2: the service hears whether the panel is open", () => {
+    open("narrow");
+    count(FILES);
+    expect(watched()).toEqual([]);
+    role("changes-button").click();
+    press("src/app.ts");
+    expect(watched()).toEqual([true]);
+    role("changes-back").click();
+    expect(watched()).toEqual([true, false]);
+  });
+
+  it("VIEW-8, PAGE-4: what the panel hid is in the columns of a wider window, and it stays open", () => {
+    open("narrow");
+    openPanel();
+    press("src/app.ts");
+    media.set(WIDE, true);
+    expect(inPlace()).toEqual(["conversation", "change"]);
+    expect(root.querySelector("[data-role=changes-head]")).toBeNull();
+    media.set(WIDEST, true);
+    press("src/app.ts");
+    expect(inPlace()).toEqual(["conversation", "changes", "change"]);
+    media.set(WIDEST, false);
+    media.set(WIDE, false);
+    expect(inPlace()).toEqual(["conversation"]);
+  });
+
+  it("VIEW-1: without the files in the layout there is no button, and without the code the files stay", () => {
+    const layout = (...widgets: ("changes" | "change")[]): Layout => ({
+      format: 1,
+      variants: [
+        {
+          root: {
+            region: "app",
+            slots: [{ slot: "main", widgets: ["changes-button", "conversation", ...widgets] }],
+          },
+        },
+      ],
+    });
+    connection.changes.connected();
+    mount(layout("change"));
+    count(FILES);
+    expect(role("changes-button").hidden).toBe(true);
+    expect(inPlace()).toEqual(["conversation"]);
+    connection.changes.watch(true);
+    list(FILES);
+    connection.changes.choose("src/app.ts");
+    expect(inPlace()).toEqual(["change"]);
+    expect(role("changes-to-files").hidden).toBe(true);
+
+    root.replaceChildren();
+    mount(layout("changes"));
+    openPanel();
+    press("src/app.ts");
+    expect(inPlace()).toEqual(["changes"]);
   });
 });
