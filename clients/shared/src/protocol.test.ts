@@ -3,6 +3,7 @@ import type {
   AgentMessageDelta,
   AgentMessageEnd,
   AgentMessageStart,
+  ChangesEntry,
   ErrorMessage,
   Mode,
   ProtocolMessage,
@@ -88,6 +89,18 @@ function describeMessage(message: ProtocolMessage): string {
       return `trust ${message.adapter} in ${message.folder} at ${message.fingerprint}`;
     case "folder.trust.changed":
       return `trusted ${message.trusted}`;
+    case "changes.changed":
+      return `${message.state}: ${message.files} files at ${message.revision ?? "nothing"}`;
+    case "changes.watch":
+      return `watch ${message.open}`;
+    case "changes.list":
+      return `list ${message.revision} from ${message.cursor ?? "first"}`;
+    case "changes.page":
+      return `changes of ${message.revision}: ${message.entries.map(describeChange).join(", ")}`;
+    case "changes.file":
+      return `file ${message.file_id} of ${message.revision} from ${message.cursor ?? "first"}`;
+    case "changes.file.page":
+      return `file ${message.file_id}: ${message.lines.map((line) => `${line.change} ${line.text}`).join(", ")}`;
     case "pairing.request":
       return `confirm ${message.name} from ${message.address} (${message.user_agent ?? "no browser"}) ${message.check}, ${message.expires_in}s`;
     case "pairing.answer":
@@ -98,6 +111,22 @@ function describeMessage(message: ProtocolMessage): string {
       return `paired ${message.name} from ${message.address} at ${message.at}`;
     default: {
       const unknown: never = message;
+      return unknown;
+    }
+  }
+}
+
+/** Names what a revision lists; does not compile if a kind is missing or unknown. */
+function describeChange(entry: ChangesEntry): string {
+  switch (entry.kind) {
+    case "file":
+      return `${entry.change} ${entry.path}`;
+    case "nested":
+      return `nested ${entry.path}`;
+    case "recent":
+      return `${entry.what} at ${entry.changed_at}`;
+    default: {
+      const unknown: never = entry;
       return unknown;
     }
   }
@@ -317,6 +346,38 @@ describe("protocol types generated from the schema", () => {
       { type: "pairing.closed", request_id: "p1", outcome: "declined", device: "laptop" },
       { type: "pairing.closed", request_id: "p1", outcome: "expired" },
       { type: "pairing.notice", name: "phone", address: "100.64.0.7", at: "2026-12-22T10:15:30Z" },
+      {
+        type: "changes.changed",
+        revision: "r1",
+        state: "ready",
+        files: 2,
+        untracked: 1,
+        hidden_files: 0,
+        hidden_folders: 0,
+        closed_folders: 0,
+        nested: 1,
+        recent: 1,
+      },
+      { type: "changes.watch", open: true },
+      { type: "changes.list", revision: "r1" },
+      {
+        type: "changes.page",
+        revision: "r1",
+        entries: [
+          { kind: "file", path: "a", file_id: "0", change: "new", content: "text", size: 1 },
+          { kind: "nested", path: "lib" },
+          { kind: "recent", path: null, what: "global", changed_at: "2026-12-31T10:15:30Z" },
+        ],
+        next_cursor: null,
+      },
+      { type: "changes.file", revision: "r1", file_id: "0", cursor: "1" },
+      {
+        type: "changes.file.page",
+        revision: "r1",
+        file_id: "0",
+        lines: [{ change: "added", text: "a" }],
+        next_cursor: null,
+      },
     ];
 
     expect(messages.map(describeMessage)).toEqual([
@@ -362,6 +423,12 @@ describe("protocol types generated from the schema", () => {
       "pairing p1 declined on laptop",
       "pairing p1 expired",
       "paired phone from 100.64.0.7 at 2026-12-22T10:15:30Z",
+      "ready: 2 files at r1",
+      "watch true",
+      "list r1 from first",
+      "changes of r1: new a, nested lib, global at 2026-12-31T10:15:30Z",
+      "file 0 of r1 from 1",
+      "file 0: added a",
     ]);
   });
 
@@ -406,6 +473,12 @@ describe("protocol types generated from the schema", () => {
       | "pairing.answer"
       | "pairing.closed"
       | "pairing.notice"
+      | "changes.changed"
+      | "changes.watch"
+      | "changes.list"
+      | "changes.page"
+      | "changes.file"
+      | "changes.file.page"
     >();
     expectTypeOf<
       Extract<ProtocolMessage, { type: "agent.message.delta" }>

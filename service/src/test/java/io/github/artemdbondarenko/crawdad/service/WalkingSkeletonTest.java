@@ -113,7 +113,7 @@ class WalkingSkeletonTest {
         });
         // No chat yet: the list is empty (S-SES-1).
         inbox.send(new ProtocolMessage.SessionList(null));
-        assertThat(inbox.first()).isEqualTo(new ProtocolMessage.SessionListPage(List.of(), null));
+        assertThat(inbox.next()).isEqualTo(new ProtocolMessage.SessionListPage(List.of(), null));
     }
 
     @Test
@@ -430,10 +430,11 @@ class WalkingSkeletonTest {
             return ((ProtocolMessage.SessionOpened) next()).sessionId();
         }
 
-        /** The next message but {@code service.ready} and the changes of the list of chats. */
+        /** The next message but {@code service.ready} and the changes of the list of chats and of the folder. */
         ProtocolMessage next() throws InterruptedException {
             ProtocolMessage message = first();
             while (message instanceof ProtocolMessage.ServiceReady
+                    || message instanceof ProtocolMessage.ChangesChanged
                     || message instanceof ProtocolMessage.SessionChanged) {
                 message = first();
             }

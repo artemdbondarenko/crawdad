@@ -116,8 +116,8 @@ Covers: `LOG-3`.
   of an exception that may contain any of them.
 - **LOG-10.** An entry about a picture MUST hold only the device or the chat, the number of bytes and, for a failure, its
   kind. It MUST NOT hold the picture, its id, its address, its description, or the name or the path of its file.
-- **LOG-11.** An entry about the changes in the working folder MUST hold only numbers, the time a count took, the device and
-  the state of `CHG-1`. It MUST NOT hold a path, a content or anything git printed.
+- **LOG-11.** An entry about the changes in the working folder MUST hold only numbers, the time a count took, the device,
+  the state of `CHG-1` and the kind of a failure. It MUST NOT hold a path, a content or anything git printed.
 
 ## Messages
 
@@ -167,6 +167,8 @@ Covers: `LOG-3`.
 | A file of the UI package is a link or too large | WARNING | package, path, why | yes | `UIPKG-5` |
 | The layout of the UI package is not valid | WARNING | package, file, reason | yes | `UIPKG-8` |
 | The changes cannot be counted | WARNING | the state: `no_git`, `foreign_repository`, `unreadable` or `too_slow`; milliseconds it took; written when the state changes | — | `CHG-14`, `LOG-11` |
+| A count of the changes failed in a way nobody expected | WARNING | kind of the failure; the state is `unreadable` then | — | `CHG-14`, `LOG-11` |
+| What the counts of the changes keep on the disk cannot be deleted, or not in time | WARNING | kind of the failure | — | `CHG-15`, `LOG-11` |
 | A request to `/speech` is refused for `Origin` or `Host` | WARNING | address, `Origin`, `Host` | yes | `SPEECH-4` |
 | A request to `/speech` is refused for its key | WARNING | address | yes | `SPEECH-4` |
 | A recording is not recognized | WARNING | device name, seconds of sound, why: the process ended, time limit, not started | — | `SPEECH-13`, `LOG-9` |
@@ -196,4 +198,3 @@ Covers: `LOG-3`.
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `LOG-11` | There is no entry about the changes in the working folder. | #209 |

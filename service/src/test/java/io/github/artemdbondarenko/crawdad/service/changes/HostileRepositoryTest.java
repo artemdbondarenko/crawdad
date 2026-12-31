@@ -125,7 +125,7 @@ class HostileRepositoryTest {
         repository.write(".gitattributes", "* diff=text filter=evil\n");
         ran();
         for (ChangedFile file : result.files()) {
-            assertThat(count.lines(file)).isNotEmpty();
+            assertThat(count.lines(file, Deadline.in(Count.LINES_TIME))).isNotEmpty();
         }
         assertThat(ran()).isEmpty();
         repository.run("sh", "-c", "git config --unset diff.external; git diff HEAD >/dev/null 2>&1; true");

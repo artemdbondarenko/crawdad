@@ -16,6 +16,14 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.AgentTool;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalAnswer;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOption;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.Error;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangedLine;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesChanged;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesEntry;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesFile;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesFilePage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesList;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesPage;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ChangesWatch;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.FolderTrustGive;
@@ -166,6 +174,32 @@ class ProtocolConformanceTest {
             new FolderTrustGive("fake", "/src", "9c1e"),
             new FolderTrustChanged(true),
             new FolderTrustChanged(false),
+            new ChangesChanged("5f0c-7", "ready", 3, 1, 2, 1, 4, 5, 6),
+            new ChangesChanged(null, "untrusted", 0, 0, 0, 0, 0, 0, 0),
+            new ChangesWatch(true),
+            new ChangesWatch(false),
+            new ChangesList("5f0c-7", null),
+            new ChangesList("5f0c-7", "400"),
+            new ChangesPage("5f0c-7", List.of(
+                    new ChangesEntry.File("a", null, "0", "new", true, null, "text", 5L, "added", true),
+                    new ChangesEntry.File("b", null, "1", "changed", null, null, "line_ends", 5_000_000_000L, null,
+                            null),
+                    new ChangesEntry.File("c", null, "2", "deleted", null, null, "binary", null, "removed", null),
+                    new ChangesEntry.File("\\xff", true, "3", "renamed", null, "d", "link", 0L, null, null),
+                    new ChangesEntry.File("e", null, "4", "new", null, null, "too_large", 0L, null, null),
+                    new ChangesEntry.File("f", null, "5", "new", null, null, "not_read", 0L, null, null),
+                    new ChangesEntry.Nested("vendor", null),
+                    new ChangesEntry.Nested("\\xfe", true),
+                    new ChangesEntry.Recent("../.gitignore", null, "gitignore", AT),
+                    new ChangesEntry.Recent(".git/info/exclude", null, "exclude", AT),
+                    new ChangesEntry.Recent(null, null, "global", AT),
+                    new ChangesEntry.Recent(null, null, "repository", AT)), "12"),
+            new ChangesPage("5f0c-7", List.of(), null),
+            new ChangesFile("5f0c-7", "0", null),
+            new ChangesFile("5f0c-7", "0", "1"),
+            new ChangesFilePage("5f0c-7", "0", List.of(new ChangedLine("same", "", null),
+                    new ChangedLine("added", "a", true), new ChangedLine("removed", "b", null)), "1"),
+            new ChangesFilePage("5f0c-7", "0", List.of(), null),
             new PairingRequest("p1", "phone", "100.64.0.7", "Mozilla/5.0", "KXRT", 281),
             new PairingRequest("p2", "Browser", "127.0.0.1", null, "AAAA", 0),
             new PairingAnswer("p1", true),

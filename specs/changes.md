@@ -221,6 +221,7 @@ gets a sign that it waits. The owner unfolds the chat, answers, and goes on with
   | files in the list; nested repositories; recent changes (`CHG-8`), newest first | 2,000 of each | only their number |
   | the content of a file, on the disk or in the last commit | 1 MiB, 20,000 lines | listed as `too_large`, not read |
   | contents read in one count | 64 MiB | listed as `not_read` |
+  | a path in the index or in the last commit | 4,096 bytes, as long as the system takes | `unreadable` |
   | the index of the repository, with its shared part | 128 MiB together | `unreadable` |
   | the memory of one git process, files it maps left out | 1 GiB | `unreadable` |
   | what git prints in one count | 64 MiB | `unreadable` |
@@ -374,5 +375,4 @@ Two codes of `error` ([Codes of errors](conversation.md#codes-of-errors)) belong
 
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
-| `CHG-1`–`CHG-15`, `VIEW-1`–`VIEW-9` | The service can count (`CHG-1`–`CHG-3`, `CHG-5`–`CHG-7`, `CHG-9`, `CHG-10`), finds the recent changes of the rules (`CHG-8`) and has the lines of a file in pages (`CHG-12`), but nothing starts a count yet: nothing reaches a client and there is no panel. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
-| [Messages](#messages) | The messages and the two codes are not in the schema; the codes come into the table of [Conversation](conversation.md) with it. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |
+| `VIEW-1`–`VIEW-9` | The service counts and answers, but there is no panel: the client asks for nothing and shows nothing. | [#209](https://github.com/artemdbondarenko/crawdad/issues/209) |

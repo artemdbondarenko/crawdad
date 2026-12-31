@@ -56,6 +56,12 @@ class ProtocolSchemaTest {
             Map.entry("FolderTrustPage", "folder.trust.page"),
             Map.entry("FolderTrustGive", "folder.trust.give"),
             Map.entry("FolderTrustChanged", "folder.trust.changed"),
+            Map.entry("ChangesChanged", "changes.changed"),
+            Map.entry("ChangesWatch", "changes.watch"),
+            Map.entry("ChangesList", "changes.list"),
+            Map.entry("ChangesPage", "changes.page"),
+            Map.entry("ChangesFile", "changes.file"),
+            Map.entry("ChangesFilePage", "changes.file.page"),
             Map.entry("UserMessage", "user.message"),
             Map.entry("UserPicturesUnseen", "user.pictures.unseen"),
             Map.entry("ApprovalAnswer", "approval.answer"),
@@ -626,6 +632,43 @@ class ProtocolSchemaTest {
     @Tag("TRUST-8")
     void acceptsTheMessagesOfTrustOfTheContract(String message) {
         assertThat(validate(message)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // a path in place of the name of a file; no revision, no file, an empty cursor
+        "{'type':'changes.file','revision':'r','path':'/etc/passwd'}",
+        "{'type':'changes.file','revision':'r','file_id':'0','path':'a'}",
+        "{'type':'changes.file','file_id':'0'}",
+        "{'type':'changes.file','revision':'r'}",
+        "{'type':'changes.file','revision':'r','file_id':'0','cursor':''}",
+        "{'type':'changes.list'}",
+        "{'type':'changes.list','revision':null}",
+        "{'type':'changes.watch'}",
+        "{'type':'changes.watch','open':'yes'}",
+        // numbers with a path, without a number, with a negative one or with another state
+        "{'type':'changes.changed','revision':null,'state':'ready','files':0,'untracked':0,'hidden_files':0,'hidden_folders':0,'closed_folders':0,'nested':0,'recent':0,'path':'a'}",
+        "{'type':'changes.changed','revision':null,'state':'ready','files':0,'untracked':0,'hidden_files':0,'hidden_folders':0,'closed_folders':0,'nested':0}",
+        "{'type':'changes.changed','revision':null,'state':'ready','files':-1,'untracked':0,'hidden_files':0,'hidden_folders':0,'closed_folders':0,'nested':0,'recent':0}",
+        "{'type':'changes.changed','revision':null,'state':'busy','files':0,'untracked':0,'hidden_files':0,'hidden_folders':0,'closed_folders':0,'nested':0,'recent':0}",
+        // an old path without a rename and the other way round, a flag that is not true, a kind nobody knows
+        "{'type':'changes.page','revision':'r','entries':[{'kind':'file','path':'a','file_id':'0','change':'new','old_path':'b','content':'text'}],'next_cursor':null}",
+        "{'type':'changes.page','revision':'r','entries':[{'kind':'file','path':'a','file_id':'0','change':'renamed','content':'text'}],'next_cursor':null}",
+        "{'type':'changes.page','revision':'r','entries':[{'kind':'file','path':'a','file_id':'0','change':'new','untracked':false,'content':'text'}],'next_cursor':null}",
+        "{'type':'changes.page','revision':'r','entries':[{'kind':'nested','path':null}],'next_cursor':null}",
+        "{'type':'changes.page','revision':'r','entries':[{'kind':'recent','what':'global','changed_at':'2026-12-31T10:15:30Z'}],'next_cursor':null}",
+        "{'type':'changes.page','revision':'r','entries':[{'kind':'folder','path':'a'}],'next_cursor':null}",
+        "{'type':'changes.file.page','revision':'r','file_id':'0','lines':[{'change':'new','text':'a'}],'next_cursor':null}",
+        "{'type':'changes.file.page','revision':'r','file_id':'0','lines':[{'change':'same','text':'a','more':false}],'next_cursor':null}",
+        "{'type':'changes.file.page','revision':'r','file_id':'0','lines':[]}"
+    })
+    @Tag("MSG-7")
+    @Tag("CHG-11")
+    @Tag("CHG-12")
+    void rejectsMessagesOfTheChangesOutsideTheContract(String message) {
+        String json = message.replace('\'', '"');
+        assertThat(validate(json)).isNotEmpty();
+        assertThatThrownBy(() -> ProtocolCodec.read(json)).isInstanceOf(ProtocolException.class);
     }
 
     @ParameterizedTest

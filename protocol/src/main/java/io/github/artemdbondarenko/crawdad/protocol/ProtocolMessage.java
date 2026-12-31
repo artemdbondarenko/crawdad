@@ -39,6 +39,12 @@ import java.util.stream.Stream;
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustPage.class, name = "folder.trust.page"),
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustGive.class, name = "folder.trust.give"),
     @JsonSubTypes.Type(value = ProtocolMessage.FolderTrustChanged.class, name = "folder.trust.changed"),
+    @JsonSubTypes.Type(value = ProtocolMessage.ChangesChanged.class, name = "changes.changed"),
+    @JsonSubTypes.Type(value = ProtocolMessage.ChangesWatch.class, name = "changes.watch"),
+    @JsonSubTypes.Type(value = ProtocolMessage.ChangesList.class, name = "changes.list"),
+    @JsonSubTypes.Type(value = ProtocolMessage.ChangesPage.class, name = "changes.page"),
+    @JsonSubTypes.Type(value = ProtocolMessage.ChangesFile.class, name = "changes.file"),
+    @JsonSubTypes.Type(value = ProtocolMessage.ChangesFilePage.class, name = "changes.file.page"),
     @JsonSubTypes.Type(value = ProtocolMessage.UserMessage.class, name = "user.message"),
     @JsonSubTypes.Type(value = ProtocolMessage.UserPicturesUnseen.class, name = "user.pictures.unseen"),
     @JsonSubTypes.Type(value = ProtocolMessage.ApprovalAnswer.class, name = "approval.answer"),
@@ -121,6 +127,25 @@ public sealed interface ProtocolMessage {
 
     /** Where a symbolic link on the path of an item leads: inside or outside the repository. */
     Set<String> TRUST_LINKS = Set.of("inside", "outside");
+
+    /** Why the working folder cannot be compared with its last commit, or that it is. */
+    Set<String> CHANGES_STATES = Set.of("home_folder", "untrusted", "no_git", "no_repository", "foreign_repository",
+            "unreadable", "too_slow", "counting", "ready");
+
+    /** How a file differs from the last commit. */
+    Set<String> FILE_CHANGES = Set.of("new", "changed", "deleted", "renamed");
+
+    /** What can be shown of the content of a changed file. */
+    Set<String> FILE_CONTENTS = Set.of("text", "link", "binary", "too_large", "not_read", "line_ends");
+
+    /** How the right to run a changed file changed. */
+    Set<String> EXECUTABLE_CHANGES = Set.of("added", "removed");
+
+    /** The rules of git that changed lately; {@code repository} is another repository. */
+    Set<String> RECENT_CHANGES = Set.of("gitignore", "exclude", "global", "repository");
+
+    /** Whether a line of a changed file is in both contents, in the new one or in the old one. */
+    Set<String> LINE_CHANGES = Set.of("same", "added", "removed");
 
     /**
      * Service to client, first after the connection opens; {@code markdownVersion} is {@code MAJOR.MINOR};
@@ -372,10 +397,7 @@ public sealed interface ProtocolMessage {
             requireNotEmpty(adapter, "adapter");
             requireNotEmpty(folder, "folder");
             requireNotEmpty(fingerprint, "fingerprint");
-            requirePresent(unchanged, "unchanged");
-            if (unchanged < 0) {
-                throw new IllegalArgumentException("Negative field: unchanged");
-            }
+            requireNumber(unchanged, "unchanged");
             items = requireList(items, "items");
             requireNotEmptyIfPresent(nextCursor, "next_cursor");
         }
@@ -903,6 +925,165 @@ public sealed interface ProtocolMessage {
     }
 
     /**
+     * Service to client, after {@link ServiceReady} and whenever a count ended with another result: numbers only.
+     * {@code revision} is null when there is nothing to list.
+     */
+    record ChangesChanged(
+            @JsonProperty(required = true) String revision,
+            String state,
+            Integer files,
+            Integer untracked,
+            Integer hiddenFiles,
+            Integer hiddenFolders,
+            Integer closedFolders,
+            Integer nested,
+            Integer recent)
+            implements ProtocolMessage {
+        public ChangesChanged {
+            requireNotEmptyIfPresent(revision, "revision");
+            requireOneOf(state, "state", CHANGES_STATES);
+            requireNumber(files, "files");
+            requireNumber(untracked, "untracked");
+            requireNumber(hiddenFiles, "hidden_files");
+            requireNumber(hiddenFolders, "hidden_folders");
+            requireNumber(closedFolders, "closed_folders");
+            requireNumber(nested, "nested");
+            requireNumber(recent, "recent");
+        }
+    }
+
+    /** Client to service: whether the owner can see the changed files or the code of one. */
+    record ChangesWatch(Boolean open) implements ProtocolMessage {
+        public ChangesWatch {
+            requirePresent(open, "open");
+        }
+    }
+
+    /** Client to service: ask for a page of what a revision lists; {@code cursor} is null for the first one. */
+    record ChangesList(String revision, @JsonInclude(JsonInclude.Include.NON_NULL) String cursor)
+            implements ProtocolMessage {
+        public ChangesList {
+            requireNotEmpty(revision, "revision");
+            requireNotEmptyIfPresent(cursor, "cursor");
+        }
+    }
+
+    /** Service to client: files by path, then nested repositories, then recent changes, newest first. */
+    record ChangesPage(String revision, List<ChangesEntry> entries, @JsonProperty(required = true) String nextCursor)
+            implements ProtocolMessage {
+        public ChangesPage {
+            requireNotEmpty(revision, "revision");
+            entries = requireList(entries, "entries");
+            requireNotEmptyIfPresent(nextCursor, "next_cursor");
+        }
+    }
+
+    /**
+     * What a revision lists; the JSON {@code kind} field selects it. {@code escaped} is true when the paths of the
+     * entry are written with {@code \x} and two digits for a byte that is not UTF-8, and null otherwise.
+     */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = ChangesEntry.File.class, name = "file"),
+        @JsonSubTypes.Type(value = ChangesEntry.Nested.class, name = "nested"),
+        @JsonSubTypes.Type(value = ChangesEntry.Recent.class, name = "recent")
+    })
+    sealed interface ChangesEntry {
+
+        /** A changed file; what does not apply to it is null, such as {@code size} for a deleted one. */
+        record File(
+                String path,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Boolean escaped,
+                String fileId,
+                String change,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Boolean untracked,
+                @JsonInclude(JsonInclude.Include.NON_NULL) String oldPath,
+                String content,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Long size,
+                @JsonInclude(JsonInclude.Include.NON_NULL) String executable,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Boolean lossy)
+                implements ChangesEntry {
+            public File {
+                requireNotEmpty(path, "path");
+                requireTrueIfPresent(escaped, "escaped");
+                requireNotEmpty(fileId, "file_id");
+                requireOneOf(change, "change", FILE_CHANGES);
+                requireTrueIfPresent(untracked, "untracked");
+                requireNotEmptyIfPresent(oldPath, "old_path");
+                if ((oldPath != null) != change.equals("renamed")) {
+                    throw new IllegalArgumentException("The field old_path is for a renamed file only");
+                }
+                requireOneOf(content, "content", FILE_CONTENTS);
+                if (size != null && size < 0) {
+                    throw new IllegalArgumentException("Negative field: size");
+                }
+                if (executable != null) {
+                    requireOneOf(executable, "executable", EXECUTABLE_CHANGES);
+                }
+                requireTrueIfPresent(lossy, "lossy");
+            }
+        }
+
+        /** A repository inside the working folder. */
+        record Nested(String path, @JsonInclude(JsonInclude.Include.NON_NULL) Boolean escaped)
+                implements ChangesEntry {
+            public Nested {
+                requireNotEmpty(path, "path");
+                requireTrueIfPresent(escaped, "escaped");
+            }
+        }
+
+        /** Rules of git that changed within the last hour; {@code path} is null when there is none to tell. */
+        record Recent(
+                @JsonProperty(required = true) String path,
+                @JsonInclude(JsonInclude.Include.NON_NULL) Boolean escaped,
+                String what,
+                String changedAt)
+                implements ChangesEntry {
+            public Recent {
+                requireNotEmptyIfPresent(path, "path");
+                requireTrueIfPresent(escaped, "escaped");
+                requireOneOf(what, "what", RECENT_CHANGES);
+                requireMatching(changedAt, "changed_at", TIME);
+            }
+        }
+    }
+
+    /** Client to service: ask for a page of the lines of a file; {@code cursor} is null for the first one. */
+    record ChangesFile(String revision, String fileId, @JsonInclude(JsonInclude.Include.NON_NULL) String cursor)
+            implements ProtocolMessage {
+        public ChangesFile {
+            requireNotEmpty(revision, "revision");
+            requireNotEmpty(fileId, "file_id");
+            requireNotEmptyIfPresent(cursor, "cursor");
+        }
+    }
+
+    /** Service to client: a page of the lines of a file, the old and the new ones in one text. */
+    record ChangesFilePage(
+            String revision,
+            String fileId,
+            List<ChangedLine> lines,
+            @JsonProperty(required = true) String nextCursor)
+            implements ProtocolMessage {
+        public ChangesFilePage {
+            requireNotEmpty(revision, "revision");
+            requireNotEmpty(fileId, "file_id");
+            lines = requireList(lines, "lines");
+            requireNotEmptyIfPresent(nextCursor, "next_cursor");
+        }
+    }
+
+    /** A line without its end; {@code more} is true when the next one goes on with it, and null otherwise. */
+    record ChangedLine(String change, String text, @JsonInclude(JsonInclude.Include.NON_NULL) Boolean more) {
+        public ChangedLine {
+            requireOneOf(change, "change", LINE_CHANGES);
+            requirePresent(text, "text");
+            requireTrueIfPresent(more, "more");
+        }
+    }
+
+    /**
      * Service to client: the last message from the client was rejected; the connection stays open. It names the chat
      * or the new chat of that message, when it named one: at most one of {@code sessionId} and {@code draftId}.
      * {@code itemKind} is the kind of the item of {@link ErrorCode#CONFIGURATION_ITEM_TOO_LONG}, null with any other
@@ -963,6 +1144,19 @@ public sealed interface ProtocolMessage {
     private static void requirePresent(Object value, String field) {
         if (value == null) {
             throw new IllegalArgumentException("Missing field: " + field);
+        }
+    }
+
+    private static void requireNumber(Integer value, String field) {
+        requirePresent(value, field);
+        if (value < 0) {
+            throw new IllegalArgumentException("Negative field: " + field);
+        }
+    }
+
+    private static void requireTrueIfPresent(Boolean value, String field) {
+        if (value != null && !value) {
+            throw new IllegalArgumentException("Wrong value of field: " + field);
         }
     }
 

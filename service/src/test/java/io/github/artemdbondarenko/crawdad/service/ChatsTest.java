@@ -520,6 +520,43 @@ class ChatsTest {
     }
 
     @Test
+    @Tag("CHG-4")
+    void theEndOfEveryToolCallAndOfEveryAnswerIsTold() throws Exception {
+        AtomicInteger ends = new AtomicInteger();
+        chats.whenWorkEnds(ends::incrementAndGet);
+        List<Integer> seen = new CopyOnWriteArrayList<>();
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m1"));
+            for (AgentEvent.ToolStatus status : AgentEvent.ToolStatus.values()) {
+                listener.accept(new AgentEvent.ToolCall("m1", "t " + status, ToolKind.EDIT, "a", status));
+                seen.add(ends.get());
+            }
+            listener.accept(new AgentEvent.End("m1"));
+        };
+        Client laptop = connect("laptop");
+        laptop.idle(laptop.newChat("hello"));
+
+        int calls = AgentEvent.ToolStatus.values().length;
+        assertThat(AgentEvent.ToolStatus.values()[0]).isEqualTo(AgentEvent.ToolStatus.RUNNING);
+        assertThat(seen).isEqualTo(IntStream.range(0, calls).boxed().toList());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (ends.get() < calls) {
+            assertThat(System.nanoTime()).as("the end of the answer within 5 s").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+
+        // An answer that is cut has ended too.
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m2"));
+            listener.accept(request("r1"));
+        };
+        laptop.newChat("again");
+        laptop.next(AgentApprovalRequest.class);
+        chats.shutDown();
+        assertThat(ends).hasValue(calls + 1);
+    }
+
+    @Test
     @Tag("SES-10")
     @Tag("SES-16")
     void aKilledServiceFindsTheAnswerAtTheNextStart() throws Exception {
@@ -3478,7 +3515,7 @@ class ChatsTest {
                 .noneMatch(line -> line.contains("secret-name") || line.contains("private words"));
     }
 
-    /** One connection and what it got. */
+    /** One connection and what it got, but for the changes of the folder: nothing is counted here. */
     private final class Client {
 
         /** Runs on the thread of the agent, inside the chat, with each message. */
@@ -3491,6 +3528,9 @@ class ChatsTest {
         Client(String device) {
             connection = new ClientConnection(chats, newChats, modeId -> Optional.empty(), folder,
                     Endpoints.device(device, device), frame -> {
+                        if (ProtocolCodec.read(frame) instanceof ProtocolMessage.ChangesChanged) {
+                            return;
+                        }
                         frames.add(frame);
                         all.add(ProtocolCodec.read(frame));
                         received.add(ProtocolCodec.read(frame));

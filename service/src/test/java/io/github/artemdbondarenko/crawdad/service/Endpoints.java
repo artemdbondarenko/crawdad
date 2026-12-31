@@ -4,6 +4,7 @@ import io.github.artemdbondarenko.crawdad.adapter.AgentAdapter;
 import io.github.artemdbondarenko.crawdad.adapter.Mode;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.Endpoint;
 import io.github.artemdbondarenko.crawdad.service.CrawdadServer.Heartbeat;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
@@ -47,7 +48,8 @@ final class Endpoints {
         Chats chats = chats(adapter, newChats, folder, InstantSource.system(),
                 task -> Thread.ofVirtual().start(task), CHAT);
         return new Endpoint(chats, newChats, (from, modeId) -> Optional.empty(), folder,
-                connections, device(deviceId, "laptop"), scheduler, heartbeat, (answering, requestId, confirm) -> false);
+                connections, device(deviceId, "laptop"), scheduler, heartbeat, (answering, requestId, confirm) -> false,
+                Changes.none());
     }
 
     /** The id of a chat that is in the registry from the start. */

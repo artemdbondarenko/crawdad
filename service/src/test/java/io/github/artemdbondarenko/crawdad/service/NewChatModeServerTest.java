@@ -14,6 +14,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsChanged;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SettingsNewChatModeSet;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
@@ -92,7 +93,8 @@ class NewChatModeServerTest {
                 "fake", work, InstantSource.system());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", adapter, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats, CrawdadServer.trustedFolder(), CrawdadServer.ChatStores.in(data), Speech.in(data.data()));
+                newChats, CrawdadServer.trustedFolder(), CrawdadServer.ChatStores.in(data), Speech.in(data.data()),
+                Changes.none());
         webSocketClient.start();
         serverLog.addHandler(collect);
     }
@@ -262,13 +264,13 @@ class NewChatModeServerTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message of the type; those before it are skipped. */
+        /** The next message of the type; those before it and the changes of the folder are skipped. */
         <T extends ProtocolMessage> T next(Class<T> type) throws InterruptedException {
             while (true) {
                 String frame = frames.poll(5, TimeUnit.SECONDS);
                 assertThat(frame).as("waiting for " + type.getSimpleName()).isNotNull();
                 ProtocolMessage message = ProtocolCodec.read(frame);
-                if (type.isInstance(message)) {
+                if (type.isInstance(message) && !(message instanceof ProtocolMessage.ChangesChanged)) {
                     return type.cast(message);
                 }
             }

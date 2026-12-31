@@ -24,6 +24,7 @@ record StatusOutput(Map<String, Committed> tracked, List<String> untracked, Set<
     static final String[] COMMAND = {"status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching",
         "--no-renames", "--ignore-submodules=all", "--", "."};
 
+    private static final int MAX_PATH = 4096;
     private static final String NOTHING = "000000";
     /** A name of several lines cannot pass for more than it says: the end of the message is asked for too. */
     private static final Pattern CLOSED = Pattern.compile("^warning: could not open directory '.*': [^':\\n]+$",
@@ -99,8 +100,14 @@ record StatusOutput(Map<String, Committed> tracked, List<String> untracked, Set<
         return false;
     }
 
-    /** Git makes no path with an empty part, {@code .}, {@code ..} or {@code .git} in it; only a forged one has it. */
+    /**
+     * Git makes no path with an empty part, {@code .}, {@code ..} or {@code .git} in it; only a forged one has it. One
+     * that is longer than the system takes is forged too, and would not fit a message.
+     */
     static String checked(String path) throws IOException {
+        if (path.length() > MAX_PATH) {
+            throw new IOException("A path longer than any file has");
+        }
         String folders = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
         for (String part : folders.split("/", -1)) {
             if (part.isEmpty() || part.equals(".") || part.equals("..") || part.equals(".git")) {

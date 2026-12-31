@@ -3,6 +3,8 @@
 ## Requirements
 
 - **Java 25** (a JDK, not only a runtime). On Ubuntu: `sudo apt install openjdk-25-jdk-headless`.
+- git 2.45.0 or newer in the `PATH`: the service counts the changes in the working folder with it, and its
+  tests make repositories.
 - Nothing else. Maven, Node.js and pnpm are downloaded by the build, in the versions pinned in the
   repository.
 

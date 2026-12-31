@@ -27,6 +27,12 @@
     { "$ref": "#/$defs/FolderTrustPage" },
     { "$ref": "#/$defs/FolderTrustGive" },
     { "$ref": "#/$defs/FolderTrustChanged" },
+    { "$ref": "#/$defs/ChangesChanged" },
+    { "$ref": "#/$defs/ChangesWatch" },
+    { "$ref": "#/$defs/ChangesList" },
+    { "$ref": "#/$defs/ChangesPage" },
+    { "$ref": "#/$defs/ChangesFile" },
+    { "$ref": "#/$defs/ChangesFilePage" },
     { "$ref": "#/$defs/UserMessage" },
     { "$ref": "#/$defs/UserPicturesUnseen" },
     { "$ref": "#/$defs/ApprovalAnswer" },
@@ -133,7 +139,8 @@
         "chat_busy", "chat_archived", "subchat_not_pinned", "chat_changed", "chat_deleting", "agent_record_busy",
         "agent_delete_failed", "agent_delete_unknown", "chat_not_deleted", "device_unpaired",
         "folder_changed", "folder_replaced", "folder_unreadable", "trust_not_saved",
-        "configuration_unlisted", "configuration_item_too_long", "adapter_message", "pairing_request_closed"
+        "configuration_unlisted", "configuration_item_too_long", "adapter_message", "pairing_request_closed",
+        "unknown_revision", "change_unavailable"
       ]
     },
     "AdapterName": {
@@ -789,6 +796,222 @@
       "required": ["type", "trusted"],
       "additionalProperties": false,
       "examples": [{ "type": "folder.trust.changed", "trusted": true }]
+    },
+    "RevisionId": {
+      "description": "The name of what a count of the changes found; never given twice.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ChangedFileId": {
+      "description": "The name of a changed file in its revision.",
+      "type": "string",
+      "minLength": 1
+    },
+    "ChangesNumber": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "ChangesChanged": {
+      "description": "Service to client, after service.ready and whenever a count of the changes in the working folder ended with another result: how many files differ from the last commit and what is not shown. The numbers but recent are 0 unless state is ready; revision is null when there is nothing to list.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changes.changed" },
+        "revision": { "oneOf": [{ "$ref": "#/$defs/RevisionId" }, { "type": "null" }] },
+        "state": {
+          "enum": [
+            "home_folder", "untrusted", "no_git", "no_repository", "foreign_repository", "unreadable", "too_slow",
+            "counting", "ready"
+          ]
+        },
+        "files": { "$ref": "#/$defs/ChangesNumber" },
+        "untracked": { "$ref": "#/$defs/ChangesNumber" },
+        "hidden_files": { "$ref": "#/$defs/ChangesNumber" },
+        "hidden_folders": { "$ref": "#/$defs/ChangesNumber" },
+        "closed_folders": { "$ref": "#/$defs/ChangesNumber" },
+        "nested": { "$ref": "#/$defs/ChangesNumber" },
+        "recent": { "$ref": "#/$defs/ChangesNumber" }
+      },
+      "required": [
+        "type", "revision", "state", "files", "untracked", "hidden_files", "hidden_folders", "closed_folders", "nested",
+        "recent"
+      ],
+      "additionalProperties": false,
+      "examples": [
+        { "type": "changes.changed", "revision": "5f0c-7", "state": "ready", "files": 3, "untracked": 1, "hidden_files": 2, "hidden_folders": 1, "closed_folders": 0, "nested": 0, "recent": 1 },
+        { "type": "changes.changed", "revision": null, "state": "no_repository", "files": 0, "untracked": 0, "hidden_files": 0, "hidden_folders": 0, "closed_folders": 0, "nested": 0, "recent": 0 }
+      ]
+    },
+    "ChangesWatch": {
+      "description": "Client to service: whether the owner can see the changed files or the code of one; false at first.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changes.watch" },
+        "open": { "type": "boolean" }
+      },
+      "required": ["type", "open"],
+      "additionalProperties": false,
+      "examples": [{ "type": "changes.watch", "open": true }]
+    },
+    "ChangesList": {
+      "description": "Client to service: ask for a page of what a revision lists; without cursor, the first one.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changes.list" },
+        "revision": { "$ref": "#/$defs/RevisionId" },
+        "cursor": { "$ref": "#/$defs/Cursor" }
+      },
+      "required": ["type", "revision"],
+      "additionalProperties": false,
+      "examples": [
+        { "type": "changes.list", "revision": "5f0c-7" },
+        { "type": "changes.list", "revision": "5f0c-7", "cursor": "400" }
+      ]
+    },
+    "ChangesPage": {
+      "description": "Service to client: a page of the files by path, then of the nested repositories, then of the recent changes, newest first; next_cursor is null on the last page.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changes.page" },
+        "revision": { "$ref": "#/$defs/RevisionId" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/ChangesEntry" } },
+        "next_cursor": { "oneOf": [{ "$ref": "#/$defs/Cursor" }, { "type": "null" }] }
+      },
+      "required": ["type", "revision", "entries", "next_cursor"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "changes.page",
+          "revision": "5f0c-7",
+          "entries": [
+            { "kind": "file", "path": "src/b.ts", "file_id": "0", "change": "renamed", "old_path": "src/a.ts", "content": "text", "size": 120 },
+            { "kind": "file", "path": "old.txt", "file_id": "1", "change": "deleted", "content": "text" },
+            { "kind": "file", "path": "a\\xff.sh", "escaped": true, "file_id": "2", "change": "new", "untracked": true, "content": "text", "size": 5, "executable": "added", "lossy": true },
+            { "kind": "nested", "path": "vendor/lib" },
+            { "kind": "recent", "path": "../.gitignore", "what": "gitignore", "changed_at": "2026-12-31T10:15:30Z" },
+            { "kind": "recent", "path": null, "what": "repository", "changed_at": "2026-12-31T10:15:00Z" }
+          ],
+          "next_cursor": null
+        }
+      ]
+    },
+    "ChangesEntry": {
+      "description": "What a revision lists; kind names what it is.",
+      "type": "object",
+      "required": ["kind"],
+      "oneOf": [
+        { "$ref": "#/$defs/ChangedFileEntry" },
+        { "$ref": "#/$defs/NestedEntry" },
+        { "$ref": "#/$defs/RecentEntry" }
+      ]
+    },
+    "ChangedPath": {
+      "description": "A path relative to the working folder; one above it starts with ../.",
+      "type": "string",
+      "minLength": 1
+    },
+    "EscapedPath": {
+      "description": "The paths of the entry have bytes that are not UTF-8: each is written as \\x and two digits, and a backslash is doubled.",
+      "const": true
+    },
+    "ChangedFileEntry": {
+      "description": "A file that differs from the last commit; size is left out for a deleted one.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "file" },
+        "path": { "$ref": "#/$defs/ChangedPath" },
+        "escaped": { "$ref": "#/$defs/EscapedPath" },
+        "file_id": { "$ref": "#/$defs/ChangedFileId" },
+        "change": { "enum": ["new", "changed", "deleted", "renamed"] },
+        "untracked": { "const": true },
+        "old_path": { "$ref": "#/$defs/ChangedPath" },
+        "content": { "enum": ["text", "link", "binary", "too_large", "not_read", "line_ends"] },
+        "size": { "type": "integer", "minimum": 0 },
+        "executable": { "enum": ["added", "removed"] },
+        "lossy": { "const": true }
+      },
+      "required": ["kind", "path", "file_id", "change", "content"],
+      "if": { "properties": { "change": { "const": "renamed" } } },
+      "then": { "required": ["old_path"] },
+      "else": { "properties": { "old_path": false } },
+      "additionalProperties": false
+    },
+    "NestedEntry": {
+      "description": "A repository inside the working folder, which is not looked into.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "nested" },
+        "path": { "$ref": "#/$defs/ChangedPath" },
+        "escaped": { "$ref": "#/$defs/EscapedPath" }
+      },
+      "required": ["kind", "path"],
+      "additionalProperties": false
+    },
+    "RecentEntry": {
+      "description": "A file of rules that changed within the last hour, or that the repository was replaced; path is null for the global rules and the repository.",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "recent" },
+        "path": { "oneOf": [{ "$ref": "#/$defs/ChangedPath" }, { "type": "null" }] },
+        "escaped": { "$ref": "#/$defs/EscapedPath" },
+        "what": { "enum": ["gitignore", "exclude", "global", "repository"] },
+        "changed_at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["kind", "path", "what", "changed_at"],
+      "additionalProperties": false
+    },
+    "ChangesFile": {
+      "description": "Client to service: ask for a page of the lines of a file of a revision; without cursor, the first one.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changes.file" },
+        "revision": { "$ref": "#/$defs/RevisionId" },
+        "file_id": { "$ref": "#/$defs/ChangedFileId" },
+        "cursor": { "$ref": "#/$defs/Cursor" }
+      },
+      "required": ["type", "revision", "file_id"],
+      "additionalProperties": false,
+      "examples": [
+        { "type": "changes.file", "revision": "5f0c-7", "file_id": "0" },
+        { "type": "changes.file", "revision": "5f0c-7", "file_id": "0", "cursor": "1" }
+      ]
+    },
+    "ChangesFilePage": {
+      "description": "Service to client: a page of the lines of a file, the old and the new ones in one text; next_cursor is null on the last page.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changes.file.page" },
+        "revision": { "$ref": "#/$defs/RevisionId" },
+        "file_id": { "$ref": "#/$defs/ChangedFileId" },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/ChangedLine" } },
+        "next_cursor": { "oneOf": [{ "$ref": "#/$defs/Cursor" }, { "type": "null" }] }
+      },
+      "required": ["type", "revision", "file_id", "lines", "next_cursor"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "changes.file.page",
+          "revision": "5f0c-7",
+          "file_id": "0",
+          "lines": [
+            { "change": "same", "text": "one" },
+            { "change": "removed", "text": "two" },
+            { "change": "added", "text": "a part of a long line", "more": true }
+          ],
+          "next_cursor": "1"
+        }
+      ]
+    },
+    "ChangedLine": {
+      "description": "A line without its end; more is true when the next one goes on with the same line.",
+      "type": "object",
+      "properties": {
+        "change": { "enum": ["same", "added", "removed"] },
+        "text": { "type": "string" },
+        "more": { "const": true }
+      },
+      "required": ["change", "text"],
+      "additionalProperties": false
     },
     "UserMessage": {
       "description": "Client to service: text the owner sends to the agent, in the chat of session_id, or as the first text of a new chat named by draft_id; mode_id is the mode the client showed, and pictures names pictures the client has sent before. The text may be empty only when there are pictures.",

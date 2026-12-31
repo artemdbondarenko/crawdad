@@ -46,11 +46,16 @@ final class RepositoryFinder {
         this.user = user;
     }
 
+    /** Whether {@code workingFolder} is the home folder of the user, or holds it; reads nothing in it. */
+    boolean isHome(Path workingFolder) {
+        return real(home).startsWith(real(workingFolder));
+    }
+
     /** The repository of the nearest {@code .git}, from {@code workingFolder} upwards. */
     Repository find(Path workingFolder) throws NoRepositoryException {
         try {
             Path folder = workingFolder.toRealPath();
-            if (real(home).startsWith(folder)) {
+            if (isHome(folder)) {
                 throw new NoRepositoryException(ChangesState.HOME_FOLDER);
             }
             List<Path> places = closed.stream().map(RepositoryFinder::real).toList();

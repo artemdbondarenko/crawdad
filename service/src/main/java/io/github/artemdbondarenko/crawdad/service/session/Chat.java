@@ -727,6 +727,9 @@ final class Chat {
                         call.title(), call.status().wireName()));
                 tellViewers(new ProtocolMessage.AgentTool(id, call.messageId(), call.toolId(),
                         call.kind().wireName(), call.title(), call.status().wireName()));
+                if (call.status() != AgentEvent.ToolStatus.RUNNING) {
+                    chats.workEnded();
+                }
             }
             case AgentEvent.PictureMade made -> {
                 Copied copied = current.pictures.made(kept);
@@ -878,6 +881,7 @@ final class Chat {
         } finally {
             // Whatever has failed, the turn does not wait for this answer for ever.
             current.over.complete(null);
+            chats.workEnded();
         }
     }
 

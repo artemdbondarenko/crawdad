@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.RevokeTest.Inbox;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
@@ -66,7 +67,8 @@ class PicturesServerTest {
         stores = CrawdadServer.ChatStores.in(data);
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", adapter, Optional.empty(), devices,
                 connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                Endpoints.safeModes(adapter), CrawdadServer.trustedFolder(), stores, Speech.in(data.data()));
+                Endpoints.safeModes(adapter), CrawdadServer.trustedFolder(), stores, Speech.in(data.data()),
+                Changes.none());
         webSocketClient.start();
     }
 
