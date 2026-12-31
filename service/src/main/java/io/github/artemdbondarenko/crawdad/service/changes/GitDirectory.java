@@ -6,12 +6,16 @@ import io.github.artemdbondarenko.crawdad.service.storage.NativeFiles.RefusedExc
 import io.github.artemdbondarenko.crawdad.service.storage.NativeFiles.Status;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -33,6 +37,12 @@ import java.util.zip.DeflaterOutputStream;
  * copy of the index and of the rules, and the name of the last commit; the objects are read where they are.
  */
 final class GitDirectory {
+
+    /** Nobody else reads what is kept ({@code FILE-4}). */
+    private static final FileAttribute<Set<PosixFilePermission>> OWNER_FOLDER =
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
+    private static final FileAttribute<Set<PosixFilePermission>> OWNER_FILE =
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
 
     /** The index of the repository with its shared part. */
     static final int MAX_INDEX = 128 * 1024 * 1024;
@@ -98,7 +108,7 @@ final class GitDirectory {
         Source now = new Source(repository, prefix, head, format, index);
         if (!now.equals(source)) {
             source = null;
-            Files.writeString(directory.resolve("HEAD"), head.isEmpty() ? "ref: refs/heads/none\n" : head + "\n");
+            write(directory.resolve("HEAD"), RawText.bytes(head.isEmpty() ? "ref: refs/heads/none\n" : head + "\n"));
             index(repository, index);
             adjust(repository, prefix, git);
             source = now;
@@ -128,8 +138,7 @@ final class GitDirectory {
 
     /** The folder where git is started when it needs none of the owner's. */
     Path folder() throws IOException {
-        return Files.createDirectories(folder,
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        return Files.createDirectories(folder, OWNER_FOLDER);
     }
 
     /** The places git gets for a comparison of {@code repository}. */
@@ -190,11 +199,11 @@ final class GitDirectory {
         String name = HexFormat.of().formatHex(digest.digest(content));
         Path object = object(name);
         if (!Files.exists(object)) {
-            Files.createDirectories(object.getParent());
+            Files.createDirectories(object.getParent(), OWNER_FOLDER);
             // A count that is cut short leaves no half of an object under its name.
             Path part = folder.resolve("object");
             Deflater fast = new Deflater(Deflater.BEST_SPEED);
-            try (OutputStream out = new DeflaterOutputStream(Files.newOutputStream(part), fast)) {
+            try (OutputStream out = new DeflaterOutputStream(create(part), fast)) {
                 out.write(head);
                 out.write(content);
             } finally {
@@ -241,12 +250,12 @@ final class GitDirectory {
             throw new IOException("Unknown names of objects");
         }
         delete(directory);
-        Files.createDirectories(directory.resolve("objects/info"));
-        Files.createDirectories(directory.resolve("refs"));
-        Files.createDirectories(directory.resolve("info"));
-        Files.createDirectories(configuration.resolve("git"));
+        Files.createDirectories(directory.resolve("objects/info"), OWNER_FOLDER);
+        Files.createDirectories(directory.resolve("refs"), OWNER_FOLDER);
+        Files.createDirectories(directory.resolve("info"), OWNER_FOLDER);
+        Files.createDirectories(configuration.resolve("git"), OWNER_FOLDER);
         boolean sha256 = format.equals("sha256");
-        Files.writeString(directory.resolve("config"), """
+        write(directory.resolve("config"), RawText.bytes("""
                 [core]
                 repositoryformatversion = %d
                 bare = false
@@ -254,11 +263,11 @@ final class GitDirectory {
                 untrackedCache = false
                 bigFileThreshold = 1m
                 hooksPath = /dev/null
-                %s""".formatted(sha256 ? 1 : 0, sha256 ? "[extensions]\nobjectformat = sha256\n" : ""));
+                %s""".formatted(sha256 ? 1 : 0, sha256 ? "[extensions]\nobjectformat = sha256\n" : "")));
         // What is compared is what is on the disk, and a filter would be a program of the repository.
-        Files.writeString(directory.resolve("info/attributes"),
-                "* -text -eol -ident -filter -working-tree-encoding\n");
-        Files.write(directory.resolve("objects/info/alternates"),
+        write(directory.resolve("info/attributes"),
+                RawText.bytes("* -text -eol -ident -filter -working-tree-encoding\n"));
+        write(directory.resolve("objects/info/alternates"),
                 RawText.bytes(quoted(RawText.of(repository.common().resolve("objects"))) + "\n"));
     }
 
@@ -273,6 +282,27 @@ final class GitDirectory {
             }
         }
         return quoted.append('"').toString();
+    }
+
+    /** Creates a file, or empties the one that is there. */
+    private static OutputStream create(Path file) throws IOException {
+        return Channels.newOutputStream(Files.newByteChannel(file,
+                Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING),
+                OWNER_FILE));
+    }
+
+    private static void write(Path file, byte[] content) throws IOException {
+        try (OutputStream out = create(file)) {
+            out.write(content);
+        }
+    }
+
+    /** Deletes everything that is kept here ({@code CHG-15}). */
+    void clear() throws IOException {
+        source = null;
+        keptObjects = 0;
+        keptIndex = 0;
+        delete(folder);
     }
 
     static void delete(Path folder) throws IOException {
@@ -294,7 +324,7 @@ final class GitDirectory {
             exclude.append("\n/").append(RawText.of(repository.root().relativize(place))
                     .replaceAll("[\\\\*?\\[ ]", "\\\\$0")).append("\n");
         }
-        Files.write(directory.resolve("info/exclude"), RawText.bytes(exclude.toString()));
+        write(directory.resolve("info/exclude"), RawText.bytes(exclude.toString()));
         Map<What, Status> found = new EnumMap<>(What.class);
         try (FolderFiles files = FolderFiles.open(repository.common())) {
             Status status = files.status(RawText.bytes("info/exclude"));
@@ -303,7 +333,7 @@ final class GitDirectory {
             }
         }
         Path global = globalRules(git);
-        Files.write(configuration.resolve("git/ignore"), global == null ? NO_INPUT : readAnywhere(global, found));
+        write(configuration.resolve("git/ignore"), global == null ? NO_INPUT : readAnywhere(global, found));
         rulesOutside = found;
     }
 
@@ -401,7 +431,7 @@ final class GitDirectory {
         }
         byte[] index = readBelow(repository.directory(), "index", MAX_INDEX);
         makeRoom(index.length);
-        Files.write(copy, index);
+        write(copy, index);
         // Git reads the content of a file that changed in the moment the index was written; it tells by this time.
         Files.setLastModifiedTime(copy, FileTime.from(status.modified()));
         String text = RawText.of(index);
@@ -419,7 +449,7 @@ final class GitDirectory {
                     byte[] shared = readBelow(repository.directory(), name, left);
                     left -= shared.length;
                     makeRoom(shared.length);
-                    Files.write(directory.resolve(name), shared);
+                    write(directory.resolve(name), shared);
                 }
             }
         }

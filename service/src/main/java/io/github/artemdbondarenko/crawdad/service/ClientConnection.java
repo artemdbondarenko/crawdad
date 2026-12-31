@@ -5,6 +5,8 @@ import io.github.artemdbondarenko.crawdad.protocol.ErrorCode;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolCodec;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolException;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
+import io.github.artemdbondarenko.crawdad.service.changes.ChangesClient;
 import io.github.artemdbondarenko.crawdad.service.device.Device;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.session.ChatClient;
@@ -20,13 +22,14 @@ import java.util.function.Function;
 
 /**
  * The service side of one WebSocket connection: reads the messages of the client and passes them to the
- * {@link Chats}, the settings and the trust in the folder, and remembers which requests for approval the client was
- * sent ({@code SES-11}). A message it cannot accept gets an {@code error} reply; the connection stays open.
+ * {@link Chats}, the settings, the trust in the folder and the {@link Changes} in it, and remembers which requests
+ * for approval the client was sent ({@code SES-11}). A message it cannot accept gets an {@code error} reply; the
+ * connection stays open.
  *
  * <p>The state is guarded by {@code this}; nothing but {@link #send} and registering with the chats is done while
  * holding it. Once {@link #end} has run, nothing more reaches the client.
  */
-final class ClientConnection implements ChatClient {
+final class ClientConnection implements ChatClient, ChangesClient {
 
     /** The Markdown dialect of the one contract version there is ({@code MD-19}). */
     static final String MARKDOWN_VERSION = "1.0";
@@ -38,6 +41,7 @@ final class ClientConnection implements ChatClient {
     private final Device device;
     private final Consumer<String> send;
     private final PairingAnswers pairingAnswers;
+    private final Changes changes;
     /** The requests to confirm a new device this client was sent; guarded by {@code this}. */
     private final Set<String> pairingShown = new HashSet<>();
     /** Every request for approval this client was sent while it was open; guarded by {@code this}. */
@@ -66,13 +70,19 @@ final class ClientConnection implements ChatClient {
     ClientConnection(Chats chats, NewChatMode newChats,
             Function<String, Optional<ProtocolMessage.Error>> setNewChatMode,
             FolderGate folder, Device device, Consumer<String> send) {
-        this(chats, newChats, setNewChatMode, folder, device, send, (answering, requestId, confirm) -> false);
+        this(chats, newChats, setNewChatMode, folder, device, send, (answering, requestId, confirm) -> false,
+                Changes.none());
     }
 
-    /** As the other constructor; {@code pairingAnswers} takes the answers to requests to confirm a new device. */
+    /**
+     * As the other constructor, where nothing is counted; {@code pairingAnswers} takes the answers to requests to
+     * confirm a new device.
+     */
     ClientConnection(Chats chats, NewChatMode newChats,
             Function<String, Optional<ProtocolMessage.Error>> setNewChatMode,
-            FolderGate folder, Device device, Consumer<String> send, PairingAnswers pairingAnswers) {
+            FolderGate folder, Device device, Consumer<String> send, PairingAnswers pairingAnswers,
+            Changes changes) {
+        this.changes = changes;
         this.pairingAnswers = pairingAnswers;
         this.chats = chats;
         this.newChats = newChats;
@@ -82,10 +92,20 @@ final class ClientConnection implements ChatClient {
         this.send = send;
     }
 
-    /** Tells the client what the agent can do, its modes and whether the folder is trusted ({@code MSG-3}). */
+    /**
+     * Tells the client what the agent can do, its modes and whether the folder is trusted ({@code MSG-3}), then what
+     * has changed in the folder ({@code CHG-11}).
+     */
     void open() {
         folder.check();
         folder.greet(this::ready);
+        if (started) {
+            changes.connected(this);
+            if (ended) {
+                // The connection may have closed before the changes knew it.
+                changes.disconnected(this);
+            }
+        }
     }
 
     private synchronized void ready(boolean folderTrusted) {
@@ -135,6 +155,7 @@ final class ClientConnection implements ChatClient {
             ended = true;
         }
         chats.disconnected(this);
+        changes.disconnected(this);
     }
 
     @Override
@@ -199,6 +220,9 @@ final class ClientConnection implements ChatClient {
             case ProtocolMessage.FolderTrustGet get -> questions.accept(() -> ask(get.cursor()));
             case ProtocolMessage.FolderTrustGive give -> questions.accept(
                     () -> folder.give(give, device).ifPresent(this::send));
+            case ProtocolMessage.ChangesWatch watch -> work.accept(() -> changes.watch(this, watch.open()));
+            case ProtocolMessage.ChangesList list -> work.accept(() -> changes.list(this, list));
+            case ProtocolMessage.ChangesFile file -> work.accept(() -> changes.file(this, file));
             case ProtocolMessage.PairingAnswer answer -> {
                 if (!wasShown(answer) || !pairingAnswers.answer(device, answer.requestId(), answer.confirm())) {
                     sendErrorOfNoChat(ErrorCode.PAIRING_REQUEST_CLOSED,

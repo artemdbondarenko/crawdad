@@ -71,6 +71,11 @@ Crawdad runs the Claude Code installed on your machine. It does not include Clau
 
 The minimum supported version of Claude Code will be stated here once there is something to run.
 
+### git
+
+The service counts the changed files of the working folder with the git of your machine, for the panel that will
+show them. It needs git 2.45.0 or newer; without it everything else works.
+
 ### Codex CLI
 
 The agent adapter this repository builds, `codex`, runs Codex CLI by OpenAI. Crawdad does not

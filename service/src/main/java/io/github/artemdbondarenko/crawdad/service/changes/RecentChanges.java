@@ -87,6 +87,11 @@ final class RecentChanges {
                 .toList();
     }
 
+    /** Those of {@code recent} that are within the hour before {@code now} still. */
+    static List<Recent> within(List<Recent> recent, Instant now) {
+        return recent.stream().filter(change -> !isOver(change.changedAt(), now)).toList();
+    }
+
     private static Recent recent(Rules rules, Instant at) {
         return new Recent(rules.what(), rules.path(), at);
     }

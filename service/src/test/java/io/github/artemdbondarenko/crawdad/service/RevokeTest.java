@@ -434,11 +434,12 @@ class RevokeTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message but {@code service.ready} and the changes of the settings and of the list of chats. */
+        /** The next message but {@code service.ready} and the changes of the settings, the list of chats and the folder. */
         ProtocolMessage next() throws InterruptedException {
             ProtocolMessage message = first();
             while (message instanceof ProtocolMessage.ServiceReady
                     || message instanceof ProtocolMessage.SettingsChanged
+                    || message instanceof ProtocolMessage.ChangesChanged
                     || message instanceof ProtocolMessage.SessionChanged) {
                 message = first();
             }

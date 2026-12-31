@@ -1,6 +1,7 @@
 package io.github.artemdbondarenko.crawdad.service.changes;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.artemdbondarenko.crawdad.service.changes.ChangedFile.Change;
@@ -556,6 +557,14 @@ class CountTest {
         Files.writeString(real.resolve("f"), "FOREIGN");
         assertThat(count.count(repository.root()).state()).isEqualTo(ChangesState.UNREADABLE);
         assertThat(isStored("FOREIGN")).isFalse();
+    }
+
+    @Test
+    @Tag("CHG-9")
+    void aPathLongerThanTheSystemTakesIsRefused() throws Exception {
+        String longest = "a/".repeat(2047) + "bb";
+        assertThat(StatusOutput.checked(longest)).isEqualTo(longest);
+        assertThatThrownBy(() -> StatusOutput.checked(longest + "b")).isInstanceOf(IOException.class);
     }
 
     @Test

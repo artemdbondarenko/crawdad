@@ -8,6 +8,7 @@ export type {
   AgentTool,
   ApprovalAnswer,
   ApprovalOption,
+  ChangesEntry,
   AgentEntry as AgentTimelineEntry,
   ApprovalEntry as ApprovalTimelineEntry,
   CrawdadProtocolMessage as ProtocolMessage,

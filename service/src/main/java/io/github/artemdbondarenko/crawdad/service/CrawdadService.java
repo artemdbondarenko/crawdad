@@ -9,6 +9,7 @@ import io.github.artemdbondarenko.crawdad.service.ServiceConfig.WrongOptionExcep
 import io.github.artemdbondarenko.crawdad.service.adapter.AgentAdapters;
 import io.github.artemdbondarenko.crawdad.service.adapter.ProtectedPaths;
 import io.github.artemdbondarenko.crawdad.service.adapter.AgentAdapters.RefusedAdapterException;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
 import io.github.artemdbondarenko.crawdad.service.cli.Cli;
 import io.github.artemdbondarenko.crawdad.service.control.ControlSocket;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
@@ -291,7 +292,7 @@ public final class CrawdadService {
             try {
                 server = CrawdadServer.start(config, CLIENT_FILES, agent.adapter(), certificate, devices,
                         connections, codes, CrawdadServer.Heartbeat.DEFAULT, ui, newChats, trust, stores,
-                        Speech.in(data.data()));
+                        Speech.in(data.data()), Changes.in(agent.workingDirectory(), data.data()));
             } catch (Exception e) {
                 control.close();
                 throw e;

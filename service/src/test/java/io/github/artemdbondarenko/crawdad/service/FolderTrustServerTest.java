@@ -32,6 +32,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TrustItem;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
 import io.github.artemdbondarenko.crawdad.service.adapter.FakeAgentAdapter;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
 import io.github.artemdbondarenko.crawdad.service.device.ConnectionRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.DeviceRegistry;
 import io.github.artemdbondarenko.crawdad.service.device.Listener;
@@ -110,7 +111,7 @@ class FolderTrustServerTest {
                 FolderTrustStore.in(data, devices.lastRevocation()), Clock.systemUTC());
         server = CrawdadServer.start(new ServiceConfig("127.0.0.1", 0), "static/", agent, Optional.empty(),
                 devices, connections, new PairingCodes(), CrawdadServer.Heartbeat.DEFAULT, Optional.empty(),
-                newChats, trust, CrawdadServer.ChatStores.in(data), Speech.in(data.data()));
+                newChats, trust, CrawdadServer.ChatStores.in(data), Speech.in(data.data()), Changes.none());
     }
 
     @AfterEach
@@ -646,13 +647,14 @@ class FolderTrustServerTest {
             Thread.sleep(100);
         }
 
-        /** The next message of the type; those before it and the changes of the list of chats are skipped. */
+        /** The next message of the type; those before it and the changes of the list of chats and of the folder are skipped. */
         <T extends ProtocolMessage> T next(Class<T> type) throws InterruptedException {
             while (true) {
                 String frame = frames.poll(5, TimeUnit.SECONDS);
                 assertThat(frame).as("waiting for " + type.getSimpleName()).isNotNull();
                 ProtocolMessage message = ProtocolCodec.read(frame);
-                if (type.isInstance(message) && !(message instanceof SessionChanged)) {
+                if (type.isInstance(message) && !(message instanceof SessionChanged)
+                        && !(message instanceof ProtocolMessage.ChangesChanged)) {
                     return type.cast(message);
                 }
             }

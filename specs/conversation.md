@@ -1257,6 +1257,8 @@ in [Pictures in the chat](pictures.md#messages).
 | `configuration_item_too_long` | an item does not fit a page; `item_kind` is its kind ([Item](folder-trust.md#item)) |
 | `adapter_message` | the adapter gave the reason, and `message` holds it ([`LANG-13`](language.md)) |
 | `pairing_request_closed` | the request to confirm a new device was never sent to this connection, or is closed (`MSG-23`) |
+| `unknown_revision` | the service does not have this revision of the changes, or no such file in it ([`CHG-12`](changes.md)) |
+| `change_unavailable` | the lines of this changed file cannot be given ([Entry](changes.md#entry), `CHG-9`) |
 
 A code MUST NOT be reused with another meaning. A new kind of failure gets a new code in the same pull request.
 

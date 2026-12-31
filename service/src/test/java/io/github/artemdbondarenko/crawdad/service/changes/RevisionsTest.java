@@ -49,6 +49,7 @@ class RevisionsTest {
 
     private String counted() throws IOException {
         assertThat(revisions.add(count.count(repository.root()))).isTrue();
+        revisions.tidy();
         assertThat(revisions.current().result().state()).isEqualTo(ChangesState.READY);
         return revisions.current().name();
     }
@@ -56,7 +57,8 @@ class RevisionsTest {
     /** The lines of the file {@code path} in short, such as {@code +two}. */
     private List<String> lines(String revision, String path) throws Exception {
         List<String> paths = revisions.find(revision).result().files().stream().map(ChangedFile::path).toList();
-        return revisions.lines(revision, paths.indexOf(path)).stream().flatMap(List::stream)
+        return revisions.lines(revision, paths.indexOf(path), Deadline.in(Count.LINES_TIME)).stream()
+                .flatMap(List::stream)
                 .map(line -> (line.change() == Change.SAME ? " " : line.change() == Change.ADDED ? "+" : "-")
                         + line.text()).toList();
     }
@@ -145,10 +147,10 @@ class RevisionsTest {
     void whatHasNoLinesOrIsNotThereIsRefused() throws Exception {
         repository.write("zero", "a\0");
         String revision = counted();
-        assertThatIOException().isThrownBy(() -> revisions.lines(revision, 0));
+        assertThatIOException().isThrownBy(() -> revisions.lines(revision, 0, Deadline.in(Count.LINES_TIME)));
         for (int file : new int[] {-1, 1}) {
             assertThatExceptionOfType(UnknownRevisionException.class)
-                    .isThrownBy(() -> revisions.lines(revision, file));
+                    .isThrownBy(() -> revisions.lines(revision, file, Deadline.in(Count.LINES_TIME)));
         }
     }
 
@@ -168,6 +170,7 @@ class RevisionsTest {
     @Tag("CHG-10")
     void aFailureBeforeAnythingWasKeptIsAResult() throws Exception {
         assertThat(revisions.add(count.count(Files.createDirectory(real.resolve("none"))))).isTrue();
+        revisions.tidy();
         assertThat(revisions.current().result().state()).isEqualTo(ChangesState.NO_REPOSITORY);
         assertThat(revisions.current().name()).isNull();
     }

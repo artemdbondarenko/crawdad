@@ -26,6 +26,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ApprovalOptio
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ServiceReady;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
+import io.github.artemdbondarenko.crawdad.service.changes.Changes;
 import io.github.artemdbondarenko.crawdad.service.mode.NewChatMode;
 import io.github.artemdbondarenko.crawdad.service.trust.FolderGate;
 import java.nio.charset.StandardCharsets;
@@ -562,7 +563,7 @@ class ClientConnectionTest {
                 Endpoints.device("d1", "laptop"), sent::add, (device, requestId, confirm) -> {
                     answers.add(device.name() + " " + requestId + " " + confirm);
                     return !requestId.equals("closed");
-                });
+                }, Changes.none());
         connection.open();
         connection.send(new ProtocolMessage.PairingRequest("p1", "phone", "100.64.0.7", null, "KXRT", 281));
         connection.send(new ProtocolMessage.PairingRequest("closed", "tablet", "100.64.0.8", null, "QWPZ", 100));

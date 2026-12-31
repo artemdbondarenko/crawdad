@@ -270,6 +270,7 @@ export const ENGLISH = {
   "error.agent_record_busy":
     "The chat was not deleted: it is open in another program. Close it there and delete the chat again.",
   "error.cannot_stop": "The agent cannot stop an answer.",
+  "error.change_unavailable": "The changes of this file cannot be shown.",
   "error.chat_archived": "An archived chat cannot be pinned. Take it out of the archive first.",
   "error.chat_busy": "The chat has an answer under way. Archive it when the answer has ended.",
   "error.chat_changed":
@@ -311,6 +312,7 @@ export const ENGLISH = {
   "error.unknown_cursor": "The service could not go on with a list. Load the page again.",
   "error.unknown_option": "The request does not have this answer.",
   "error.unknown_request": "The request is closed already.",
+  "error.unknown_revision": "The list of changed files is out of date.",
   "item_too_long.environment":
     "An environment variable in the configuration has a path or a name too long to show.",
   "item_too_long.hook": "A hook in the configuration has a path or a name too long to show.",

@@ -337,10 +337,11 @@ class KeepAliveTest {
             session.sendText(ProtocolCodec.write(message), Callback.NOOP);
         }
 
-        /** The next message but the changes of the list of chats. */
+        /** The next message but the changes of the list of chats and of the folder. */
         ProtocolMessage next() throws InterruptedException {
             ProtocolMessage message = first();
-            return message instanceof ProtocolMessage.SessionChanged ? next() : message;
+            return message instanceof ProtocolMessage.SessionChanged
+                    || message instanceof ProtocolMessage.ChangesChanged ? next() : message;
         }
 
         private ProtocolMessage first() throws InterruptedException {

@@ -46,25 +46,35 @@ final class Revisions {
     }
 
     /** Takes the result of a count; returns whether it differs from the one before. */
-    boolean add(CountResult result) throws IOException {
+    synchronized boolean add(CountResult result) {
+        if (result.equals(current.result())) {
+            return false;
+        }
+        boolean isEmpty = result.state() != ChangesState.READY && result.recent().isEmpty();
+        current = new Revision(isEmpty ? null : start + "-" + ++names, result);
+        if (!isEmpty) {
+            kept.addFirst(current);
+            if (kept.size() > KEPT) {
+                kept.removeLast();
+            }
+        }
+        return true;
+    }
+
+    /** Forgets every revision; {@code state} says why there is none. */
+    synchronized void forget(ChangesState state) {
+        kept.clear();
+        current = new Revision(null, CountResult.failed(state));
+    }
+
+    /** Deletes the contents that no revision needs. */
+    void tidy() throws IOException {
         Set<String> needed = new HashSet<>();
         synchronized (this) {
-            if (result.equals(current.result())) {
-                return false;
-            }
-            boolean isEmpty = result.state() != ChangesState.READY && result.recent().isEmpty();
-            current = new Revision(isEmpty ? null : start + "-" + ++names, result);
-            if (!isEmpty) {
-                kept.addFirst(current);
-                if (kept.size() > KEPT) {
-                    kept.removeLast();
-                }
-            }
             kept.stream().flatMap(revision -> revision.result().files().stream())
                     .flatMap(file -> Stream.of(file.oldObject(), file.newObject())).forEach(needed::add);
         }
         count.keep(needed);
-        return true;
     }
 
     synchronized Revision find(String name) throws UnknownRevisionException {
@@ -73,11 +83,13 @@ final class Revisions {
     }
 
     /** The lines of a file in pages; {@code file} is its place in the list of the revision. */
-    List<List<FileLine>> lines(String revision, int file) throws UnknownRevisionException, IOException {
+    List<List<FileLine>> lines(String revision, int file, Deadline deadline)
+            throws UnknownRevisionException, IOException {
+        deadline.check();
         List<ChangedFile> files = find(revision).result().files();
         if (file < 0 || file >= files.size()) {
             throw new UnknownRevisionException();
         }
-        return LinePages.of(count.lines(files.get(file)));
+        return LinePages.of(count.lines(files.get(file), deadline));
     }
 }

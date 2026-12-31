@@ -136,7 +136,8 @@ final class GitProcess {
             }
         });
         Process process = builder.start();
-        return new Talk(process, ENDS.schedule(process::destroyForcibly, Math.max(0, deadline.nanosLeft()),
+        deadline.started(process);
+        return new Talk(process, deadline, ENDS.schedule(process::destroyForcibly, Math.max(0, deadline.nanosLeft()),
                 TimeUnit.NANOSECONDS));
     }
 
@@ -144,10 +145,12 @@ final class GitProcess {
     static final class Talk implements AutoCloseable {
 
         private final Process process;
+        private final Deadline deadline;
         private final ScheduledFuture<?> end;
 
-        private Talk(Process process, ScheduledFuture<?> end) {
+        private Talk(Process process, Deadline deadline, ScheduledFuture<?> end) {
             this.process = process;
+            this.deadline = deadline;
             this.end = end;
         }
 
@@ -163,6 +166,7 @@ final class GitProcess {
         public void close() {
             end.cancel(false);
             process.destroyForcibly();
+            deadline.over(process);
         }
     }
 }

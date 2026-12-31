@@ -87,8 +87,16 @@ final class Count {
         this.clock = clock;
     }
 
-    synchronized CountResult count(Path workingFolder) {
-        Deadline deadline = Deadline.in(time);
+    CountResult count(Path workingFolder) {
+        return count(workingFolder, deadline());
+    }
+
+    /** The time one count may take, from now on. */
+    Deadline deadline() {
+        return Deadline.in(time);
+    }
+
+    synchronized CountResult count(Path workingFolder, Deadline deadline) {
         NoRepositoryException missing = null;
         Repository repository = null;
         try {
@@ -101,6 +109,17 @@ final class Count {
         }
         CountResult result = compare(workingFolder, repository, missing, deadline);
         return result.with(recent.list(clock.instant()));
+    }
+
+    /** Whether nothing may be counted in {@code workingFolder}, because it is the home folder or holds it. */
+    boolean isHome(Path workingFolder) {
+        return finder.isHome(workingFolder);
+    }
+
+    /** Deletes everything that is kept on the disk. */
+    synchronized void clear() throws IOException {
+        known = new HashMap<>();
+        directory.clear();
     }
 
     private CountResult compare(Path workingFolder, Repository repository, NoRepositoryException missing,
@@ -138,7 +157,7 @@ final class Count {
     }
 
     /** The lines of a file that a count listed; they need not wait for the count under way. */
-    List<FileLine> lines(ChangedFile file) throws IOException {
+    List<FileLine> lines(ChangedFile file, Deadline deadline) throws IOException {
         boolean hasLines = switch (file.content()) {
             case TEXT, LINK, LINE_ENDS -> true;
             case BINARY, TOO_LARGE, NOT_READ -> false;
@@ -147,7 +166,6 @@ final class Count {
         if (!hasLines || program == null) {
             throw new IOException("There are no lines to show");
         }
-        Deadline deadline = Deadline.in(LINES_TIME);
         return FileLines.of(file, directory.folder(), directory.placesOfObjects(), new GitProcess(program, deadline),
                 deadline);
     }

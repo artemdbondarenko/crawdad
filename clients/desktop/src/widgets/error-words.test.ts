@@ -48,6 +48,8 @@ const CODES: Record<NonNullable<ServiceError["code"]>, true> = {
   configuration_item_too_long: true,
   adapter_message: true,
   pairing_request_closed: true,
+  unknown_revision: true,
+  change_unavailable: true,
 };
 
 function shown(texts: Texts, error: ServiceError): HTMLElement {

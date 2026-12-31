@@ -96,6 +96,7 @@ public final class Chats {
     /** Free modes are being reset: no subchat is added in one ({@code SES-50}). */
     private volatile boolean resetting;
     private volatile boolean stopped;
+    private volatile Runnable workEnded = () -> {};
 
     /**
      * Opens the chats of the adapter and the folder of {@code newChats}. A chat cut by the last stop gets its note
@@ -234,6 +235,15 @@ public final class Chats {
             case TimelineEntry.Approval request -> List.of("approval", request.requestId());
             default -> entry;
         };
+    }
+
+    /** {@code told} is run after every tool call and every answer that ended; it must not wait, nor call a chat. */
+    public void whenWorkEnds(Runnable told) {
+        workEnded = told;
+    }
+
+    void workEnded() {
+        workEnded.run();
     }
 
     AgentAdapter adapter() {

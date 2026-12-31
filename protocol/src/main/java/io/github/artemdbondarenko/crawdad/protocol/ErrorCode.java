@@ -93,7 +93,11 @@ public enum ErrorCode {
     /** The adapter gave the reason, and {@code message} holds it. */
     ADAPTER_MESSAGE,
     /** The request to confirm a new device was never sent to this connection, or is closed. */
-    PAIRING_REQUEST_CLOSED;
+    PAIRING_REQUEST_CLOSED,
+    /** The service does not have this revision of the changes, or no such file in it. */
+    UNKNOWN_REVISION,
+    /** The lines of a changed file cannot be given. */
+    CHANGE_UNAVAILABLE;
 
     /** The code as the messages have it. */
     @JsonValue
