@@ -40,10 +40,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The chats of this run — those of the registry that are of its adapter and its working folder ({@code SES-3}) — and
@@ -89,8 +92,9 @@ public final class Chats {
     /** In the order of creation; guarded by itself. */
     private final NumberedMap<Chat> chats = new NumberedMap<>();
     /**
-     * Held while a subchat is added and while a chat begins to be deleted, so that no subchat is left without its main
-     * chat. It comes before the monitors of the chats and of {@link #chats}; the agent is never called under it.
+     * Held while a subchat is added, while a chat goes into the archive or out of it, and while one begins to be
+     * deleted, so that a group stays whole. It comes before the monitors of the chats, of which only its holder may
+     * have several, and of {@link #chats}. No agent is waited for under it.
      */
     private final Object groups = new Object();
     /** Free modes are being reset: no subchat is added in one ({@code SES-50}). */
@@ -451,7 +455,7 @@ public final class Chats {
 
     /** Archives the chat or takes it out; the connection need not have it open ({@code SES-23}). */
     public void archive(ChatClient client, String sessionId, boolean archived) {
-        with(client, sessionId, chat -> chat.archive(client, archived));
+        with(client, sessionId, chat -> move(client, chat, archived));
     }
 
     /**
@@ -566,6 +570,94 @@ public final class Chats {
                 new ChosenMode(modeId, client.device().id(), at));
     }
 
+    // Groups
+
+    /** Puts the chat and those that go with it into the archive or takes them out, all or none ({@code SES-52}). */
+    private void move(ChatClient client, Chat chat, boolean archived) {
+        synchronized (groups) {
+            List<Chat> group = goingWith(chat);
+            together(group, () -> {
+                // The error is about the chat that is being deleted, which may be another one of the group.
+                if (chat.refusesMove(client, archived)
+                        || archived && group.stream().anyMatch(one -> one.keepsGroup(client))) {
+                    return;
+                }
+                Optional<Refusal> refusal = !archived ? Optional.empty() : group.stream()
+                        .map(one -> one.refusesArchive(one == chat)).flatMap(Optional::stream).findFirst();
+                if (refusal.isPresent()) {
+                    client.send(new ProtocolMessage.Error(chat.id(), refusal.get().code(), refusal.get().text()));
+                    return;
+                }
+                List<Chat> moving = group.stream().filter(one -> one.movesTo(archived)).toList();
+                if (saveMoved(moving, archived)) {
+                    String what = (archived ? "archived on " : "unarchived on ") + client.device().name();
+                    moving.forEach(one -> one.moved(archived, what));
+                } else {
+                    client.send(new ProtocolMessage.Error(chat.id(), ErrorCode.CHAT_NOT_SAVED,
+                            "The change of the chat could not be saved"));
+                }
+            });
+        }
+    }
+
+    /**
+     * Runs {@code turn}, which starts a turn in {@code chat}, with the archived chats that leave the archive by that,
+     * itself among them ({@code SES-52}). It holds their monitors, so that they do not change meanwhile. A chat outside
+     * the archive cannot get there before its turn has started, and nothing is held for it.
+     */
+    <T> T startingTurn(Chat chat, Function<List<Chat>, T> turn) {
+        if (!chat.isArchived()) {
+            return turn.apply(List.of());
+        }
+        synchronized (groups) {
+            // Not when it came out meanwhile: a subchat archived alone since then stays there.
+            List<Chat> group = chat.isArchived() ? goingWith(chat) : List.of();
+            AtomicReference<T> result = new AtomicReference<>();
+            together(group, () -> result.set(turn.apply(
+                    group.stream().filter(one -> one.movesTo(false)).toList())));
+            return result.get();
+        }
+    }
+
+    /**
+     * The chats that change their place together with {@code chat}: with a main chat its group, with a subchat of an
+     * archived main chat that group too. Only for the holder of {@link #groups}.
+     */
+    private List<Chat> goingWith(Chat chat) {
+        Chat main = chat.mainId() == null ? chat : find(chat.mainId());
+        if (main == null || main != chat && !main.isArchived()) {
+            return List.of(chat);
+        }
+        return Stream.concat(Stream.of(main), all().stream().filter(one -> main.id().equals(one.mainId()))).toList();
+    }
+
+    /** Runs {@code action} with the monitors of all these chats. Only for the holder of {@link #groups}. */
+    private static void together(List<Chat> group, Runnable action) {
+        if (group.isEmpty()) {
+            action.run();
+            return;
+        }
+        synchronized (group.getFirst()) {
+            together(group.subList(1, group.size()), action);
+        }
+    }
+
+    /** Writes the new place of these chats in one go; false when it cannot be saved, and then none has changed. */
+    boolean saveMoved(List<Chat> moving, boolean archived) {
+        try {
+            registry.replaceAll(moving.stream().map(one -> one.entryIn(archived)).toList());
+            return true;
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "A change of chats cannot be saved: " + LogText.cause(e));
+            return false;
+        }
+    }
+
+    /** The chats have not left the archive after all: the registry says so again, for this run at least. */
+    void keepArchived(List<Chat> chats) {
+        registry.keepAll(chats.stream().map(one -> one.entryIn(true)).toList());
+    }
+
     // Subchats
 
     /**
@@ -665,35 +757,51 @@ public final class Chats {
      */
     private Refusal add(ChatClient client, UserMessage first, Chat main, SessionEntry entry, Chat chat) {
         synchronized (groups) {
-            Refusal refusal = main.refusesSubchat();
+            List<Chat> group = main.isArchived() ? goingWith(main) : List.of();
+            AtomicReference<Refusal> refusal = new AtomicReference<>();
+            together(group, () -> {
+                List<Chat> moving = group.stream().filter(one -> one.movesTo(false)).toList();
+                refusal.set(add(client, first, main, entry, chat, moving));
+                if (refusal.get() == null) {
+                    moving.forEach(one -> one.moved(false,
+                            "unarchived by a new subchat on " + client.device().name()));
+                }
+            });
+            return refusal.get();
+        }
+    }
+
+    /** Adds the subchat and takes the chats of {@code moving} out of the archive, in one write ({@code SES-52}). */
+    private Refusal add(ChatClient client, UserMessage first, Chat main, SessionEntry entry, Chat chat,
+            List<Chat> moving) {
+        Refusal refusal = main.refusesSubchat();
+        if (refusal != null) {
+            return refusal;
+        }
+        synchronized (chats) {
+            // Whoever ends chats marks why before it looks at them all, and so sees this one or is seen here.
+            if (stopped) {
+                return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The service stops", "the service stops");
+            }
+            if (client.gone()) {
+                return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The connection is gone",
+                        "the device was revoked or has left");
+            }
+            if (!folder.trusted()) {
+                return new Refusal(ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED, "the folder is not trusted any more");
+            }
+            refusal = refusesMode(first);
             if (refusal != null) {
                 return refusal;
             }
-            synchronized (chats) {
-                // Whoever ends chats marks why before it looks at them all, and so sees this one or is seen here.
-                if (stopped) {
-                    return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The service stops", "the service stops");
-                }
-                if (client.gone()) {
-                    return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The connection is gone",
-                            "the device was revoked or has left");
-                }
-                if (!folder.trusted()) {
-                    return new Refusal(ErrorCode.FOLDER_UNTRUSTED, UNTRUSTED, "the folder is not trusted any more");
-                }
-                refusal = refusesMode(first);
-                if (refusal != null) {
-                    return refusal;
-                }
-                try {
-                    registry.add(entry);
-                } catch (IOException e) {
-                    return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The chat could not be created",
-                            "it cannot be saved: " + LogText.cause(e));
-                }
-                chats.add(chat.id(), chat);
-                return null;
+            try {
+                registry.add(entry, moving.stream().map(one -> one.entryIn(false)).toList());
+            } catch (IOException e) {
+                return new Refusal(ErrorCode.CHAT_NOT_CREATED, "The chat could not be created",
+                        "it cannot be saved: " + LogText.cause(e));
             }
+            chats.add(chat.id(), chat);
+            return null;
         }
     }
 

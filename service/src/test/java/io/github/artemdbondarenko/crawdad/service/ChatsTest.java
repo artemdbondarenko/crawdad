@@ -73,6 +73,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -2608,6 +2609,422 @@ class ChatsTest {
         assertThat(laptop.list()).hasSize(1);
         assertThat(agent.steps).containsExactly("end", "delete fork-1");
         Files.move(temp.resolve("moved"), data.data());
+    }
+
+    /** A main chat and two subchats of it, all with nothing under way. */
+    private List<String> group(Client client) throws Exception {
+        String main = client.newChat("hello");
+        client.idle(main);
+        List<String> group = new ArrayList<>(List.of(main));
+        for (String text : List.of("one", "two")) {
+            group.add(client.subchat(main, text).sessionId());
+            client.idle(group.getLast());
+        }
+        return group;
+    }
+
+    private static List<Boolean> archived(Client client) throws Exception {
+        return client.list().stream().map(SessionSummary::archived).toList();
+    }
+
+    /** {@code S-SES-21}. */
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-39")
+    @Tag("SES-40")
+    @Tag("SES-51")
+    @Tag("LOG-2")
+    void aMainChatGoesIntoTheArchiveAndComesBackWithItsSubchats() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        String other = laptop.newChat("another chat");
+        laptop.idle(other);
+        laptop.send(new SessionPinSet(group.getFirst(), true));
+        Client phone = connect("phone");
+        agent.steps.clear();
+
+        List<String> logged = logged(() -> {
+            phone.send(new SessionArchiveSet(group.getFirst(), true));
+            everyThreadEnds();
+        });
+
+        assertThat(phone.list()).extracting(SessionSummary::archived, SessionSummary::pinned).containsExactly(
+                tuple(true, false), tuple(true, false), tuple(true, false), tuple(false, false));
+        assertThat(agent.moved).containsExactlyInAnyOrder("archive external-1", "archive fork-1", "archive fork-2");
+        assertThat(agent.steps).filteredOn("end"::equals).hasSize(3);
+        assertThat(logged).contains("Chat " + group.get(0) + " is archived on phone",
+                "Chat " + group.get(1) + " is archived on phone", "Chat " + group.get(2) + " is archived on phone");
+
+        // Any chat of the group takes all of them out, also after a restart.
+        restart(A);
+        laptop = connect("laptop");
+        assertThat(archived(laptop)).containsExactly(true, true, true, false);
+        agent.moved.clear();
+        laptop.send(new SessionArchiveSet(group.get(2), false));
+        everyThreadEnds();
+        assertThat(archived(laptop)).containsExactly(false, false, false, false);
+        assertThat(agent.moved).containsExactlyInAnyOrder("unarchive external-1", "unarchive fork-1",
+                "unarchive fork-2");
+    }
+
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-39")
+    void aGroupWithAnAnswerUnderWayStaysWhereItIs() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        laptop.send(new UserMessage(group.get(2), "approve: more", "ask"));
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(group.getFirst(),
+                ErrorCode.CHAT_BUSY, "A chat of the group has an answer under way"));
+        assertThat(archived(laptop)).containsExactly(false, false, false);
+        assertThat(agent.moved).isEmpty();
+        // Its neighbour goes alone.
+        laptop.send(new SessionArchiveSet(group.get(1), true));
+        assertThat(archived(laptop)).containsExactly(false, true, false);
+        laptop.answer(group.get(2), request, "allow");
+        laptop.idle(group.get(2));
+    }
+
+    @Test
+    @Tag("SES-52")
+    void aSubchatIsArchivedAndTakenOutAlone() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+
+        laptop.send(new SessionArchiveSet(group.get(1), true));
+        assertThat(archived(laptop)).containsExactly(false, true, false);
+        laptop.send(new SessionArchiveSet(group.get(1), false));
+        assertThat(archived(laptop)).containsExactly(false, false, false);
+
+        // A turn takes out only that one too.
+        laptop.send(new SessionArchiveSet(group.get(1), true));
+        laptop.send(new SessionArchiveSet(group.get(2), true));
+        laptop.send(new UserMessage(group.getFirst(), "again", "ask"));
+        laptop.idle(group.getFirst());
+        assertThat(archived(laptop)).containsExactly(false, true, true);
+        laptop.send(new UserMessage(group.get(1), "again", "ask"));
+        laptop.idle(group.get(1));
+        assertThat(archived(laptop)).containsExactly(false, false, true);
+    }
+
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-39")
+    @Tag("LOG-2")
+    void aTurnInAnArchivedGroupTakesOutAllOfIt() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        // This one was archived before the others.
+        laptop.send(new SessionArchiveSet(group.get(2), true));
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        everyThreadEnds();
+        agent.moved.clear();
+
+        // A text that starts no turn leaves them there.
+        laptop.send(new UserMessage(group.get(1), "again", "sandbox"));
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_MODE_CHANGED);
+        everyThreadEnds();
+        assertThat(archived(laptop)).containsExactly(true, true, true);
+        agent.moved.clear();
+
+        List<String> logged = logged(() -> {
+            laptop.send(new UserMessage(group.get(1), "again", "ask"));
+            laptop.idle(group.get(1));
+            everyThreadEnds();
+        });
+
+        assertThat(archived(laptop)).containsExactly(false, false, false);
+        assertThat(agent.moved).containsExactlyInAnyOrder("unarchive external-1", "unarchive fork-1",
+                "unarchive fork-2");
+        assertThat(logged).contains("Chat " + group.get(0) + " is unarchived by a new text on laptop",
+                "Chat " + group.get(1) + " is unarchived by a new text on laptop",
+                "Chat " + group.get(2) + " is unarchived by a new text on laptop");
+        restart(A);
+        assertThat(archived(connect("laptop"))).containsExactly(false, false, false);
+    }
+
+    /** The main chat may also go into the archive while the agent forks it. */
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-49")
+    @Tag("LOG-2")
+    void aNewSubchatTakesItsGroupOutOfTheArchive() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+
+        List<String> logged = whileForking(laptop, group.getFirst(), "ask", () -> {
+            laptop.send(new SessionArchiveSet(group.getFirst(), true));
+            assertThat(archived(laptop)).containsExactly(true, true, true);
+            await(() -> agent.moved.size() == 3);
+        });
+
+        assertThat(archived(laptop)).containsExactly(false, false, false, false);
+        assertThat(agent.moved).containsExactlyInAnyOrder("archive external-1", "archive fork-1", "archive fork-2",
+                "unarchive external-1", "unarchive fork-1", "unarchive fork-2");
+        assertThat(logged).contains("Chat " + group.get(2) + " is unarchived by a new subchat on laptop");
+        restart(A);
+        assertThat(archived(connect("laptop"))).containsExactly(false, false, false, false);
+    }
+
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-45")
+    void aGroupWhosePlaceCannotBeSavedStaysThereAsAWhole() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        Path registry = data.data().resolve("sessions.json");
+        Path aside = temp.resolve("sessions.json");
+
+        // A folder in the place of the file: only the registry cannot be written.
+        Step spoil = () -> {
+            Files.move(registry, aside);
+            Files.createDirectories(registry.resolve("in the way"));
+        };
+        Step mend = () -> {
+            Files.delete(registry.resolve("in the way"));
+            Files.delete(registry);
+            Files.move(aside, registry);
+        };
+        spoil.run();
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(group.getFirst(),
+                ErrorCode.CHAT_NOT_SAVED, "The change of the chat could not be saved"));
+        assertThat(archived(laptop)).containsExactly(false, false, false);
+        mend.run();
+
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        assertThat(archived(laptop)).containsExactly(true, true, true);
+        everyThreadEnds();
+        agent.texts.clear();
+        spoil.run();
+        laptop.send(new SessionArchiveSet(group.get(1), false));
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_NOT_SAVED);
+        // A turn and a new subchat would take the group out too.
+        laptop.send(new UserMessage(group.get(1), "again", "ask"));
+        // With a code of the conversation, so that the client gives the text back.
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(group.get(1),
+                ErrorCode.TEXT_NOT_KEPT, "The text could not be kept in the chat and was not sent to the agent"));
+        laptop.sendSubchat(group.getFirst(), "three", "ask", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.CHAT_NOT_CREATED);
+        assertThat(archived(laptop)).containsExactly(true, true, true);
+        assertThat(agent.texts).isEmpty();
+        assertThat(kinds(laptop.history(group.get(1)))).doesNotContain("User again");
+        everyThreadEnds();
+        mend.run();
+        restart(A);
+        assertThat(archived(connect("laptop"))).containsExactly(true, true, true);
+    }
+
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-39")
+    void aTextThatCannotBeKeptLeavesItsGroupInTheArchive() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        everyThreadEnds();
+        Path timeline = data.data().resolve("timelines").resolve(group.get(1) + ".jsonl");
+        Files.delete(timeline);
+        Files.createDirectory(timeline);
+
+        laptop.send(new UserMessage(group.get(1), "again", "ask"));
+
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.TEXT_NOT_KEPT);
+        everyThreadEnds();
+        assertThat(archived(laptop)).containsExactly(true, true, true);
+        restart(A);
+        assertThat(archived(connect("laptop"))).containsExactly(true, true, true);
+    }
+
+    /** The main chat came out, and the subchat went in alone, while its text waited for its turn. */
+    @Test
+    @Tag("SES-52")
+    void aTurnInAChatThatCameOutMeanwhileLeavesALoneSubchatInTheArchive() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        String other = laptop.newChat("another chat");
+        laptop.idle(other);
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        everyThreadEnds();
+        AtomicInteger told = new AtomicInteger();
+        // While the phone moves another chat, nobody else moves one.
+        phone.meanwhile = message -> {
+            if (told.getAndIncrement() > 0) {
+                return;
+            }
+            laptop.send(new UserMessage(group.getFirst(), "again", "ask"));
+            try {
+                await(() -> threads.stream().anyMatch(thread -> thread.getState() == Thread.State.BLOCKED));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            phone.send(new SessionArchiveSet(group.getFirst(), false));
+            phone.send(new SessionArchiveSet(group.get(1), true));
+        };
+
+        phone.send(new SessionArchiveSet(other, true));
+        everyThreadEnds();
+
+        assertThat(agent.texts).contains("again");
+        assertThat(archived(laptop)).containsExactly(false, true, false, true);
+    }
+
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-44")
+    void theRecordOfADeletedChatIsNotMovedWithItsGroup() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        everyThreadEnds();
+        agent.moved.clear();
+        CountDownLatch release = new CountDownLatch(1);
+        agent.deleting = () -> {
+            waitFor(release);
+            return DeleteOutcome.DELETED;
+        };
+        laptop.list();
+        laptop.delete(group.get(1));
+
+        laptop.send(new SessionArchiveSet(group.getFirst(), false));
+        release.countDown();
+        everyThreadEnds();
+
+        assertThat(archived(laptop)).containsExactly(false, false);
+        assertThat(agent.moved).containsExactlyInAnyOrder("unarchive external-1", "unarchive fork-2");
+    }
+
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-42")
+    void aGroupIsNotArchivedWhileAChatOfItIsBeingDeleted() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.deleting = () -> {
+            waitFor(release);
+            return DeleteOutcome.DELETED;
+        };
+        laptop.delete(group.get(1));
+
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+
+        // Of the chat that is being deleted, not of the one that is not.
+        assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(group.get(1),
+                ErrorCode.CHAT_DELETING, "The chat is being deleted"));
+        release.countDown();
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(1));
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        assertThat(archived(laptop)).containsExactly(true, true);
+    }
+
+    /** The subchat was there when the group was collected and is gone when its turn comes. */
+    @Test
+    @Tag("SES-52")
+    void aSubchatThatIsGoneMeanwhileDoesNotKeepItsGroupFromTheArchive() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        Client tablet = connect("tablet");
+        List<String> group = group(laptop);
+        String main = group.getFirst();
+        Path registry = data.data().resolve(JsonSessionStore.FILE_NAME);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.deleting = () -> {
+            waitFor(release);
+            return DeleteOutcome.DELETED;
+        };
+        laptop.delete(group.get(1));
+        AtomicReference<Thread> archiving = new AtomicReference<>();
+        // Inside the main chat, so the archive waits for it with the group already collected.
+        phone.meanwhile = message -> {
+            if (archiving.get() != null) {
+                return;
+            }
+            archiving.set(Thread.ofPlatform().start(() -> tablet.send(new SessionArchiveSet(main, true))));
+            try {
+                await(() -> archiving.get().getState() == Thread.State.BLOCKED);
+                release.countDown();
+                await(() -> {
+                    try {
+                        return !Files.readString(registry).contains(group.get(1));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+
+        phone.send(new SessionRename(main, "Release notes"));
+        assertThat(archiving.get().join(Duration.ofSeconds(5))).isTrue();
+        everyThreadEnds();
+
+        assertThat(tablet.all).noneMatch(ProtocolMessage.Error.class::isInstance);
+        assertThat(archived(laptop)).containsExactly(true, true);
+    }
+
+    /** Whichever comes first: a chat with a turn is never in the archive, and the group is there or here as a whole. */
+    @Test
+    @Tag("SES-52")
+    @Tag("SES-39")
+    void aTurnAndTheArchiveAtOnceLeaveTheGroupWhole() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        for (int round = 0; round < 20; round++) {
+            Thread archiving = Thread.ofVirtual().start(
+                    () -> phone.send(new SessionArchiveSet(group.getFirst(), true)));
+            laptop.send(new UserMessage(group.get(1), "round " + round, "ask"));
+            assertThat(archiving.join(Duration.ofSeconds(5))).isTrue();
+            laptop.idle(group.get(1));
+            everyThreadEnds();
+            assertThat(new HashSet<>(archived(laptop))).as("round " + round).hasSize(1);
+            // The answer ended before the archive was asked for, or the turn took the group out.
+            phone.send(new SessionArchiveSet(group.getFirst(), false));
+        }
+    }
+
+    @Test
+    @Tag("SES-55")
+    @Tag("SES-52")
+    void anAnswerIsStoppedWhileTheAgentOfAnotherChatOfTheGroupHangs() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        laptop.send(new SessionArchiveSet(group.getFirst(), true));
+        everyThreadEnds();
+        CountDownLatch release = new CountDownLatch(1);
+        // The end of its session hangs, and with it the move of its record.
+        agent.whileEnding = () -> waitFor(release);
+        laptop.send(new SessionArchiveSet(group.getFirst(), false));
+        laptop.send(new UserMessage(group.get(1), "one more", "ask"));
+        laptop.idle(group.get(1));
+        laptop.send(new SessionArchiveSet(group.get(1), true));
+        laptop.send(new UserMessage(group.getFirst(), "approve: more", "ask"));
+        laptop.next(AgentApprovalRequest.class);
+
+        laptop.send(new TurnStop(group.getFirst()));
+
+        assertThat(laptop.next(AgentMessageStopped.class).sessionId()).isEqualTo(group.getFirst());
+        release.countDown();
     }
 
     /** The fork may have taken the record of the main chat out of the archive of the agent. */

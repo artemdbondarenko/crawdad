@@ -738,4 +738,4 @@ are those the clients were shown.
 | Requirement | What the code does now | Fixed in |
 |---|---|---|
 | `SES-10` | When the computer loses power, up to the last second of the text of the answer under way may be missing. | — |
-| `SES-52`, `SES-53`, and what `SES-39` and `SES-41` say of subchats | Archiving, taking out of the archive and deleting act on one chat, not on its group, and `session.delete` has no `subchats`. A new subchat leaves an archived main chat in the archive, though the agent may have taken its record out for the fork. After its main chat is deleted, a subchat keeps the link until the next start, which drops it. | #266 |
+| `SES-53`, and what `SES-41` says of subchats | Deleting acts on one chat, not on its group, and `session.delete` has no `subchats`. After its main chat is deleted, a subchat keeps the link until the next start, which drops it. | #266 |

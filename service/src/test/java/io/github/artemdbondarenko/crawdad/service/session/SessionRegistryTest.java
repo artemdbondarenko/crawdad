@@ -129,6 +129,47 @@ class SessionRegistryTest {
     }
 
     @Test
+    @Tag("SES-52")
+    void severalChatsChangeTogetherWithANewOneInOneWrite() throws IOException {
+        RecordingStore store = new RecordingStore(List.of(entry("one", SessionState.IDLE),
+                entry("two", SessionState.IDLE), entry("three", SessionState.IDLE)));
+        SessionRegistry registry = SessionRegistry.open(store);
+        List<SessionEntry> archived = List.of(entry("one", SessionState.IDLE).withArchived(true),
+                entry("three", SessionState.IDLE).withArchived(true));
+
+        registry.replaceAll(archived);
+        assertThat(store.saves).hasSize(1);
+        assertThat(registry.snapshot()).extracting(SessionEntry::isArchived).containsExactly(true, false, true);
+
+        registry.add(entry("four", SessionState.IDLE), List.of(entry("one", SessionState.IDLE)));
+        assertThat(store.saves).hasSize(2);
+        assertThat(registry.snapshot()).extracting(SessionEntry::sessionId, SessionEntry::isArchived).containsExactly(
+                tuple("one", false), tuple("two", false), tuple("three", true), tuple("four", false));
+    }
+
+    @Test
+    @Tag("SES-52")
+    void whatIsKeptHoldsForThisRunAlsoWhenItCannotBeSaved() throws IOException {
+        SessionStore failing = new SessionStore() {
+            @Override
+            public List<SessionEntry> load() {
+                return List.of(entry("one", SessionState.IDLE), entry("two", SessionState.IDLE));
+            }
+
+            @Override
+            public void save(List<SessionEntry> entries) throws IOException {
+                throw new IOException("full");
+            }
+        };
+        SessionRegistry registry = SessionRegistry.open(failing);
+
+        registry.keepAll(List.of(entry("one", SessionState.IDLE).withArchived(true),
+                entry("two", SessionState.IDLE).withArchived(true)));
+
+        assertThat(registry.snapshot()).extracting(SessionEntry::isArchived).containsExactly(true, true);
+    }
+
+    @Test
     @Tag("SES-1")
     void aRemovedChatIsGoneFromTheRegistryAndTheStore() throws IOException {
         RecordingStore store = new RecordingStore(List.of(entry("one", SessionState.IDLE),

@@ -1129,7 +1129,8 @@ export class ServiceConnection {
       case "error": {
         if (message.session_id !== undefined && this.isOfList(message.session_id, message.code)) {
           // It ends no answer and refuses no text, also in the chat that is shown.
-          this.deletions.delete(message.session_id);
+          // Nor does it end a deletion when it says that one is under way.
+          if (message.code !== "chat_deleting") this.deletions.delete(message.session_id);
           this.chats.failed(message.session_id, serviceError(message));
           return;
         }
