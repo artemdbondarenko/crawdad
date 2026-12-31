@@ -2555,6 +2555,51 @@ describe("several chats", () => {
     expect(connection.loadOlder()).toBe(false);
   });
 
+  it("UI-67: tells when the timeline is here from its beginning, also while the connection is lost", async () => {
+    const { socket, connection } = await two();
+    connection.newChat();
+    expect(connection.conversation).not.toHaveProperty("fromStart");
+    connection.openChat("s2");
+    expect(connection.conversation).not.toHaveProperty("fromStart");
+    socket.receive(opened(of("s2")));
+    expect(connection.conversation).not.toHaveProperty("fromStart");
+    socket.receive(pageOf("s2", [user("3")], "3:0"));
+    expect(connection.conversation).not.toHaveProperty("fromStart");
+    connection.loadOlder();
+    socket.receive(pageOf("s2", [user("1"), user("2")]));
+    expect(connection.conversation.fromStart).toBe(true);
+    socket.drop();
+    expect(connection.conversation.fromStart).toBe(true);
+  });
+
+  it("UI-67: does not take a timeline that has not come for a whole one", async () => {
+    const { socket, connection } = await two();
+    connection.openChat("s2");
+    socket.receive(opened(of("s2")));
+    socket.receive({
+      type: "error",
+      session_id: "s2",
+      code: "timeline_unreadable",
+      message: "The timeline of the chat could not be read",
+    });
+    expect(connection.conversation).not.toHaveProperty("fromStart");
+
+    connection.openChat("s1");
+    socket.receive(opened(of("s1")));
+    socket.drop();
+    expect(connection.conversation).not.toHaveProperty("fromStart");
+  });
+
+  it("UI-67: a chat that its first message creates is here from its beginning", async () => {
+    const { socket, connection } = await two();
+    connection.newChat();
+    connection.send("hello");
+    const sent = socket.sent.at(-1);
+    const draft = sent && "draft_id" in sent ? sent.draft_id : undefined;
+    socket.receive({ ...opened(of("s3")), draft_id: draft } as ProtocolMessage);
+    expect(connection.conversation.fromStart).toBe(true);
+  });
+
   describe("an answer that begins before the last page", () => {
     const part = (text: string, end: "end" | null = "end", id = "m1"): TimelineEntry => ({
       entry: "agent",

@@ -6,3 +6,36 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* UI-40: both titles share the line. A short one has all it needs, and what is left is for the other one. */
+[data-widget="chat-name"] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, max-content);
+  width: 100%;
+  gap: calc(var(--cd-space) / 2);
+  align-items: baseline;
+}
+
+[data-widget="chat-name"] [data-role="main-chat"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-role="main-chat"] + [data-role="chat-name"]::before {
+  content: "\203A" / "";
+  margin-right: calc(var(--cd-space) / 2);
+  color: var(--cd-color-muted);
+}
+
+/* A link by its look, here and in the line a subchat begins with. */
+button[data-role="main-chat"] {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--cd-color-accent);
+  text-decoration: underline;
+  unicode-bidi: isolate;
+  cursor: pointer;
+}

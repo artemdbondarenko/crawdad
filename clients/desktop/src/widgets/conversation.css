@@ -110,6 +110,27 @@ div[data-kind="notice"] {
   padding: calc(var(--cd-space) / 2) var(--cd-space);
 }
 
+/* UI-67: not an entry of the conversation, but the edge above the first one. */
+[data-role="subchat-line"] {
+  margin: var(--cd-space) 0;
+  padding-bottom: var(--cd-space);
+  border-bottom: var(--cd-border-width) solid var(--cd-color-border);
+  color: var(--cd-color-muted);
+  font-size: calc(var(--cd-font-size) * 0.85);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+[data-role="subchat-line"][data-without-fork] {
+  border-color: var(--cd-color-error);
+  color: var(--cd-color-error);
+}
+
+[data-role="subchat-line"] [data-role="main-chat"] {
+  max-width: 100%;
+  color: inherit;
+}
+
 div[data-kind="notice"],
 li[data-kind="notice"] {
   border-left: calc(var(--cd-border-width) * 4) dashed var(--cd-color-notice);
