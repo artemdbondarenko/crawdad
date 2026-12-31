@@ -677,13 +677,14 @@
       "examples": [{ "type": "session.archive.set", "session_id": "3f2b9c1e", "archived": true }]
     },
     "SessionDelete": {
-      "description": "Client to service: delete a chat; state and last_turn_at are those of the summary the owner was shown.",
+      "description": "Client to service: delete a chat, with its subchats; state and last_turn_at are those of the summary the owner was shown, and subchats are all the subchats the owner was shown, absent when there are none.",
       "type": "object",
       "properties": {
         "type": { "const": "session.delete" },
         "session_id": { "$ref": "#/$defs/SessionId" },
         "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
-        "last_turn_at": { "$ref": "#/$defs/Time" }
+        "last_turn_at": { "$ref": "#/$defs/Time" },
+        "subchats": { "type": "array", "items": { "$ref": "#/$defs/ShownChat" } }
       },
       "required": ["type", "session_id", "state", "last_turn_at"],
       "additionalProperties": false,
@@ -693,8 +694,26 @@
           "session_id": "3f2b9c1e",
           "state": "idle",
           "last_turn_at": "2026-12-12T10:00:00Z"
+        },
+        {
+          "type": "session.delete",
+          "session_id": "3f2b9c1e",
+          "state": "idle",
+          "last_turn_at": "2026-12-12T10:00:00Z",
+          "subchats": [{ "session_id": "8d41", "state": "waiting", "last_turn_at": "2026-12-12T10:05:00Z" }]
         }
       ]
+    },
+    "ShownChat": {
+      "description": "A subchat that is to be deleted with its main chat, as its summary was when the owner was shown it.",
+      "type": "object",
+      "properties": {
+        "session_id": { "$ref": "#/$defs/SessionId" },
+        "state": { "enum": ["idle", "answering", "waiting", "interrupted"] },
+        "last_turn_at": { "$ref": "#/$defs/Time" }
+      },
+      "required": ["session_id", "state", "last_turn_at"],
+      "additionalProperties": false
     },
     "SessionDeleted": {
       "description": "Service to client, on every open connection: a chat is deleted; agent_record_left says that the adapter does not support deleting, so the agent keeps its record.",

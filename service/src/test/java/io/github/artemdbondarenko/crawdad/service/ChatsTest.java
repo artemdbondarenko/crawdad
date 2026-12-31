@@ -41,6 +41,7 @@ import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionOpened
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionPinSet;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionRename;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.SessionSummary;
+import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.ShownChat;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TimelineEntry;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.TurnStop;
 import io.github.artemdbondarenko.crawdad.protocol.ProtocolMessage.UserMessage;
@@ -82,6 +83,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -102,6 +104,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The chats of a service over the messages of its connections ({@code S-SES-1} to 8, 9, 13), with the files of the chats
@@ -1425,7 +1429,7 @@ class ChatsTest {
         String one = laptop.newChat("hello");
         laptop.idle(one);
 
-        laptop.send(new SessionDelete(one, "idle", "2026-13-45T10:00:00Z"));
+        laptop.send(new SessionDelete(one, "idle", "2026-13-45T10:00:00Z", null));
 
         assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
         assertThat(laptop.list()).hasSize(1);
@@ -2933,6 +2937,499 @@ class ChatsTest {
         assertThat(archived(laptop)).containsExactly(true, true);
     }
 
+    // Deleting a group
+
+    /** A deletion the agent is asked for and answers once {@code release} is open. */
+    private CountDownLatch heldDeletion(CountDownLatch release, DeleteOutcome outcome) {
+        CountDownLatch asked = new CountDownLatch(1);
+        agent.deleting = () -> {
+            asked.countDown();
+            waitFor(release);
+            return outcome;
+        };
+        return asked;
+    }
+
+    private static List<String> ids(List<SessionSummary> chats) {
+        return chats.stream().map(SessionSummary::sessionId).toList();
+    }
+
+    /** {@code S-SES-22}, steps 1 and 2. */
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-44")
+    @Tag("LOG-2")
+    void aMainChatIsDeletedAfterItsSubchats() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        laptop.send(new SessionArchiveSet(group.get(1), true));
+        everyThreadEnds();
+        String waiting = laptop.subchat(group.getFirst(), "approve: three").sessionId();
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+        String other = laptop.newChat("another chat");
+        laptop.idle(other);
+        List<SessionSummary> shown = laptop.list().subList(0, 4);
+
+        List<String> logged = logged(() -> {
+            laptop.deleteGroup(shown);
+            for (String id : List.of(group.get(1), group.get(2), waiting, group.getFirst())) {
+                assertThat(laptop.next(SessionDeleted.class)).isEqualTo(new SessionDeleted(id, false));
+                assertThat(phone.next(SessionDeleted.class)).isEqualTo(new SessionDeleted(id, false));
+            }
+        });
+
+        assertThat(laptop.all).anyMatch(message -> message instanceof AgentApprovalClosed closed
+                && closed.requestId().equals(request.requestId()));
+        assertThat(agent.steps).filteredOn(step -> step.startsWith("delete"))
+                .containsExactly("delete fork-1", "delete fork-2", "delete fork-3", "delete external-1");
+        assertThat(ids(laptop.list())).containsExactly(other);
+        assertThat(logged).filteredOn(line -> line.contains(" is deleted on ")).hasSize(4)
+                .allMatch(line -> line.endsWith(" is deleted on laptop; the agent's record is deleted"));
+        everyThreadEnds();
+        for (SessionSummary one : shown) {
+            assertThat(filesOf(one.sessionId())).isEmpty();
+        }
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-41")
+    void aGroupThatIsNotTheOneTheOwnerWasShownIsNotDeleted() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        String other = laptop.newChat("another chat");
+        laptop.idle(other);
+        List<SessionSummary> all = laptop.list();
+        SessionSummary main = all.get(0);
+        SessionSummary one = all.get(1);
+        SessionSummary two = all.get(2);
+        SessionSummary alone = all.get(3);
+
+        laptop.delete(main);
+        laptop.delete(main, one);
+        laptop.delete(main, one, one);
+        laptop.delete(main, one, two, two);
+        laptop.delete(main, one, alone);
+        laptop.delete(main, one, two, alone);
+        laptop.delete(alone, one);
+        laptop.delete(one, two);
+        for (String asked : List.of(main.sessionId(), main.sessionId(), main.sessionId(), main.sessionId(),
+                main.sessionId(), main.sessionId(), other, one.sessionId())) {
+            assertThat(laptop.next(ProtocolMessage.class)).isInstanceOfSatisfying(ProtocolMessage.Error.class,
+                    error -> assertThat(error).returns(asked, ProtocolMessage.Error::sessionId)
+                            .returns(ErrorCode.CHAT_CHANGED, ProtocolMessage.Error::code));
+        }
+        // A turn in a subchat since the question, also one that has ended.
+        laptop.send(new UserMessage(group.get(2), "again", "ask"));
+        laptop.idle(group.get(2));
+        laptop.delete(main, one, two);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
+        // And a subchat more.
+        List<SessionSummary> shown = laptop.list().subList(0, 3);
+        laptop.idle(laptop.subchat(main.sessionId(), "three").sessionId());
+        laptop.deleteGroup(shown);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_CHANGED);
+
+        everyThreadEnds();
+        assertThat(agent.steps).noneMatch(step -> step.startsWith("delete"));
+        assertThat(laptop.list()).hasSize(5);
+    }
+
+    /** {@code S-SES-22}, step 3. */
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-43")
+    @Tag("LOG-2")
+    void aSubchatThatCannotBeDeletedKeepsTheRestOfItsGroup() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        group.add(laptop.subchat(group.getFirst(), "three").sessionId());
+        laptop.idle(group.getLast());
+        agent.deleting = () -> agent.steps.getLast().equals("delete fork-2") ? DeleteOutcome.BUSY
+                : DeleteOutcome.DELETED;
+
+        List<String> logged = logged(() -> {
+            laptop.deleteGroup(laptop.list());
+            assertThat(laptop.next(ProtocolMessage.Error.class)).isEqualTo(new ProtocolMessage.Error(
+                    group.getFirst(), ErrorCode.AGENT_RECORD_BUSY, "Another program has the chat open"));
+        });
+
+        List<SessionSummary> left = laptop.list();
+        assertThat(ids(left)).containsExactly(group.get(0), group.get(2), group.get(3));
+        assertThat(left).extracting(SessionSummary::mainSessionId)
+                .containsExactly(null, group.getFirst(), group.getFirst());
+        String why = " could not be deleted on laptop: another program holds the agent's record";
+        assertThat(logged).filteredOn(line -> line.contains("could not be deleted"))
+                .containsExactly("Chat " + group.get(2) + why, "Chat " + group.getFirst() + why);
+        // Nothing is held back in any of them.
+        for (SessionSummary one : left) {
+            laptop.send(new UserMessage(one.sessionId(), "again", "ask"));
+            laptop.idle(one.sessionId());
+        }
+        agent.deleting = () -> DeleteOutcome.DELETED;
+        laptop.deleteGroup(laptop.list());
+        for (int i = 0; i < 3; i++) {
+            laptop.next(SessionDeleted.class);
+        }
+        assertThat(laptop.list()).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-42")
+    @Tag("SES-47")
+    void whileAGroupIsDeletedNothingChangesAnyOfItAndOtherDevicesJoin() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        Client tablet = connect("tablet");
+        List<String> group = group(laptop);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch asked = heldDeletion(release, DeleteOutcome.BUSY);
+        List<SessionSummary> shown = laptop.list();
+        laptop.deleteGroup(shown);
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+        laptop.received.clear();
+
+        for (String id : group) {
+            laptop.send(new UserMessage(id, "again", "ask"));
+            laptop.send(new SessionRename(id, "x"));
+            laptop.send(new SessionArchiveSet(id, true));
+            for (int i = 0; i < 3; i++) {
+                assertThat(laptop.next(ProtocolMessage.class)).isEqualTo(new ProtocolMessage.Error(id,
+                        ErrorCode.CHAT_DELETING, "The chat is being deleted"));
+            }
+        }
+        laptop.sendSubchat(group.getFirst(), "three", "ask", null);
+        assertThat(laptop.refusal()).isEqualTo(ErrorCode.CHAT_DELETING);
+        phone.deleteGroup(shown);
+        tablet.delete(shown.getLast());
+        release.countDown();
+
+        // Each hears of the chat it asked for.
+        for (Client client : List.of(laptop, phone)) {
+            assertThat(client.next(ProtocolMessage.Error.class)).returns(group.getFirst(),
+                    ProtocolMessage.Error::sessionId).returns(ErrorCode.AGENT_RECORD_BUSY,
+                            ProtocolMessage.Error::code);
+        }
+        assertThat(tablet.next(ProtocolMessage.Error.class)).returns(group.getLast(),
+                ProtocolMessage.Error::sessionId).returns(ErrorCode.AGENT_RECORD_BUSY, ProtocolMessage.Error::code);
+        everyThreadEnds();
+        assertThat(agent.steps).filteredOn(step -> step.startsWith("delete")).containsExactly("delete fork-1");
+        assertThat(ids(laptop.list())).isEqualTo(group);
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-43")
+    void aRevocationStopsTheDeletionOfAGroupButForAChatAnotherDeviceAskedFor() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        group.add(laptop.subchat(group.getFirst(), "three").sessionId());
+        laptop.idle(group.getLast());
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch asked = heldDeletion(release, DeleteOutcome.DELETED);
+        List<SessionSummary> shown = laptop.list();
+        phone.deleteGroup(shown);
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+        laptop.delete(shown.getLast());
+
+        phone.connection.end();
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+        release.countDown();
+
+        // The agent was asked for the first one already, and the laptop wants the last one gone.
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(1));
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(3));
+        everyThreadEnds();
+        assertThat(ids(laptop.list())).containsExactly(group.get(0), group.get(2));
+        laptop.deleteGroup(laptop.list());
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(2));
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(0));
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-43")
+    void aGroupWhoseDeletionIsCutByAStopOfTheServiceIsThereAgain() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch asked = heldDeletion(release, DeleteOutcome.DELETED);
+        laptop.deleteGroup(laptop.list());
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+
+        chats.shutDown();
+        release.countDown();
+
+        everyThreadEnds();
+        assertThat(agent.steps).filteredOn(step -> step.startsWith("delete")).containsExactly("delete fork-1");
+        start(A, Optional.empty());
+        laptop = connect("laptop");
+        assertThat(laptop.list()).extracting(SessionSummary::sessionId, SessionSummary::mainSessionId)
+                .containsExactly(tuple(group.get(0), null), tuple(group.get(1), group.get(0)),
+                        tuple(group.get(2), group.get(0)));
+    }
+
+    /** The subchat fails once when it is deleted alone, and its group is asked for meanwhile. */
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-42")
+    void aGroupJoinsTheDeletionOfASubchatThatIsUnderWay() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        List<SessionSummary> shown = laptop.list();
+        for (DeleteOutcome outcome : List.of(DeleteOutcome.BUSY, DeleteOutcome.DELETED)) {
+            CountDownLatch release = new CountDownLatch(1);
+            CountDownLatch asked = heldDeletion(release, outcome);
+            phone.delete(shown.getLast());
+            assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+            agent.steps.clear();
+            laptop.deleteGroup(shown);
+            release.countDown();
+            if (outcome == DeleteOutcome.BUSY) {
+                assertThat(laptop.next(ProtocolMessage.Error.class).sessionId()).isEqualTo(group.getFirst());
+                assertThat(phone.next(ProtocolMessage.Error.class).sessionId()).isEqualTo(group.getLast());
+                everyThreadEnds();
+                assertThat(ids(laptop.list())).isEqualTo(group);
+            }
+        }
+
+        for (String id : List.of(group.get(2), group.get(1), group.get(0))) {
+            assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(id);
+        }
+        assertThat(agent.steps).filteredOn(step -> step.startsWith("delete"))
+                .containsExactly("delete fork-1", "delete external-1");
+    }
+
+    /** Between the moment nobody asks any more and the end of the deletion of the main chat. */
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-42")
+    @Tag("SES-43")
+    void theDeletionOfAGroupGoesOnForADeviceThatAsksWhenItIsGivenUp() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        List<SessionSummary> shown = laptop.list();
+        CountDownLatch ending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileEnding = () -> {
+            ending.countDown();
+            waitFor(release);
+        };
+        Handler joining = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                String line = new SimpleFormatter().formatMessage(record);
+                if (line.equals("Chat " + group.get(1) + " could not be deleted on phone: the device was revoked")) {
+                    laptop.deleteGroup(shown);
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger logger = Logger.getLogger(Chats.class.getPackageName() + ".Chat");
+        logger.addHandler(joining);
+        try {
+            phone.deleteGroup(shown);
+            assertThat(ending.await(5, TimeUnit.SECONDS)).isTrue();
+            phone.connection.end();
+            chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+            release.countDown();
+
+            assertThat(List.of(laptop.next(SessionDeleted.class).sessionId(),
+                    laptop.next(SessionDeleted.class).sessionId(), laptop.next(SessionDeleted.class).sessionId()))
+                    .containsExactlyInAnyOrderElementsOf(group).last().isEqualTo(group.getFirst());
+        } finally {
+            logger.removeHandler(joining);
+        }
+        everyThreadEnds();
+        assertThat(laptop.list()).isEmpty();
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-41")
+    void aDeletionThatGoesOnStopsNoAnswerTheOwnerHasNotSeen() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        CountDownLatch answering = new CountDownLatch(1);
+        CountDownLatch mainEnds = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m8"));
+            answering.countDown();
+            waitFor(mainEnds);
+        };
+        CountDownLatch ending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileEnding = () -> {
+            ending.countDown();
+            waitFor(release);
+        };
+        laptop.send(new UserMessage(group.getFirst(), "long", "ask"));
+        assertThat(answering.await(5, TimeUnit.SECONDS)).isTrue();
+        List<SessionSummary> shown = laptop.list();
+        phone.deleteGroup(shown);
+        assertThat(ending.await(5, TimeUnit.SECONDS)).isTrue();
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m9"));
+            listener.accept(new AgentEvent.End("m9"));
+        };
+        phone.connection.end();
+        chats.deviceRevoked(device -> device.name().equals("phone"), Instant.now());
+        release.countDown();
+
+        // The main chat still waits for its agent, and its subchats are free.
+        await(() -> {
+            laptop.send(new UserMessage(group.getLast(), "new", "ask"));
+            return agent.texts.contains("new");
+        });
+        laptop.deleteGroup(shown);
+        mainEnds.countDown();
+
+        ProtocolMessage.Error error = laptop.next(ProtocolMessage.Error.class);
+        while (error.code() == ErrorCode.CHAT_DELETING) {
+            error = laptop.next(ProtocolMessage.Error.class);
+        }
+        assertThat(error).returns(group.getFirst(), ProtocolMessage.Error::sessionId)
+                .returns(ErrorCode.CHAT_CHANGED, ProtocolMessage.Error::code);
+        everyThreadEnds();
+        assertThat(ids(laptop.list())).containsExactlyInAnyOrderElementsOf(group);
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-43")
+    void aFailureNobodyThoughtOfEndsTheDeletionOfAGroup() throws Exception {
+        forkingAgent();
+        List<String> group = group(connect("laptop"));
+        chats.shutDown();
+        // No id the service gives, so that no folder of pictures can have its name.
+        Path registry = data.data().resolve(JsonSessionStore.FILE_NAME);
+        Files.writeString(registry, Files.readString(registry).replace(group.get(1), "odd"));
+        start(A, Optional.empty());
+        Client laptop = connect("laptop");
+
+        laptop.deleteGroup(laptop.list());
+
+        assertThat(laptop.next(ProtocolMessage.Error.class)).returns(group.getFirst(),
+                ProtocolMessage.Error::sessionId).returns(ErrorCode.CHAT_NOT_DELETED, ProtocolMessage.Error::code);
+        laptop.send(new SessionRename("odd", "x"));
+        assertThat(laptop.next(SessionChanged.class).summary().title()).isEqualTo("x");
+    }
+
+    @Test
+    @Tag("SES-53")
+    @Tag("SES-42")
+    void aTextInLineIsRefusedAlsoWhenTheGroupStays() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        CountDownLatch answering = new CountDownLatch(1);
+        agent.script = listener -> {
+            listener.accept(new AgentEvent.Start("m9"));
+            answering.countDown();
+            agent.waitForAWord();
+        };
+        CountDownLatch refused = new CountDownLatch(1);
+        agent.deleting = () -> {
+            refused.countDown();
+            return DeleteOutcome.BUSY;
+        };
+        CountDownLatch release = new CountDownLatch(1);
+        agent.whileEnding = () -> waitFor(release);
+        laptop.send(new UserMessage(group.getFirst(), "long", "ask"));
+        assertThat(answering.await(5, TimeUnit.SECONDS)).isTrue();
+        laptop.send(new UserMessage(group.getFirst(), "in line", "ask"));
+
+        laptop.deleteGroup(laptop.list());
+        release.countDown();
+
+        assertThat(refused.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.CHAT_DELETING);
+        assertThat(laptop.next(ProtocolMessage.Error.class).code()).isEqualTo(ErrorCode.AGENT_RECORD_BUSY);
+        everyThreadEnds();
+        assertThat(agent.texts).doesNotContain("in line");
+        assertThat(ids(laptop.list())).isEqualTo(group);
+    }
+
+    /** The agent hangs with one subchat, whichever of them the group comes to first, and refuses the other. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    @Tag("SES-53")
+    void aGroupHearsOfTheFirstFailureOfTheDeletionsItHasJoined(int hanging) throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        Client phone = connect("phone");
+        List<String> group = group(laptop);
+        List<SessionSummary> shown = laptop.list();
+        CountDownLatch asked = new CountDownLatch(2);
+        // Longer than the test waits for anything.
+        CompletableFuture<DeleteOutcome> first = new CompletableFuture<DeleteOutcome>()
+                .completeOnTimeout(DeleteOutcome.FAILED, 30, TimeUnit.SECONDS);
+        CountDownLatch second = new CountDownLatch(1);
+        agent.deleting = () -> {
+            boolean hangs = agent.steps.getLast().equals("delete fork-" + hanging);
+            asked.countDown();
+            if (hangs) {
+                return first.join();
+            }
+            waitFor(second);
+            return DeleteOutcome.BUSY;
+        };
+        phone.delete(shown.get(1));
+        await(() -> asked.getCount() == 1);
+        phone.delete(shown.get(2));
+        assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+        laptop.deleteGroup(shown);
+
+        second.countDown();
+
+        assertThat(laptop.next(ProtocolMessage.Error.class)).returns(group.getFirst(),
+                ProtocolMessage.Error::sessionId).returns(ErrorCode.AGENT_RECORD_BUSY, ProtocolMessage.Error::code);
+        laptop.send(new SessionRename(group.getFirst(), "x"));
+        assertThat(laptop.next(SessionChanged.class).summary().title()).isEqualTo("x");
+        // The phone still wants the first one gone.
+        first.complete(DeleteOutcome.DELETED);
+        assertThat(phone.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(hanging));
+        everyThreadEnds();
+        assertThat(ids(laptop.list())).containsExactly(group.get(0), group.get(3 - hanging));
+    }
+
+    @Test
+    @Tag("SES-53")
+    void aSubchatIsDeletedAlone() throws Exception {
+        forkingAgent();
+        Client laptop = connect("laptop");
+        List<String> group = group(laptop);
+        laptop.send(new UserMessage(group.getFirst(), "approve: more", "ask"));
+        AgentApprovalRequest request = laptop.next(AgentApprovalRequest.class);
+
+        laptop.delete(group.get(1));
+
+        assertThat(laptop.next(SessionDeleted.class).sessionId()).isEqualTo(group.get(1));
+        laptop.answer(group.getFirst(), request, "allow");
+        laptop.idle(group.getFirst());
+        assertThat(ids(laptop.list())).containsExactly(group.get(0), group.get(2));
+    }
+
     /** The subchat was there when the group was collected and is gone when its turn comes. */
     @Test
     @Tag("SES-52")
@@ -4040,8 +4537,14 @@ class ChatsTest {
                     .reduce((earlier, later) -> later).orElseThrow());
         }
 
-        void delete(SessionSummary shown) {
-            send(new SessionDelete(shown.sessionId(), shown.state(), shown.lastTurnAt()));
+        void delete(SessionSummary shown, SessionSummary... subchats) {
+            send(new SessionDelete(shown.sessionId(), shown.state(), shown.lastTurnAt(), Stream.of(subchats)
+                    .map(one -> new ShownChat(one.sessionId(), one.state(), one.lastTurnAt())).toList()));
+        }
+
+        /** Deletes a main chat with its subchats; {@code shown} is the group in the order of the list. */
+        void deleteGroup(List<SessionSummary> shown) {
+            delete(shown.getFirst(), shown.stream().skip(1).toArray(SessionSummary[]::new));
         }
 
         List<SessionSummary> list() throws InterruptedException {

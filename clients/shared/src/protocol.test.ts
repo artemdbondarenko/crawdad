@@ -300,6 +300,7 @@ describe("protocol types generated from the schema", () => {
         session_id: "s1",
         state: "idle",
         last_turn_at: "2026-12-12T10:00:00Z",
+        subchats: [{ session_id: "s2", state: "waiting", last_turn_at: "2026-12-12T10:00:00Z" }],
       },
       { type: "session.deleted", session_id: "s1", agent_record_left: false },
       { type: "settings.new_chat_mode.set", mode_id: "ask" },

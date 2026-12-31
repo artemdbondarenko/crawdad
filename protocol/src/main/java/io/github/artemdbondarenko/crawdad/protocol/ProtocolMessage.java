@@ -338,10 +338,22 @@ public sealed interface ProtocolMessage {
 
     /**
      * Client to service: delete a chat ({@code SES-41}). {@code state} and {@code lastTurnAt} are those of the summary
-     * the owner was shown.
+     * the owner was shown. {@code subchats} are all the subchats of the chat the owner was shown, archived ones too
+     * ({@code SES-53}); null or left out is none.
      */
-    record SessionDelete(String sessionId, String state, String lastTurnAt) implements ProtocolMessage {
+    record SessionDelete(String sessionId, String state, String lastTurnAt,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ShownChat> subchats) implements ProtocolMessage {
         public SessionDelete {
+            requireNotEmpty(sessionId, "session_id");
+            requireOneOf(state, "state", SESSION_STATES);
+            requireMatching(lastTurnAt, "last_turn_at", TIME);
+            subchats = subchats == null ? List.of() : requireList(subchats, "subchats");
+        }
+    }
+
+    /** A subchat that is to be deleted with its main chat, as its summary was when the owner was shown it. */
+    record ShownChat(String sessionId, String state, String lastTurnAt) {
+        public ShownChat {
             requireNotEmpty(sessionId, "session_id");
             requireOneOf(state, "state", SESSION_STATES);
             requireMatching(lastTurnAt, "last_turn_at", TIME);
