@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ChatRegistry, type Conversation, type RequestItem } from "@crawdad/shared";
+import {
+  ChangesRegistry,
+  ChatRegistry,
+  type Conversation,
+  type RequestItem,
+} from "@crawdad/shared";
 import { BUILTIN_LAYOUT } from "./layout/builtin";
 import { mountPage } from "./layout/mount";
 import type { ChatConnection } from "./widgets/widget";
@@ -23,6 +28,7 @@ function sources(): Array<[string, string]> {
 class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",

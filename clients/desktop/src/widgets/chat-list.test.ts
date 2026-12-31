@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ChangesRegistry,
   ChatRegistry,
   type Conversation,
   type ConversationEntry,
@@ -13,8 +14,9 @@ class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly answerPairing = (): boolean => true;
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   readonly opened: string[] = [];
-  readonly changes: Array<[string, string, string | boolean]> = [];
+  readonly asked: Array<[string, string, string | boolean]> = [];
   loads = 0;
   conversation: Conversation = {
     visit: 0,
@@ -39,19 +41,19 @@ class FakeConnection implements ChatConnection {
   }
   renameChat(sessionId: string, title: string): boolean {
     if (this.conversation.state !== "connected") return false;
-    this.changes.push(["rename", sessionId, title]);
+    this.asked.push(["rename", sessionId, title]);
     return true;
   }
   pinChat(sessionId: string, pinned: boolean): boolean {
-    this.changes.push(["pin", sessionId, pinned]);
+    this.asked.push(["pin", sessionId, pinned]);
     return true;
   }
   archiveChat(sessionId: string, archived: boolean): boolean {
-    this.changes.push(["archive", sessionId, archived]);
+    this.asked.push(["archive", sessionId, archived]);
     return true;
   }
   deleteChat({ session_id, state, last_turn_at }: SessionSummary): boolean {
-    this.changes.push(["delete", session_id, `${state} ${last_turn_at}`]);
+    this.asked.push(["delete", session_id, `${state} ${last_turn_at}`]);
     return true;
   }
   newChat(): boolean {
@@ -308,16 +310,16 @@ describe("the menu of a chat", () => {
     more("a").click();
     expect(document.activeElement).toBe(menus()[0]);
     entry("Pin").click();
-    expect(connection.changes).toEqual([]);
+    expect(connection.asked).toEqual([]);
     pause();
     entry("Pin").click();
-    expect(connection.changes).toEqual([["pin", "a", true]]);
+    expect(connection.asked).toEqual([["pin", "a", true]]);
     expect(menus()).toEqual([]);
 
     // Opened again on another chat, they wait again.
     more("b").click();
     entry("Pin").click();
-    expect(connection.changes).toHaveLength(1);
+    expect(connection.asked).toHaveLength(1);
   });
 
   it("UI-60: works with the keyboard; Esc closes it and gives the focus back", () => {
@@ -366,7 +368,7 @@ describe("the menu of a chat", () => {
     expect(titles()).toEqual(["Chat c", "Chat a", "Chat b"]);
     expect(document.activeElement).toBe(entry("Rename"));
     entry("Pin").click();
-    expect(connection.changes).toEqual([["pin", "a", true]]);
+    expect(connection.asked).toEqual([["pin", "a", true]]);
 
     more("a").click();
     connection.chats.read();
@@ -457,7 +459,7 @@ describe("the menu of a chat", () => {
       pause();
       expect(words()).toEqual(["Rename", "Unarchive", "Delete…"]);
       entry("Unarchive").click();
-      expect(connection.changes).toEqual([
+      expect(connection.asked).toEqual([
         ["archive", "a", true],
         ["archive", "a", false],
       ]);
@@ -484,7 +486,7 @@ describe("the menu of a chat", () => {
       expect(document.activeElement).toBe(entry("Archive"));
       // It can be chosen since now, so it is held like one that has just appeared (UI-39).
       entry("Archive").click();
-      expect(connection.changes).toEqual([]);
+      expect(connection.asked).toEqual([]);
 
       connection.chats.update(chat("a", 1, { state: "answering" }));
       expect(entry("Archive").disabled).toBe(true);
@@ -577,7 +579,7 @@ describe("the menu of a chat", () => {
       // What a browser does on Esc.
       question()?.close();
       expect(question()).toBeNull();
-      expect(connection.changes).toEqual([]);
+      expect(connection.asked).toEqual([]);
     });
 
     it("UI-39, UI-63: Delete does nothing at first, then sends what the question was asked for", () => {
@@ -585,18 +587,18 @@ describe("the menu of a chat", () => {
       ask("a");
       expect(lines()[2]).toBe("The answer under way is stopped, and an open request is declined.");
       role("chat-delete-yes").click();
-      expect(connection.changes).toEqual([]);
+      expect(connection.asked).toEqual([]);
 
       // The question stays about the chat as the owner was shown it.
       connection.chats.update(chat("a", 3));
       pause();
       role("chat-delete-yes").click();
-      expect(connection.changes).toEqual([["delete", "a", "waiting 2026-12-19T01:30:00Z"]]);
+      expect(connection.asked).toEqual([["delete", "a", "waiting 2026-12-19T01:30:00Z"]]);
       expect(question()).toBeNull();
 
       ask("b");
       role("chat-delete-yes").click();
-      expect(connection.changes).toHaveLength(1);
+      expect(connection.asked).toHaveLength(1);
     });
 
     it("UI-63: asks again when the chat went on, and says so", () => {
@@ -614,10 +616,10 @@ describe("the menu of a chat", () => {
         AGENT,
       ]);
       role("chat-delete-yes").click();
-      expect(connection.changes).toHaveLength(1);
+      expect(connection.asked).toHaveLength(1);
       pause();
       role("chat-delete-yes").click();
-      expect(connection.changes[1]).toEqual(["delete", "a", "answering 2026-12-19T05:30:00Z"]);
+      expect(connection.asked[1]).toEqual(["delete", "a", "answering 2026-12-19T05:30:00Z"]);
       // Said once: another change of the list does not ask anew.
       connection.chats.update(chat("b", 6));
       expect(question()).toBeNull();
@@ -883,7 +885,7 @@ describe("the menu of a chat", () => {
     press("Enter", { isComposing: true });
     expect(field()).toBe(input);
     press("Enter");
-    expect(connection.changes).toEqual([["rename", "a", "Release notes"]]);
+    expect(connection.asked).toEqual([["rename", "a", "Release notes"]]);
     expect(field()).toBeNull();
     expect(role("chat-title", own).hidden).toBe(false);
     expect(document.activeElement).toBe(role("chat-choice", own));
@@ -904,7 +906,7 @@ describe("the menu of a chat", () => {
     rename("a").value = "   ";
     press("Enter");
     expect(field()).toBeNull();
-    expect(connection.changes).toEqual([]);
+    expect(connection.asked).toEqual([]);
     expect(titles()).toEqual(["Chat b", "Chat a"]);
   });
 
@@ -928,7 +930,7 @@ describe("the menu of a chat", () => {
     expect(field()?.value).toBe("half a na");
     connection.change({ state: "connected" });
     press("Enter");
-    expect(connection.changes).toEqual([["rename", "a", "half a na"]]);
+    expect(connection.asked).toEqual([["rename", "a", "half a na"]]);
   });
 
   it("UI-61: a title cut by its row is whole in its tooltip", () => {

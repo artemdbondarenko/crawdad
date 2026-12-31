@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ChatRegistry, textsOf, type Conversation, type Mode, type Texts } from "@crawdad/shared";
+import {
+  ChangesRegistry,
+  ChatRegistry,
+  textsOf,
+  type Conversation,
+  type Mode,
+  type Texts,
+} from "@crawdad/shared";
 import { bracketedTexts } from "@crawdad/shared/test-language";
 import { BUILTIN_LAYOUT } from "../layout/builtin";
 import { mountPage } from "../layout/mount";
@@ -37,6 +44,7 @@ const FULL: Mode = {
 class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",

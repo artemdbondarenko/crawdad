@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChatRegistry, type Conversation } from "@crawdad/shared";
+import { ChangesRegistry, ChatRegistry, type Conversation } from "@crawdad/shared";
 import { WIDGET_IDS } from "../layout/format";
 import { mountPage } from "../layout/mount";
 import { WIDGETS } from "./registry";
@@ -8,6 +8,7 @@ import type { ChatConnection } from "./widget";
 class FakeConnection implements ChatConnection {
   readonly sendWithPictures = (): Promise<boolean> => Promise.resolve(true);
   readonly chats = new ChatRegistry();
+  readonly changes = new ChangesRegistry();
   conversation: Conversation = {
     visit: 0,
     state: "connected",

@@ -59,10 +59,31 @@ const SHADES: Readonly<Record<string, string>> = {
   "--cd-color-code-meta": "#d87649",
   "--cd-color-code-added-bg": "#284c26",
   "--cd-color-code-removed-bg": "#422d34",
+  "--cd-color-change-new": "#a5bd00",
+  "--cd-color-change-changed": "#dba90f",
+  "--cd-color-change-deleted": "#ff7b72",
+  "--cd-color-change-renamed": "#5cb3f0",
+  "--cd-color-file-java": "#e76f00",
+  "--cd-color-file-javascript": "#f0db4f",
+  "--cd-color-file-typescript": "#4a9fe0",
+  "--cd-color-file-python": "#6fb1e4",
+  "--cd-color-file-bash": "#89c765",
+  "--cd-color-file-json": "#c9a0dc",
+  "--cd-color-file-yaml": "#e57373",
+  "--cd-color-file-diff": "#d8a657",
+  "--cd-color-file-markdown": "#9ab8c4",
+  "--cd-color-file-picture": "#4db6ac",
+  "--cd-color-file-other": "#a0aab0",
 };
 
 /** The kinds of pieces of code that have a colour of the text (`STYLE-8`). */
 const KINDS = ["comment", "keyword", "string", "number", "name", "property", "meta"];
+
+/** What can happen to a file, and the types whose icons have a colour of their own (`VIEW-3`). */
+const CHANGES = ["new", "changed", "deleted", "renamed"];
+const FILES = "java javascript typescript python bash json yaml diff markdown picture other".split(
+  " ",
+);
 
 /** The contrast of two colours as WCAG counts it, from 1 to 21. */
 function contrast(one: string, other: string): number {
@@ -113,6 +134,7 @@ describe("the page CSS", () => {
 
     expect(imports.map((target) => target.layer)).toEqual([
       "base",
+      "widgets",
       "widgets",
       "widgets",
       "widgets",
@@ -251,6 +273,8 @@ describe("the page CSS", () => {
       "trust-bg",
       "confirm-bg",
       ...kinds,
+      ...CHANGES.map((change) => `change-${change}`),
+      ...FILES.map((type) => `file-${type}`),
     ]) {
       expect(base).toMatch(new RegExp(`--cd-color-${name}: var\\(--cd-color-`));
     }
@@ -289,6 +313,35 @@ describe("the page CSS", () => {
         (kind) => `[data-token="${kind}"] { background: var(--cd-color-code-${kind}-bg); }`,
       ),
     ]);
+  });
+
+  it("VIEW-3, UIPKG-10: every change of a file has a colour of its own, and the icons are read on the page and on a row", () => {
+    const tokens = tokensOf(readFileSync(ui("style.css"), "utf8"));
+    const value = (name: string): string => tokens.get(`--cd-color-${name}`) ?? "";
+    const changes = CHANGES.map((change) => value(`change-${change}`));
+    const files = FILES.map((type) => value(`file-${type}`));
+    expect(new Set(changes).size).toBe(CHANGES.length);
+    for (const colour of [...changes, ...files]) {
+      expect(contrast(colour, value("bg")), colour).toBeGreaterThanOrEqual(4.5);
+    }
+    // Names are text also on the row that is chosen; a picture needs less.
+    for (const colour of changes)
+      expect(contrast(colour, value("surface")), colour).toBeGreaterThanOrEqual(4.5);
+    for (const colour of files)
+      expect(contrast(colour, value("surface")), colour).toBeGreaterThanOrEqual(3);
+
+    for (const change of CHANGES) {
+      const rule = allRules(sheets).find(({ selector }) =>
+        selector.startsWith(`[data-role="changes-file"][data-change="${change}"]`),
+      );
+      expect(rule?.toString()).toContain(`color: var(--cd-color-change-${change})`);
+    }
+    expect(
+      ruleFor(
+        sheets,
+        '[data-role="changes-file"][data-change="deleted"] [data-role="file-name"] > *',
+      ).toString(),
+    ).toContain("line-through");
   });
 
   it("UI-43, UI-46: a block of code has a border, and its red sign explains itself without taking the pointer", () => {

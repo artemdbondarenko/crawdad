@@ -23,7 +23,7 @@
     },
     "WidgetId": {
       "description": "A widget the client has (PAGE-2).",
-      "enum": ["title", "status", "new-chat", "pairing", "conversation", "mode", "composer", "chat-list", "chat-name", "pairing-request"]
+      "enum": ["title", "status", "new-chat", "pairing", "conversation", "mode", "composer", "chat-list", "chat-name", "pairing-request", "changes"]
     },
     "ColumnId": {
       "description": "A part of the page that folds (LAYOUT-7).",

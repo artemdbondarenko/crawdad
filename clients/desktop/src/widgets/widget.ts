@@ -32,6 +32,7 @@ export type ChatConnection = Pick<
   | "deleteChat"
   | "loadOlder"
   | "chats"
+  | "changes"
 >;
 
 /** What every widget gets from the page instead of reaching for globals. */

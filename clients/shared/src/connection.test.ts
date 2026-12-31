@@ -12,12 +12,14 @@ import {
 } from "./connection";
 import type {
   AgentApprovalRequest,
+  ChangedFileEntry,
   Mode,
   ProtocolMessage,
   SessionSummary,
   TimelineEntry,
   TrustItem,
 } from "./index";
+import type { ChangesChanged } from "./generated/protocol";
 
 /** A socket the test drives by hand: it records what the client sends and plays the service. */
 class FakeSocket {
@@ -2981,5 +2983,58 @@ describe("confirming a new device", () => {
       at: "2026-12-23T10:00:05Z",
     });
     expect(second?.id).not.toBe(first?.id);
+  });
+
+  it("VIEW-7, CHG-12: the messages of the changes go to their registry, also after a lost connection", async () => {
+    const { socket, connection, timers, seen } = await connect();
+    // The socket is not open yet: a browser would throw.
+    connection.changes.watch(true);
+    expect(socket.sent).toEqual([]);
+    socket.open();
+    socket.receive(ready());
+    const told: ChangesChanged = {
+      type: "changes.changed",
+      revision: "r1",
+      state: "ready",
+      files: 1,
+      untracked: 0,
+      hidden_files: 0,
+      hidden_folders: 0,
+      closed_folders: 0,
+      nested: 0,
+      recent: 0,
+    };
+    const entry: ChangedFileEntry = {
+      ...{ kind: "file", path: "a", file_id: "0", change: "new", content: "text" },
+    };
+    const page: ProtocolMessage = {
+      ...{ type: "changes.page", revision: "r1", entries: [entry], next_cursor: null },
+    };
+    socket.sent.length = 0;
+    const shown = seen.length;
+    socket.receive(told);
+    socket.receive(page);
+    connection.changes.choose("a");
+    socket.receive({
+      ...{ type: "changes.file.page", revision: "r1", file_id: "0", next_cursor: null },
+      lines: [{ change: "added", text: "one" }],
+    } as const);
+    expect(connection.changes.changes.chosen?.lines).toEqual([{ change: "added", text: "one" }]);
+    expect(socket.sent.map(({ type }) => type)).toEqual(["changes.list", "changes.file"]);
+
+    // Not a word of it is in the conversation.
+    socket.receive({ type: "error", code: "unknown_revision", message: "gone" });
+    expect(seen).toHaveLength(shown);
+    expect(connection.conversation.entries).toEqual([]);
+
+    // The list of this one never comes.
+    socket.receive({ ...told, revision: "r2" });
+    socket.drop();
+    socket.sent.length = 0;
+    await timers.fire();
+    socket.receive(ready());
+    socket.receive({ ...told, revision: "r3" });
+    expect(connection.changes.changes.listed?.files).toEqual([entry]);
+    expect(socket.sent.map(({ type }) => type)).toEqual(["changes.watch", "changes.list"]);
   });
 });

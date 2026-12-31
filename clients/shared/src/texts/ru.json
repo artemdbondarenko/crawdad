@@ -66,6 +66,94 @@
     "few": "Показать {lines} строки без изменений",
     "many": "Показать {lines} строк без изменений"
   },
+  "changes.closed_folders": {
+    "by": "count",
+    "one": "Git не смог открыть {count} папку.",
+    "few": "Git не смог открыть {count} папки.",
+    "many": "Git не смог открыть {count} папок."
+  },
+  "changes.executable.added": "Теперь может запускаться как программа",
+  "changes.executable.removed": "Больше не может запускаться как программа",
+  "changes.hidden.both": {
+    "by": "files",
+    "one": {
+      "by": "folders",
+      "one": "Правила git скрывают {files} файл и {folders} папку целиком.",
+      "few": "Правила git скрывают {files} файл и {folders} папки целиком.",
+      "many": "Правила git скрывают {files} файл и {folders} папок целиком."
+    },
+    "few": {
+      "by": "folders",
+      "one": "Правила git скрывают {files} файла и {folders} папку целиком.",
+      "few": "Правила git скрывают {files} файла и {folders} папки целиком.",
+      "many": "Правила git скрывают {files} файла и {folders} папок целиком."
+    },
+    "many": {
+      "by": "folders",
+      "one": "Правила git скрывают {files} файлов и {folders} папку целиком.",
+      "few": "Правила git скрывают {files} файлов и {folders} папки целиком.",
+      "many": "Правила git скрывают {files} файлов и {folders} папок целиком."
+    }
+  },
+  "changes.hidden.files": {
+    "by": "count",
+    "one": "Правила git скрывают {count} файл.",
+    "few": "Правила git скрывают {count} файла.",
+    "many": "Правила git скрывают {count} файлов."
+  },
+  "changes.hidden.folders": {
+    "by": "count",
+    "one": "Правила git скрывают {count} папку целиком.",
+    "few": "Правила git скрывают {count} папки целиком.",
+    "many": "Правила git скрывают {count} папок целиком."
+  },
+  "changes.kind.changed": "Изменён",
+  "changes.kind.deleted": "Удалён",
+  "changes.kind.new": "Новый",
+  "changes.kind.renamed": "Переименован",
+  "changes.nested": {
+    "by": "count",
+    "one": "Панель не заглядывает в {count} репозиторий внутри этой папки.",
+    "few": "Панель не заглядывает в {count} репозитория внутри этой папки.",
+    "many": "Панель не заглядывает в {count} репозиториев внутри этой папки."
+  },
+  "changes.none": "С последнего коммита изменений нет",
+  "changes.none_in_git": "В файлах из гита изменений нет",
+  "changes.old_path": "Раньше: {path}",
+  "changes.recent": "За последний час менялись правила git или сам репозиторий",
+  "changes.recent.global": "{time}: ваши общие правила git для всех репозиториев",
+  "changes.recent.hint": "Это только подсказка: правила меняются и после pull, клонирования или смены ветки.",
+  "changes.recent.repository": "{time}: у этой папки сменился репозиторий",
+  "changes.recent.rules": "{time}: {path}",
+  "changes.show_untracked": "Показывать файлы не в гите",
+  "changes.state.counting": "Считаю изменения…",
+  "changes.state.foreign_repository": ".git этой папки ведёт в другое место или принадлежит другому пользователю, поэтому панель его не читает.",
+  "changes.state.home_folder": "В домашней папке панель не работает.",
+  "changes.state.home_folder.start": "Запустите Crawdad в папке проекта.",
+  "changes.state.home_folder.why": "Иначе любое сопряжённое устройство могло бы прочитать здесь все ваши файлы, например ключи.",
+  "changes.state.no_git": "На машине сервиса не найден git.",
+  "changes.state.no_repository": "В этой папке нет репозитория git, поэтому сравнивать не с чем.",
+  "changes.state.too_slow": "Подсчёт изменений занял слишком много времени. Crawdad попробует ещё раз позже.",
+  "changes.state.unreadable": "Не удалось прочитать репозиторий.",
+  "changes.state.untrusted": "Изменения появятся, когда вы доверите эту папку.",
+  "changes.tree": "Изменённые файлы",
+  "changes.type.binary": "Двоичный файл",
+  "changes.type.link": "Ссылка",
+  "changes.type.other": "Файл",
+  "changes.type.picture": "Картинка",
+  "changes.type.settings": "Настройки",
+  "changes.unlisted": {
+    "by": "count",
+    "one": "Список полон: ещё {count} изменённый файл в него не вошёл.",
+    "few": "Список полон: ещё {count} изменённых файла в него не вошли.",
+    "many": "Список полон: ещё {count} изменённых файлов в него не вошли."
+  },
+  "changes.untracked_hidden": {
+    "by": "count",
+    "one": "Не показан {count} файл не из гита.",
+    "few": "Не показаны {count} файла не из гита.",
+    "many": "Не показано {count} файлов не из гита."
+  },
   "chat.new": "Новый чат",
   "chats.answering": "Отвечает…",
   "chats.archive": "Архив ({count})",
